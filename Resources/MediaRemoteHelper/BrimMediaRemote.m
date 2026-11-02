@@ -171,6 +171,27 @@ static double qs_number(id value) { return [value respondsToSelector:@selector(d
 /// True while a song is showing but MediaRemote has not handed over its cover yet (it often follows the title).
 static BOOL qs_art_missing = NO;
 
+/// The clock Brim was last sent: it extrapolates elapsed from this, so a later sample that lands
+/// elsewhere (a seek, from the island or the player itself) must be sent even though only elapsed changed.
+static double qs_sent_elapsed = 0, qs_sent_stamp = 0, qs_sent_rate = 0;
+static BOOL qs_sent_playing = NO;
+static const double kQSJumpTolerance = 1.5;
+
+static void qs_remember_clock(NSDictionary *line) {
+  qs_sent_playing = [line[@"playing"] boolValue];
+  qs_sent_elapsed = qs_number(line[@"elapsed"]);
+  qs_sent_stamp = qs_number(line[@"timestamp"]);
+  qs_sent_rate = qs_number(line[@"rate"]);
+}
+
+static BOOL qs_elapsed_jumped(NSDictionary *line) {
+  if (!qs_sent_playing) return YES;
+  // Brim treats a playing song with no rate as running at normal speed; predict the same way.
+  double rate = qs_sent_rate > 0 ? qs_sent_rate : 1;
+  double predicted = qs_sent_elapsed + MAX(0, qs_number(line[@"timestamp"]) - qs_sent_stamp) * rate;
+  return fabs(qs_number(line[@"elapsed"]) - predicted) > kQSJumpTolerance;
+}
+
 static void qs_snapshot(void *mr, NSString **lastLine, NSString **lastArtKey) {
   QSInfo getInfo = (QSInfo)dlsym(mr, "MRMediaRemoteGetNowPlayingInfo");
   QSIsPlaying getPlaying = (QSIsPlaying)dlsym(mr, "MRMediaRemoteGetNowPlayingApplicationIsPlaying");
@@ -223,10 +244,12 @@ static void qs_snapshot(void *mr, NSString **lastLine, NSString **lastArtKey) {
   // Dedupe on everything except the wall clock and elapsed time of a steady playing song.
   NSMutableDictionary *comparable = [line mutableCopy];
   [comparable removeObjectsForKeys:@[@"timestamp", @"artwork"]];
-  if ([line[@"playing"] boolValue]) [comparable removeObjectForKey:@"elapsed"];
+  BOOL steady = [line[@"playing"] boolValue];
+  if (steady) [comparable removeObjectForKey:@"elapsed"];
   NSString *signature = [NSString stringWithFormat:@"%@", comparable];
-  if ([signature isEqualToString:*lastLine] && !line[@"artwork"]) return;
+  if ([signature isEqualToString:*lastLine] && !line[@"artwork"] && !(steady && qs_elapsed_jumped(line))) return;
   *lastLine = signature;
+  qs_remember_clock(line);
   qs_emit(line);
 }
 
