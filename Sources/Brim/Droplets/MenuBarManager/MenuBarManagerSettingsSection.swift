@@ -19,11 +19,7 @@ struct MenuBarManagerSettingsSection: View {
       Text("Adds a divider and an arrow to the menu bar. Hold ⌘ and drag icons to the left of the divider; clicking the arrow hides them and shows them again. This is a best-effort technique: macOS has no official way to hide other apps’ icons, so it only affects what sits left of the divider.")
         .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       if enabled {
-        DropletShortcutField(title: "Show / hide shortcut", shortcut: $shortcut)
-          .onChange(of: shortcut) { _, value in
-            AppSettings.shared.menuBarManagerShortcut = value
-            MenuBarManagerController.shared.start()
-          }
+        DropletShortcutField(title: "Show / hide shortcut", shortcut: $shortcut, id: .menuBarManager)
         Toggle("Hide icons again automatically", isOn: $autoRehide)
           .onChange(of: autoRehide) { _, v in AppSettings.shared.menuBarManagerAutoRehide = v }
         if autoRehide {

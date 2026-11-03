@@ -23,11 +23,7 @@ struct TextCaptureSettingsSection: View {
       Text("Select any part of the screen, or choose an image or PDF, and Brim reads the text and any QR code or barcode on this Mac. Nothing is uploaded.")
         .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       if enabled {
-        DropletShortcutField(title: "Capture shortcut", shortcut: $shortcut)
-          .onChange(of: shortcut) { _, value in
-            AppSettings.shared.textCaptureShortcut = value
-            TextCaptureController.shared.settingsChanged()
-          }
+        DropletShortcutField(title: "Capture shortcut", shortcut: $shortcut, id: .textCapture)
         Picker("When text is found", selection: $completion) {
           ForEach(TextCaptureCompletion.allCases) { Text($0.title).tag($0) }
         }

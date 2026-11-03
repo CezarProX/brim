@@ -22,11 +22,7 @@ struct TeleprompterSettingsSection: View {
       Text("Scrolls your script right under the camera and stays above fullscreen apps while it is showing. Space plays or pauses, the arrow keys change the speed, and resting the pointer on it pauses.")
         .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       if enabled {
-        DropletShortcutField(title: "Show / hide shortcut", shortcut: $shortcut)
-          .onChange(of: shortcut) { _, value in
-            AppSettings.shared.teleprompterShortcut = value
-            TeleprompterController.shared.settingsChanged()
-          }
+        DropletShortcutField(title: "Show / hide shortcut", shortcut: $shortcut, id: .teleprompter)
         Stepper("Speed \(speed)", value: $speed, in: TeleprompterMath.levels)
           .onChange(of: speed) { _, value in TeleprompterModel.shared.setSpeed(value) }
         Stepper("Text size \(fontSize) pt", value: $fontSize, in: 16...48, step: 2)

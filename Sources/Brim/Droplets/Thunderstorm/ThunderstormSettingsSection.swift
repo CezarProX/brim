@@ -22,11 +22,7 @@ struct ThunderstormSettingsSection: View {
       Text("Find apps, files, clipboard history, quicklinks and snippets; do math and unit conversions; run system commands. Everything stays on this Mac. Files come from Spotlight, so Spotlight must be on.")
         .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       if enabled {
-        DropletShortcutField(title: "Shortcut", shortcut: $shortcut)
-          .onChange(of: shortcut) { _, value in
-            AppSettings.shared.thunderstormShortcut = value
-            ThunderstormController.shared.start()
-          }
+        DropletShortcutField(title: "Shortcut", shortcut: $shortcut, id: .launcher)
         Toggle("Search files (Spotlight)", isOn: $files).onChange(of: files) { _, v in AppSettings.shared.thunderstormSearchFiles = v }
         Toggle("Search clipboard history", isOn: $clipboard).onChange(of: clipboard) { _, v in AppSettings.shared.thunderstormSearchClipboard = v }
         Toggle("System commands (sleep display, lock, empty Trash, dark mode)", isOn: $system)

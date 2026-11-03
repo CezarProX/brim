@@ -93,6 +93,26 @@ struct ShortcutCatalogTests {
     #expect(settings.ringShortcut == ShortcutCatalog.defaultBinding(.ring))
   }
 
+  @Test func storeRefusesACombinationMacOSWillNotRegisterAndKeepsTheOldOne() {
+    let settings = isolated()
+    let new = DropletShortcut(keyCode: kVK_ANSI_J, modifiers: Int(cmdKey | controlKey))
+    let problem = ShortcutStore.set(.ring, to: new, settings: settings, live: false, isAvailable: { _ in false })
+    #expect(problem == .unavailable)
+    #expect(settings.ringShortcut == ShortcutCatalog.defaultBinding(.ring))
+    // Clearing never needs the system's permission.
+    #expect(ShortcutStore.set(.ring, to: .none, settings: settings, live: false, isAvailable: { _ in false }) == nil)
+  }
+
+  @Test func launcherAndMenuBarShortcutsTakePartInConflictChecks() {
+    let settings = isolated()
+    let launcher = ShortcutStore.binding(.launcher, settings: settings)
+    #expect(launcher == ShortcutCatalog.defaultBinding(.launcher))
+    #expect(ShortcutStore.set(.menuBarManager, to: launcher, settings: settings, live: false) == .usedBy(.launcher))
+    let new = DropletShortcut(keyCode: kVK_ANSI_K, modifiers: Int(cmdKey | optionKey))
+    #expect(ShortcutStore.set(.menuBarManager, to: new, settings: settings, live: false) == nil)
+    #expect(settings.menuBarManagerShortcut == new)
+  }
+
   @Test func storeCanClearAShortcut() {
     let settings = isolated()
     #expect(ShortcutStore.set(.clipboard, to: .none, settings: settings, live: false) == nil)
