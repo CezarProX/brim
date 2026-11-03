@@ -556,7 +556,7 @@
 "Apple Music" = "Apple Music";
 "Apple Music did not answer." = "Apple Music nu a răspuns.";
 "Apple Music · Spotify · YouTube Music" = "Apple Music · Spotify · YouTube Music";
-"Apple Notes didn’t answer. Allow Brim to control Notes in System Settings → Privacy & Security → Automation." = "Notele Apple nu au răspuns. Permite Brim să controleze Note în Setări de sistem → Confidențialitate și securitate → Automatizare.";
+"Apple Notes didn’t answer. Allow Brim to control Notes in System Settings → Privacy & Security → Automation." = "Notele Apple nu au răspuns. Permite Brim să controleze Notițe în Setări de sistem → Confidențialitate și securitate → Automatizare.";
 "Apple TV apps can't be read from a Mac: macOS has no public API for that. Rooms and volume work; Now Playing shows what this Mac sends." = "Aplicațiile Apple TV nu pot fi citite de pe un Mac: macOS nu are API public pentru asta. Camerele și volumul funcționează; Now Playing arată ce trimite acest Mac.";
 "Application" = "Aplicație";
 "Approve a command" = "Aprobă o comandă";
@@ -3205,7 +3205,7 @@
 "No limit (up to 100,000 entries and 100 MB)" = "Fără limită (până la 100.000 de intrări și 100 MB)";
 "This note changed in Obsidian. The newer version is shown; your last edit here wasn’t saved." = "Notița s-a schimbat în Obsidian. Se vede versiunea nouă; ultima ta modificare de aici nu a fost salvată.";
 "Open Things to see today’s to-dos." = "Deschide Things ca să vezi sarcinile de azi.";
-"Open Notes to sync with Apple Notes." = "Deschide Note ca să sincronizezi cu Notele Apple.";
+"Open Notes to sync with Apple Notes." = "Deschide Notițe ca să sincronizezi notele.";
 
 /* Privacy Ledger and Charge Glance */
 "Plugged in" = "Conectat la priză";
@@ -3242,3 +3242,5 @@
 
 /* Productivity and settings: fix round 3 */
 "History is full. The oldest unpinned entries are removed to make room for new copies." = "Istoricul este plin. Cele mai vechi intrări nefixate se șterg pentru a face loc copiilor noi.";
+"Open Notes" = "Deschide Notițe";
+"Open Things" = "Deschide Things";

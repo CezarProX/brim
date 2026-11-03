@@ -19,6 +19,7 @@ struct CalendarPageView: View {
       TimelineView(.periodic(from: .now, by: 30)) { context in
         CalendarPageContent(
           agenda: model.agenda, todos: things.enabled ? things.todos : [],
+          thingsClosed: things.enabled && things.waitingForThings,
           destinations: model.quickAddDestinations(), calendar: model.weekCalendar,
           showWeekNumbers: AppSettings.shared.calendarWeekNumbers, remindersEnabled: model.remindersEnabled,
           pinnedEventID: model.pinned?.eventID, now: context.date, actions: actions
@@ -35,6 +36,7 @@ struct CalendarPageView: View {
     CalendarPageActions(
       completeReminder: { model.complete(reminderID: $0) },
       completeThings: { todo in Task { await things.complete(todo) } },
+      openThings: { Task { await things.refresh(launching: true) } },
       save: { model.save($0) },
       toggleCountdown: { item in
         if model.isPinned(item) { model.clearCountdown() } else { model.countdown(to: item) }

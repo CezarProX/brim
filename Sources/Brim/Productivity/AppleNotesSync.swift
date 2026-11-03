@@ -7,16 +7,18 @@ final class AppleNotesSync: ObservableObject {
   static let shared = AppleNotesSync()
   @Published private(set) var status: String?
   @Published private(set) var syncing = false
+  /// Sync is on but Notes is closed, so the automatic sync was skipped; the panel offers "Open Notes".
+  @Published private(set) var waitingForNotes = false
 
   var enabled: Bool { AppSettings.shared.appleNotesSyncEnabled }
 
-  func sync(notes: NotesModel) async {
+  /// `launching` is for an explicit request from the user: it may start Notes. The automatic sync on
+  /// panel open never does, since the read script would launch Notes (and create its folder) each time.
+  func sync(notes: NotesModel, launching: Bool = false) async {
     guard enabled, !syncing else { return }
-    // The read script would launch Notes (and create its folder) every time the panel opens.
-    guard !NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.Notes").isEmpty else {
-      status = L10n.tr("Open Notes to sync with Apple Notes.")
-      return
-    }
+    let running = !NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.Notes").isEmpty
+    waitingForNotes = !running && !launching
+    guard running || launching else { status = nil; return }
     syncing = true
     defer { syncing = false }
     do {

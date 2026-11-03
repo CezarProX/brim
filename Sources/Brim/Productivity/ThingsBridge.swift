@@ -86,6 +86,8 @@ final class ThingsModel: ObservableObject {
   static let shared = ThingsModel()
   @Published private(set) var todos: [ThingsTodo] = []
   @Published private(set) var status: String?
+  /// The bridge is on but Things is closed, so today's to-dos weren't read; the agenda offers "Open Things".
+  @Published private(set) var waitingForThings = false
 
   var isInstalled: Bool {
     NSWorkspace.shared.urlForApplication(withBundleIdentifier: ThingsScripts.bundleID) != nil
@@ -93,12 +95,15 @@ final class ThingsModel: ObservableObject {
 
   var enabled: Bool { isInstalled && AppSettings.shared.thingsBridgeEnabled }
 
-  func refresh() async {
-    guard enabled else { todos = []; return }
-    // `tell application` would launch Things just to read a list; only ask while it is open.
-    guard !NSRunningApplication.runningApplications(withBundleIdentifier: ThingsScripts.bundleID).isEmpty else {
+  /// `launching` is for an explicit request from the user. The automatic refresh never starts Things:
+  /// `tell application` would launch it just to read a list.
+  func refresh(launching: Bool = false) async {
+    guard enabled else { todos = []; waitingForThings = false; return }
+    let running = !NSRunningApplication.runningApplications(withBundleIdentifier: ThingsScripts.bundleID).isEmpty
+    waitingForThings = !running && !launching
+    guard running || launching else {
       todos = []
-      status = L10n.tr("Open Things to see today’s to-dos.")
+      status = nil
       return
     }
     do {
