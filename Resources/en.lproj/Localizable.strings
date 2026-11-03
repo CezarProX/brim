@@ -2766,3 +2766,17 @@
 "Open current song" = "Open current song";
 
 "Open artist" = "Open artist";
+
+/* Capture and recording */
+"The auto-save folder “%@” isn't available. Choose where to save this screenshot." = "The auto-save folder “%@” isn't available. Choose where to save this screenshot.";
+"Couldn't save to “%@”. Choose where to save this screenshot." = "Couldn't save to “%@”. Choose where to save this screenshot.";
+"Uploading screenshot…" = "Uploading screenshot…";
+"The screen capture didn't respond" = "The screen capture didn't respond";
+"The recording file stopped accepting data." = "The recording file stopped accepting data.";
+"The disk is full." = "The disk is full.";
+"Recording stopped early" = "Recording stopped early";
+"What was recorded until then was kept." = "What was recorded until then was kept.";
+"Clear History" = "Clear History";
+"Clear this history?" = "Clear this history?";
+"The list is emptied. Saved files are not deleted, and uploaded links stay online." = "The list is emptied. Saved files are not deleted, and uploaded links stay online.";
+"This file was moved or deleted." = "This file was moved or deleted.";

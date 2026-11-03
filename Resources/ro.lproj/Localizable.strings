@@ -2766,3 +2766,17 @@
 "Open current song" = "Deschide piesa curentă";
 
 "Open artist" = "Deschide artistul";
+
+/* Capture and recording */
+"The auto-save folder “%@” isn't available. Choose where to save this screenshot." = "Dosarul de salvare automată „%@” nu este disponibil. Alege unde salvezi captura.";
+"Couldn't save to “%@”. Choose where to save this screenshot." = "Captura nu a putut fi salvată în „%@”. Alege unde o salvezi.";
+"Uploading screenshot…" = "Se încarcă captura…";
+"The screen capture didn't respond" = "Captura de ecran nu a răspuns";
+"The recording file stopped accepting data." = "Fișierul înregistrării nu mai primește date.";
+"The disk is full." = "Discul este plin.";
+"Recording stopped early" = "Înregistrarea s-a oprit mai devreme";
+"What was recorded until then was kept." = "Ce s-a înregistrat până atunci a fost păstrat.";
+"Clear History" = "Golește istoricul";
+"Clear this history?" = "Golești acest istoric?";
+"The list is emptied. Saved files are not deleted, and uploaded links stay online." = "Lista se golește. Fișierele salvate nu se șterg, iar linkurile încărcate rămân online.";
+"This file was moved or deleted." = "Fișierul a fost mutat sau șters.";
