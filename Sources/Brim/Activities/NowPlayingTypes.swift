@@ -54,7 +54,7 @@ enum NowPlayingFailure: Error, LocalizedError, Sendable {
         case .accessibility:
             return L10n.tr("Allow Brim in System Settings → Privacy & Security → Accessibility to show YouTube Music automatically.")
         case .unavailable(let message): return L10n.tr(message)
-        case .timeout: return "The player did not respond. Try again in a moment."
+        case .timeout: return L10n.tr("The player did not respond. Try again in a moment.")
         }
     }
 }
