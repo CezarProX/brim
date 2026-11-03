@@ -162,7 +162,7 @@ final class RecordingController: NSObject, ObservableObject {
                 try? FileManager.default.removeItem(at: project.folder)
                 return finishWithoutRecording()
             }
-            pointer.start()
+            pointer.start(window: target.windowID)
             try await recorder.start()
             recorder.onStreamStopped = { error in
                 Task { @MainActor in
@@ -225,11 +225,11 @@ final class RecordingController: NSObject, ObservableObject {
         }
         guard let session, isRecording else { completion?(); return }
         phase = .saving
-        let events = pointer.stop()
+        let pointerLog = PointerLog(events: pointer.stop(), windowFrames: pointer.windowFrames)
         Task {
             do {
                 let (duration, clock) = try await session.recorder.stop()
-                try saveProject(session, duration: duration, clock: clock, events: events)
+                try saveProject(session, duration: duration, clock: clock, pointerLog: pointerLog)
                 self.session = nil
                 phase = .idle
                 ScreenRecordingModel.shared.endInAppRecording()
@@ -237,7 +237,7 @@ final class RecordingController: NSObject, ObservableObject {
             } catch {
                 self.session = nil
                 ScreenRecordingModel.shared.endInAppRecording()
-                if await keepPartialRecording(session, events: events) {
+                if await keepPartialRecording(session, pointerLog: pointerLog) {
                     phase = .idle
                     Self.log.error("Recording cut short: \(error.localizedDescription, privacy: .public)")
                     IslandFlashCenter.shared.show(L10n.tr("Recording stopped early"),
@@ -259,8 +259,15 @@ final class RecordingController: NSObject, ObservableObject {
         }
     }
 
-    private func saveProject(_ session: Session, duration: Double, clock: RecordingClock, events: [RawPointerEvent]) throws {
-        let track = CursorTrackBuilder.build(events: events, clock: clock, captureRect: session.target.captureRect)
+    /// What the pointer did, and where a recorded window moved, while recording.
+    private struct PointerLog {
+        let events: [RawPointerEvent]
+        let windowFrames: [CaptureRectChange]
+    }
+
+    private func saveProject(_ session: Session, duration: Double, clock: RecordingClock, pointerLog: PointerLog) throws {
+        let track = CursorTrackBuilder.build(events: pointerLog.events, clock: clock, captureRect: session.target.captureRect,
+                                             rectChanges: pointerLog.windowFrames)
         let metadata = RecordingMetadata(
             id: UUID(), createdAt: session.createdAt, title: RecordingLibrary.title(for: session.createdAt),
             source: session.target.kind, pixelWidth: Int(session.target.pixelSize.width),
@@ -275,13 +282,13 @@ final class RecordingController: NSObject, ObservableObject {
 
     /// The writer failed part-way. The movie is written in fragments, so what reached the disk
     /// still plays: keep it as a normal project when there is at least a moment of it.
-    private func keepPartialRecording(_ session: Session, events: [RawPointerEvent]) async -> Bool {
+    private func keepPartialRecording(_ session: Session, pointerLog: PointerLog) async -> Bool {
         let video = session.project.videoURL
         guard FileManager.default.fileExists(atPath: video.path),
               let file = await StudioWindowController.metadata(forVideoAt: video),
               file.duration >= 0.5 else { return false }
         do {
-            try saveProject(session, duration: file.duration, clock: session.recorder.clock, events: events)
+            try saveProject(session, duration: file.duration, clock: session.recorder.clock, pointerLog: pointerLog)
             return true
         } catch {
             return false

@@ -318,3 +318,24 @@ struct StudioFrameCacheTests {
         #expect(tiny.frame(for: 9) != nil)
     }
 }
+
+@Suite("Recording · moving window")
+struct MovingWindowTrackTests {
+    /// The video follows a recorded window; the pointer must be placed against where it was then.
+    @Test func pointerFollowsAWindowThatMoved() throws {
+        var clock = RecordingClock()
+        clock.begin(at: 100)
+        let start = CGRect(x: 100, y: 100, width: 400, height: 300)
+        let moved = CaptureRectChange(host: 102, rect: CGRect(x: 600, y: 200, width: 400, height: 300))
+        let events = [
+            RawPointerEvent(host: 101, x: 300, y: 250, kind: .move),
+            RawPointerEvent(host: 103, x: 800, y: 350, kind: .down(0)),
+        ]
+        let track = CursorTrackBuilder.build(events: events, clock: clock, captureRect: start, rectChanges: [moved])
+        let first = try #require(track.samples.first { $0.t == 1 })
+        let second = try #require(track.samples.first { $0.t == 3 })
+        #expect(first.x == 0.5 && first.y == 0.5)
+        #expect(second.x == 0.5 && second.y == 0.5)
+        #expect(track.clicks.first?.x == 0.5)
+    }
+}

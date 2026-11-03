@@ -149,15 +149,36 @@ struct RawPointerEvent: Equatable, Sendable {
     var kind: Kind
 }
 
+/// Where a recorded window was from `host` on, in global top-left points.
+struct CaptureRectChange: Equatable, Sendable {
+    var host: Double
+    var rect: CGRect
+}
+
 enum CursorTrackBuilder {
     /// Converts raw events to an aligned, normalised track. `captureRect` is the recorded area in
     /// global top-left points. Events during pauses are dropped; the last event before the first
     /// frame becomes the position at time zero.
-    static func build(events: [RawPointerEvent], clock: RecordingClock, captureRect: CGRect) -> CursorTrack {
+    ///
+    /// `rectChanges`: for a window recording, where the window moved to while recording. The video
+    /// follows the window, so each event is normalised against the frame it had at that moment.
+    static func build(events: [RawPointerEvent], clock: RecordingClock, captureRect: CGRect,
+                      rectChanges: [CaptureRectChange] = []) -> CursorTrack {
         guard captureRect.width > 0, captureRect.height > 0, clock.origin != nil else { return .empty }
         let sorted = events.sorted { $0.host < $1.host }
+        let changes = rectChanges.filter { $0.rect.width > 0 && $0.rect.height > 0 }.sorted { $0.host < $1.host }
+        func rect(at host: Double) -> CGRect {
+            // The last change at or before `host` (binary search: tracks can be long).
+            var low = 0, high = changes.count
+            while low < high {
+                let mid = (low + high) / 2
+                if changes[mid].host <= host { low = mid + 1 } else { high = mid }
+            }
+            return low == 0 ? captureRect : changes[low - 1].rect
+        }
         func normalised(_ e: RawPointerEvent) -> (Double, Double) {
-            ((e.x - captureRect.minX) / captureRect.width, (e.y - captureRect.minY) / captureRect.height)
+            let area = rect(at: e.host)
+            return ((e.x - area.minX) / area.width, (e.y - area.minY) / area.height)
         }
         var samples: [CursorSample] = []
         var clicks: [CursorClick] = []
