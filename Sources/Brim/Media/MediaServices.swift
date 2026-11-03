@@ -46,12 +46,14 @@ final class MediaServices {
     // they hide never reaches LRCLIB, Discord or the audio tap.
     MediaVisibility.shared.update(track: raw)
     let track = raw.flatMap { MediaVisibility.shared.allows($0) ? $0 : nil }
+    // LRCLIB and Discord get the song only once its own private check has answered.
+    let external = raw.flatMap { MediaVisibility.shared.allowsExternally($0) ? $0 : nil }
     LiveAudioMonitor.shared.update(
       bundleID: track?.snapshot.source.bundleID, isPlaying: track?.isPlaying == true,
       enabled: settings.liveVisualizerEnabled)
-    LyricsModel.shared.sync(track: track, enabled: settings.lyricsEnabled)
+    LyricsModel.shared.sync(track: external, enabled: settings.lyricsEnabled)
     PlayingNextModel.shared.trackChanged(track)
     AudioQualityModel.shared.sync(track: track)
-    DiscordPresence.shared.sync(track: track, settings: settings)
+    DiscordPresence.shared.sync(track: external, settings: settings)
   }
 }

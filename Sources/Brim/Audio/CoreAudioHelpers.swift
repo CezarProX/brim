@@ -11,6 +11,15 @@ enum CoreAudioProperty {
     AudioObjectPropertyAddress(mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain)
   }
 
+  /// The device list without aggregates. Brim's own visualizer tap and per-app volume create private
+  /// aggregates, which show up in Brim's device list: a change here is real hardware coming or going.
+  static func hardwareDeviceIDs() -> Set<AudioObjectID> {
+    Set(objectIDs(system, kAudioHardwarePropertyDevices).filter { id in
+      let transport = uint32(id, kAudioDevicePropertyTransportType)
+      return transport != kAudioDeviceTransportTypeAggregate && transport != kAudioDeviceTransportTypeAutoAggregate
+    })
+  }
+
   static func uint32(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector,
                      scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal) -> UInt32? {
     var addr = address(selector, scope: scope)

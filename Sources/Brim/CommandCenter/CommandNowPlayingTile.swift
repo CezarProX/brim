@@ -10,7 +10,7 @@ struct NowPlayingTileView: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
-    let track = model.track
+    let track = model.visibleTrack
     CommandTileSurface {
       if let track {
         if size == .hero { hero(track) } else { wide(track) }

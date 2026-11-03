@@ -19,9 +19,9 @@ struct HomeIdlePlayerCard: View {
     .accessibilityElement(children: .contain)
   }
 
-  private var title: String { model.track?.snapshot.title ?? String(localized: "Not playing") }
+  private var title: String { model.visibleTrack?.snapshot.title ?? String(localized: "Not playing") }
   private var artist: String? {
-    guard let artist = model.track?.snapshot.artist, !artist.isEmpty else { return nil }
+    guard let artist = model.visibleTrack?.snapshot.artist, !artist.isEmpty else { return nil }
     return artist
   }
 
@@ -29,7 +29,7 @@ struct HomeIdlePlayerCard: View {
     VStack(spacing: 2) {
       HStack(spacing: 10) {
         artworkButton(side: 44)
-        if let track = model.track {
+        if let track = model.visibleTrack {
           PlayerTitleBlock(track: track, titleSize: 13.5, subtitleSize: 11.5,
                            onOpenTrack: model.openTrack, onOpenArtist: model.openArtist)
         } else {
@@ -38,7 +38,7 @@ struct HomeIdlePlayerCard: View {
         Spacer(minLength: 0)
       }
       .frame(height: 44)
-      if let track = model.track {
+      if let track = model.visibleTrack {
         PlayerScrubber(track: track, seek: model.seek, barHeight: 4, textSize: 9)
           .frame(height: 16)
         PlayerTransport(track: track, model: model, glyph: 15, buttonFrame: 28, spacing: 50)
@@ -61,7 +61,7 @@ struct HomeIdlePlayerCard: View {
       Spacer(minLength: 6)
       Button(action: model.openTrack) {
         Text(title).font(IslandFont.headline).foregroundStyle(IslandInk.primary).lineLimit(1)
-      }.buttonStyle(.plain).disabled(model.track == nil)
+      }.buttonStyle(.plain).disabled(model.visibleTrack == nil)
       Button(action: model.openArtist) {
         Text(artist ?? String(localized: "Music"))
           .font(IslandFont.label).foregroundStyle(IslandInk.secondary).lineLimit(1)
@@ -73,14 +73,14 @@ struct HomeIdlePlayerCard: View {
   /// The playing song's own cover, else the remembered one (which only catches up with a new song
   /// on the next poll, so on its own it showed a blank tile right after the song changed).
   static func cover(for model: NowPlayingModel) -> NSImage? {
-    guard let track = model.track else { return nil }
+    guard let track = model.visibleTrack else { return nil }
     return track.artwork ?? model.lastArtwork
   }
 
   private func artworkButton(side: CGFloat) -> some View {
     Button(action: model.openTrack) { artwork(side: side) }
       .buttonStyle(IslandPressStyle(pressedScale: 0.97))
-      .disabled(model.track == nil || model.track?.isTransitioning == true)
+      .disabled(model.visibleTrack == nil || model.visibleTrack?.isTransitioning == true)
       .accessibilityLabel("Open current song")
   }
 
@@ -102,7 +102,7 @@ struct HomeIdlePlayerCard: View {
 
   /// Optimistic: while macOS is starting the song the button already shows pause.
   private var showsPlaying: Bool {
-    model.track.map(\.isPlaying) ?? model.isStartingPlayback
+    model.visibleTrack.map(\.isPlaying) ?? model.isStartingPlayback
   }
 
   private func playButton(side: CGFloat) -> some View {

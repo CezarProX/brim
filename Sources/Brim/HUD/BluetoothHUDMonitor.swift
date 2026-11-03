@@ -124,25 +124,42 @@ final class BluetoothHUDMonitor {
     mSelector: kAudioHardwarePropertyDevices, mScope: kAudioObjectPropertyScopeGlobal,
     mElement: kAudioObjectPropertyElementMain)
 
+  private static let listenerQueue = DispatchQueue(label: "io.github.cezarprox.brim.bluetooth-hud-devices", qos: .utility)
+  /// The hardware last seen: Brim's own aggregate devices (visualizer, per-app volume) coming and going
+  /// must not start a burst of profiler reads.
+  private var hardwareDevices: Set<AudioObjectID>?
+
   private func listenForAudioDevices() {
     guard audioListener == nil else { return }
     let block: AudioObjectPropertyListenerBlock = { _, _ in
-      Task { @MainActor in BluetoothHUDMonitor.shared.audioDevicesChanged() }
+      let ids = CoreAudioProperty.hardwareDeviceIDs()
+      Task { @MainActor in BluetoothHUDMonitor.shared.audioDevicesChanged(ids) }
     }
     var address = Self.devicesAddress
-    let status = AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, .main, block)
-    if status == noErr { audioListener = block }
+    let status = AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, Self.listenerQueue, block)
+    guard status == noErr else { return }
+    audioListener = block
+    Self.listenerQueue.async {
+      let ids = CoreAudioProperty.hardwareDeviceIDs()
+      Task { @MainActor in
+        let monitor = BluetoothHUDMonitor.shared
+        if monitor.audioListener != nil, monitor.hardwareDevices == nil { monitor.hardwareDevices = ids }
+      }
+    }
   }
 
   private func stopListeningForAudioDevices() {
     burst?.cancel()
     guard let block = audioListener else { return }
     var address = Self.devicesAddress
-    AudioObjectRemovePropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, .main, block)
+    AudioObjectRemovePropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, Self.listenerQueue, block)
     audioListener = nil
+    hardwareDevices = nil
   }
 
-  private func audioDevicesChanged() {
+  private func audioDevicesChanged(_ ids: Set<AudioObjectID>) {
+    guard ids != hardwareDevices else { return }
+    hardwareDevices = ids
     guard AppSettings.shared.hudBluetooth else { return }
     burst?.cancel()
     burst = Task { @MainActor [weak self] in

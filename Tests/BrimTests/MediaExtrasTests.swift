@@ -84,6 +84,91 @@ struct MediaVisibilityTests {
     // The next song in that same, normal, browser shows at once while its own check runs.
     #expect(normal.allows(tab("Next")))
   }
+
+  final class Gate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var isOpen = false
+    var open: Bool { lock.withLock { isOpen } }
+    func release() { lock.withLock { isOpen = true } }
+    /// Blocks the calling (probe) thread like a hung browser, at most a few seconds.
+    func wait() { for _ in 0..<500 where !open { usleep(10_000) } }
+  }
+
+  private func settings() throws -> AppSettings {
+    let suite = "media.visibility.\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    let settings = AppSettings(defaults: defaults)
+    settings.mediaHidePrivateBrowsing = true
+    return settings
+  }
+
+  /// Discord and LRCLIB send the song off the Mac: they wait for that song's own answer, even when the
+  /// browser's last window was a normal one (a new song may come from a new Incognito window).
+  @Test func externalSurfacesWaitForTheSongsOwnCheck() async throws {
+    let visibility = MediaVisibility(settings: try settings(), probe: { _ in [BrowserWindowInfo(title: "Inbox", isPrivate: false)] })
+    #expect(!visibility.allowsExternally(tab("Song")))
+    visibility.update(track: tab("Song"))
+    try await settle(visibility)
+    #expect(visibility.allowsExternally(tab("Song")))
+    #expect(visibility.allows(tab("Next")))
+    #expect(!visibility.allowsExternally(tab("Next")))
+    visibility.update(track: tab("Next"))
+    try await settle(visibility)
+    #expect(visibility.allowsExternally(tab("Next")))
+    visibility.update(track: nil)
+  }
+
+  /// A hung browser cannot keep a song hidden: past the deadline an unanswered check counts as "not private".
+  @Test func aCheckThatCannotAnswerTimesOutAsNotPrivate() async throws {
+    let gate = Gate()
+    defer { gate.release() }
+    let visibility = MediaVisibility(settings: try settings(), checkTimeout: .milliseconds(100), probe: { _ in gate.wait(); return [] })
+    visibility.update(track: tab("Song"))
+    #expect(!visibility.allowsExternally(tab("Song")))
+    for _ in 0..<100 where !visibility.allowsExternally(tab("Song")) { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(visibility.allowsExternally(tab("Song")))
+    #expect(visibility.isChecking)
+    gate.release()
+    try await settle(visibility)
+    visibility.update(track: nil)
+  }
+
+  /// An answer that comes after the deadline still counts: a late "private" hides the song again.
+  @Test func aLatePrivateAnswerStillHides() async throws {
+    let gate = Gate()
+    defer { gate.release() }
+    let visibility = MediaVisibility(settings: try settings(), checkTimeout: .milliseconds(50), probe: { _ in
+      gate.wait()
+      return [BrowserWindowInfo(title: "Song - YouTube Music", isPrivate: true)]
+    })
+    visibility.update(track: tab("Song"))
+    for _ in 0..<100 where !visibility.allows(tab("Song")) { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(visibility.allows(tab("Song")))
+    gate.release()
+    try await settle(visibility)
+    #expect(!visibility.allows(tab("Song")))
+    visibility.update(track: nil)
+  }
+
+  /// One browser's pending check never holds back another browser's song.
+  @Test func anotherBrowserIsNotBlockedByAPendingCheck() async throws {
+    let gate = Gate()
+    defer { gate.release() }
+    let visibility = MediaVisibility(settings: try settings(), checkTimeout: .seconds(30), probe: { bundle in
+      if bundle == NowPlayingSource.youtubeChrome.bundleID { gate.wait() }
+      return [BrowserWindowInfo(title: "Inbox", isPrivate: false)]
+    })
+    let safari = NowPlayingTrack(snapshot: NowPlayingSnapshot(source: .youtubeSafari, title: "Other", artist: "Artist", album: "",
+                                                              duration: 200, position: 10, isPlaying: true), artwork: nil)
+    visibility.update(track: tab("Song"))
+    visibility.update(track: safari)
+    for _ in 0..<100 where !visibility.allowsExternally(safari) { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(visibility.allowsExternally(safari))
+    gate.release()
+    try await settle(visibility)
+    #expect(visibility.allowsExternally(safari))
+    visibility.update(track: nil)
+  }
 }
 
 @MainActor
