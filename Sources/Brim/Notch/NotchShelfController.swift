@@ -467,7 +467,11 @@ final class NotchShelfController: NSObject {
             if surface.presentation.isExpanded {
                 let manualClose = surface.pinnedOpen || !AppSettings.shared.shellAutoCollapse || isTyping(on: surface)
                 let onTourCard = tourCardFrame?.contains(point) == true
-                if manualClose && !onTourCard && !geometry.containsPointer(point, expanded: true) { close(surface) }
+                if geometry.containsPointer(point, expanded: true) {
+                    focusClickedWidget(on: surface)
+                } else if manualClose && !onTourCard {
+                    close(surface)
+                }
             } else if geometry.containsPointer(point, expanded: false) {
                 if geometry.hudHovered { continue }  // the HUD card's own buttons take this click
                 // A bubble opens its own activity, whatever the island's click setting does.
@@ -492,10 +496,12 @@ final class NotchShelfController: NSObject {
         switch outcome {
         case .open:
             open(surface, pinned: false)
+            focusClickedWidget(on: surface)
         case .openPage(let page):
             surface.presentation.selectedActivity = nil
             surface.presentation.navigate(to: .showing(page))
             open(surface, pinned: false)
+            focusClickedWidget(on: surface)
         case .togglePlayback:
             NowPlayingModel.shared.playPause()
             ShellHaptics.tick()
@@ -810,6 +816,17 @@ final class NotchShelfController: NSObject {
         guard opened != surface.focusedWidget else { return }
         surface.focusedWidget = opened
         guard let opened, opened.focusesOnOpen else { return }
+        (surface.panel as? IslandPanel)?.keyAllowed = true
+        surface.panel.makeKey()
+    }
+
+    /// A click into the open island, or on the notch to open it, gives the keyboard to a widget that
+    /// reads keys without a text field (Termi-Notch): with `becomesKeyOnlyIfNeeded` the panel would
+    /// never become key for its view. A hover never gets here, so it still never takes the keyboard.
+    private func focusClickedWidget(on surface: Surface) {
+        guard surface.presentation.isExpanded, !surface.panel.isKeyWindow,
+              let opened = surface.presentation.navigation.openedWidget, opened.focusesOnOpen else { return }
+        surface.focusedWidget = opened
         (surface.panel as? IslandPanel)?.keyAllowed = true
         surface.panel.makeKey()
     }
