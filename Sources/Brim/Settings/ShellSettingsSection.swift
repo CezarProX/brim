@@ -173,7 +173,21 @@ struct ShellSettingsSection: View {
 
   @ViewBuilder private var hiddenApps: some View {
     LabeledContent {
-      Button("Add App…", action: chooseApp)
+      Menu("Add App…") {
+        let running = runningApps()
+        if !running.isEmpty {
+          Section("Open Apps") {
+            ForEach(running, id: \.bundleIdentifier) { app in
+              Button { add([app.bundleIdentifier]) } label: {
+                Label { Text(verbatim: app.name) } icon: { Image(nsImage: app.icon) }
+              }
+            }
+          }
+          Divider()
+        }
+        Button("Choose from Applications…", action: chooseApp)
+      }
+      .fixedSize()
     } label: {
       Text("Hide while these apps are in front")
       if settings.shellHiddenApps.isEmpty {
@@ -260,13 +274,32 @@ struct ShellSettingsSection: View {
     panel.canChooseDirectories = false
     panel.prompt = "Hide in App"
     guard panel.runModal() == .OK else { return }
+    add(panel.urls.compactMap { Bundle(url: $0)?.bundleIdentifier })
+  }
+
+  private func add(_ bundleIDs: [String]) {
     var apps = settings.shellHiddenApps
-    for url in panel.urls {
-      guard let id = Bundle(url: url)?.bundleIdentifier, !apps.contains(id) else { continue }
-      apps.append(id)
-    }
+    for id in bundleIDs where !apps.contains(id) { apps.append(id) }
     settings.shellHiddenApps = apps
     revision += 1
+  }
+
+  /// Regular apps running now that aren't on the list yet (Brim itself left out), by name.
+  private func runningApps() -> [(bundleIdentifier: String, name: String, icon: NSImage)] {
+    let listed = Set(settings.shellHiddenApps)
+    return NSWorkspace.shared.runningApplications.compactMap { app in
+      guard app.activationPolicy == .regular, let id = app.bundleIdentifier, id != Bundle.main.bundleIdentifier,
+            !listed.contains(id) else { return nil }
+      return (id, app.localizedName ?? id, Self.menuIcon(app.icon))
+    }
+    .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+  }
+
+  /// Menus draw an image at its own size, so app icons are shrunk to a menu glyph.
+  private static func menuIcon(_ icon: NSImage?) -> NSImage {
+    let image = (icon?.copy() as? NSImage) ?? NSImage(systemSymbolName: "app", accessibilityDescription: nil) ?? NSImage()
+    image.size = NSSize(width: 16, height: 16)
+    return image
   }
 
   private static func appURL(_ bundleID: String) -> URL? {

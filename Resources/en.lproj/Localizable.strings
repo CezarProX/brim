@@ -2766,3 +2766,17 @@
 "Open current song" = "Open current song";
 
 "Open artist" = "Open artist";
+
+/* Hide in apps and Pomodoro break reminders */
+"Open Apps" = "Open Apps";
+"Choose from Applications…" = "Choose from Applications…";
+"Break reminders" = "Break reminders";
+"When a break starts, the island shows one of these, taking turns. Rest your eyes means looking 20 feet away for 20 seconds." = "When a break starts, the island shows one of these, taking turns. Rest your eyes means looking 20 feet away for 20 seconds.";
+"Rest your eyes" = "Rest your eyes";
+"Drink some water" = "Drink some water";
+"Stand up and stretch" = "Stand up and stretch";
+"Drink water" = "Drink water";
+"Stretch" = "Stretch";
+"Look 20 feet away for 20 seconds" = "Look 20 feet away for 20 seconds";
+"Have a glass before you go on" = "Have a glass before you go on";
+"Get up and move for a minute" = "Get up and move for a minute";

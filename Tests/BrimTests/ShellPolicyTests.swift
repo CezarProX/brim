@@ -116,6 +116,18 @@ struct ShellVisibilityPolicyTests {
         #expect(decide { (c: inout ShellVisibilityContext) in c.hiddenAppBundleIDs = ["com.game"]; c.frontmostBundleID = nil } == .visible)
     }
 
+    /// A hidden app hides even where the island would always show and with fullscreen hiding off,
+    /// does not linger as hover-only `.idle`, and only an island opened on purpose stays up.
+    @Test func hiddenAppHidesCompletelyUnlessSummoned() {
+        let inGame = { (c: inout ShellVisibilityContext) in
+            c.hiddenAppBundleIDs = ["com.game"]; c.frontmostBundleID = "com.game"; c.hideOnFullscreen = false
+        }
+        #expect(decide { (c: inout ShellVisibilityContext) in inGame(&c); c.isExternalDisplay = true; c.externalMode = .always } == .hidden)
+        #expect(decide { (c: inout ShellVisibilityContext) in inGame(&c); c.isExternalDisplay = true; c.externalMode = .whenActive } == .hidden)
+        #expect(decide { (c: inout ShellVisibilityContext) in inGame(&c); c.hasLiveActivity = true } == .hidden)
+        #expect(decide { (c: inout ShellVisibilityContext) in inGame(&c); c.summoned = true } == .visible)
+    }
+
     @Test func manualHideExpires() {
         #expect(decide { (c: inout ShellVisibilityContext) in c.hiddenUntil = 3600; c.now = 100 } == .hidden)
         #expect(decide { (c: inout ShellVisibilityContext) in c.hiddenUntil = 3600; c.now = 3600 } == .visible)

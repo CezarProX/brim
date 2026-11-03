@@ -10,13 +10,15 @@ struct ShellDisplayState: Equatable {
     var coveredByFullscreen = false
 }
 
-/// Samples fullscreen windows, Mission Control and the front app. Polled at a low rate by the controller;
-/// the window list is cheap and needs no Screen Recording permission because only bounds are read.
+/// Samples fullscreen windows and Mission Control, and follows the front app. The window list is polled
+/// at a low rate by the controller; it is cheap and needs no Screen Recording permission because only
+/// bounds are read. The front app comes from activation notifications (Settings > Island > hidden apps).
 @MainActor
 final class ShellEnvironment {
     private(set) var states: [CGDirectDisplayID: ShellDisplayState] = [:]
     private(set) var frontmostBundleID: String?
     private var lastSample: TimeInterval = -.infinity
+    private var activationObserver: NSObjectProtocol?
 
     static func displayID(of screen: NSScreen) -> CGDirectDisplayID? {
         (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
@@ -44,6 +46,24 @@ final class ShellEnvironment {
                            style: settings.shellExternalStyle, tuning: .current(settings))
     }
 
+    /// Starts following the front app; the island re-decides on its next tick, so a hidden app's
+    /// island goes away as it comes to the front and returns as you switch away.
+    func startObservingFrontApp() {
+        guard activationObserver == nil else { return }
+        frontmostBundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+        activationObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+        ) { [weak self] note in
+            let bundleID = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier
+            MainActor.assumeIsolated { self?.frontmostBundleID = bundleID }
+        }
+    }
+
+    func stopObservingFrontApp() {
+        if let activationObserver { NSWorkspace.shared.notificationCenter.removeObserver(activationObserver) }
+        activationObserver = nil
+    }
+
     func state(for id: CGDirectDisplayID?) -> ShellDisplayState {
         id.flatMap { states[$0] } ?? ShellDisplayState()
     }
@@ -52,7 +72,6 @@ final class ShellEnvironment {
     func refresh(screens: [NSScreen], now: TimeInterval, interval: TimeInterval = 0.4) {
         guard now - lastSample >= interval else { return }
         lastSample = now
-        frontmostBundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
         let settings = AppSettings.shared
         guard settings.shellHideOnFullscreen || settings.shellHideInMissionControl || settings.hideMediaInFullscreen else {
             states = [:]

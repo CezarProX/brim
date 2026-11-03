@@ -220,6 +220,7 @@ final class NotchShelfController: NSObject {
         menuBarBand.update(enabled: AppSettings.shared.shellHidePhysicalNotch)
         observeMenus()
         startShellInput()
+        environment.startObservingFrontApp()
         displayObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
         ) { [weak self] _ in
@@ -241,6 +242,7 @@ final class NotchShelfController: NSObject {
         menuObservers.forEach { NotificationCenter.default.removeObserver($0) }
         menuObservers.removeAll()
         trackingMenus.removeAll()
+        environment.stopObservingFrontApp()
         removePanels()
         menuBarBand.update(enabled: false)
         IslandTheme.shared.stopMonitoring()

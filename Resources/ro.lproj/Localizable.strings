@@ -2766,3 +2766,17 @@
 "Open current song" = "Deschide piesa curentă";
 
 "Open artist" = "Deschide artistul";
+
+/* Hide in apps and Pomodoro break reminders */
+"Open Apps" = "Aplicații deschise";
+"Choose from Applications…" = "Alege din Aplicații…";
+"Break reminders" = "Mementouri de pauză";
+"When a break starts, the island shows one of these, taking turns. Rest your eyes means looking 20 feet away for 20 seconds." = "Când începe o pauză, insula arată unul dintre ele, pe rând. Odihnește-ți ochii înseamnă să privești la 6 metri depărtare timp de 20 de secunde.";
+"Rest your eyes" = "Odihnește-ți ochii";
+"Drink some water" = "Bea puțină apă";
+"Stand up and stretch" = "Ridică-te și întinde-te";
+"Drink water" = "Bea apă";
+"Stretch" = "Întinde-te";
+"Look 20 feet away for 20 seconds" = "Privește la 6 metri depărtare 20 de secunde";
+"Have a glass before you go on" = "Bea un pahar înainte să continui";
+"Get up and move for a minute" = "Ridică-te și mișcă-te un minut";
