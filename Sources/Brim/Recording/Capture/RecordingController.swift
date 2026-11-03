@@ -49,7 +49,20 @@ final class RecordingController: NSObject, ObservableObject {
 
     // MARK: Lifecycle
 
-    func start() { registerHotkey() }
+    func start() {
+        registerHotkey()
+        sweepOrphanedProjects()
+    }
+
+    /// Folders a crash or forced quit left without `project.json` go to the Trash (see
+    /// `RecordingCleanup`); anything a window or the recorder holds stays.
+    private func sweepOrphanedProjects() {
+        var referenced = Set(StudioWindowController.open.compactMap { $0.model.project?.folder })
+        if let session { referenced.insert(session.project.folder) }
+        Task.detached(priority: .utility) {
+            RecordingCleanup.sweep(referenced: referenced)
+        }
+    }
 
     func registerHotkey() {
         hotkey.onPress = { [weak self] in self?.toggle() }
@@ -134,9 +147,11 @@ final class RecordingController: NSObject, ObservableObject {
             IslandFlashCenter.shared.show(L10n.tr("Microphone access is not allowed, so this recording will not include narration."),
                                           symbol: "mic.slash.fill", tint: .orange)
         }
+        var created: RecordingProject?
         do {
             let resolved = try await RecordingSourceResolver.resolve(target, retina: settings.recordingRetina)
             let project = try RecordingProject.create(in: RecordingLibrary.root)
+            created = project
             let recorder = try ScreenRecorder(target: resolved, options: options, outputURL: project.videoURL)
             let screen = NSScreen.screens.first { screen in
                 screen.recordingDisplayID.map { CGDisplayBounds($0).intersects(resolved.captureRect) } ?? false
@@ -155,12 +170,22 @@ final class RecordingController: NSObject, ObservableObject {
                     RecordingController.shared.stop()
                 }
             }
+            // Disk full or an encoder error: stop now and keep what is on disk, rather than let the
+            // user record on while every frame is dropped.
+            recorder.onWriterFailed = { error in
+                Task { @MainActor in
+                    RecordingController.log.error("Writer failed: \(error.localizedDescription, privacy: .public)")
+                    RecordingController.shared.stop()
+                }
+            }
             let now = Date()
             session = Session(recorder: recorder, target: resolved, project: project, options: options, createdAt: now, activeSince: now)
             phase = .recording
             publishActivity()
         } catch {
             _ = pointer.stop()
+            // Nothing was recorded into it: a failed start leaves no folder behind.
+            if let created { try? FileManager.default.removeItem(at: created.folder) }
             report(error)
         }
     }
@@ -204,17 +229,7 @@ final class RecordingController: NSObject, ObservableObject {
         Task {
             do {
                 let (duration, clock) = try await session.recorder.stop()
-                let track = CursorTrackBuilder.build(events: events, clock: clock, captureRect: session.target.captureRect)
-                let metadata = RecordingMetadata(
-                    id: UUID(), createdAt: session.createdAt, title: RecordingLibrary.title(for: session.createdAt),
-                    source: session.target.kind, pixelWidth: Int(session.target.pixelSize.width),
-                    pixelHeight: Int(session.target.pixelSize.height), pointWidth: session.target.pointSize.width,
-                    pointHeight: session.target.pointSize.height, fps: session.options.fps, duration: duration,
-                    hasSystemAudio: session.options.systemAudio, hasMicrophone: session.options.microphone)
-                try session.project.save(metadata)
-                try? session.project.save(track)
-                let edit = StudioEdit.initial(duration: duration, track: track, style: settings.studioDefaultStyle)
-                try? session.project.save(edit)
+                try saveProject(session, duration: duration, clock: clock, events: events)
                 self.session = nil
                 phase = .idle
                 ScreenRecordingModel.shared.endInAppRecording()
@@ -222,12 +237,54 @@ final class RecordingController: NSObject, ObservableObject {
             } catch {
                 self.session = nil
                 ScreenRecordingModel.shared.endInAppRecording()
-                report(error, title: L10n.tr("Couldn't save the recording"))
+                if await keepPartialRecording(session, events: events) {
+                    phase = .idle
+                    Self.log.error("Recording cut short: \(error.localizedDescription, privacy: .public)")
+                    IslandFlashCenter.shared.show(L10n.tr("Recording stopped early"),
+                                                  symbol: "exclamationmark.triangle.fill", tint: .orange)
+                    NotificationCenterHelper.notify(
+                        title: L10n.tr("Recording stopped early"),
+                        body: error.localizedDescription + " " + L10n.tr("What was recorded until then was kept."))
+                    if openStudio { StudioWindowController.open(project: session.project) }
+                } else {
+                    // Nothing playable: a failed recording leaves no folder behind.
+                    try? FileManager.default.removeItem(at: session.project.folder)
+                    report(error, title: L10n.tr("Couldn't save the recording"))
+                }
             }
             completion?()
             let waiting = savingCompletions
             savingCompletions = []
             waiting.forEach { $0() }
+        }
+    }
+
+    private func saveProject(_ session: Session, duration: Double, clock: RecordingClock, events: [RawPointerEvent]) throws {
+        let track = CursorTrackBuilder.build(events: events, clock: clock, captureRect: session.target.captureRect)
+        let metadata = RecordingMetadata(
+            id: UUID(), createdAt: session.createdAt, title: RecordingLibrary.title(for: session.createdAt),
+            source: session.target.kind, pixelWidth: Int(session.target.pixelSize.width),
+            pixelHeight: Int(session.target.pixelSize.height), pointWidth: session.target.pointSize.width,
+            pointHeight: session.target.pointSize.height, fps: session.options.fps, duration: duration,
+            hasSystemAudio: session.options.systemAudio, hasMicrophone: session.options.microphone)
+        try session.project.save(metadata)
+        try? session.project.save(track)
+        let edit = StudioEdit.initial(duration: duration, track: track, style: settings.studioDefaultStyle)
+        try? session.project.save(edit)
+    }
+
+    /// The writer failed part-way. The movie is written in fragments, so what reached the disk
+    /// still plays: keep it as a normal project when there is at least a moment of it.
+    private func keepPartialRecording(_ session: Session, events: [RawPointerEvent]) async -> Bool {
+        let video = session.project.videoURL
+        guard FileManager.default.fileExists(atPath: video.path),
+              let file = await StudioWindowController.metadata(forVideoAt: video),
+              file.duration >= 0.5 else { return false }
+        do {
+            try saveProject(session, duration: file.duration, clock: session.recorder.clock, events: events)
+            return true
+        } catch {
+            return false
         }
     }
 

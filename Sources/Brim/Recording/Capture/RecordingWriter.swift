@@ -16,14 +16,42 @@ final class RecordingWriter: @unchecked Sendable {
     enum WriterError: LocalizedError {
         case cannotCreate(String)
         case noFrames
+        /// The file stopped accepting data part-way through (disk full, encoder error).
+        case interrupted(String)
+        case outOfSpace
 
         var errorDescription: String? {
             switch self {
             case .cannotCreate(let detail): L10n.tr("The recording file could not be created.") + " " + detail
             case .noFrames: L10n.tr("Nothing was captured. Check Screen Recording access and try again.")
+            case .interrupted(let detail): L10n.tr("The recording file stopped accepting data.") + " " + detail
+            case .outOfSpace: L10n.tr("The disk is full.")
             }
         }
+
+        /// What a failed writer means. Low free space on the recording's volume is the likely cause
+        /// and the one worth naming; anything else keeps the system's own message.
+        static func classify(_ error: Error?, freeBytes: Int64?) -> WriterError {
+            let lowSpace = freeBytes.map { $0 < RecordingWriter.lowSpaceBytes } ?? false
+            if lowSpace || Self.isOutOfSpace(error) { return .outOfSpace }
+            return .interrupted(error?.localizedDescription ?? "")
+        }
+
+        private static func isOutOfSpace(_ error: Error?) -> Bool {
+            var current = error as NSError?
+            while let nsError = current {
+                if nsError.domain == NSCocoaErrorDomain, nsError.code == NSFileWriteOutOfSpaceError { return true }
+                if nsError.domain == NSPOSIXErrorDomain, nsError.code == Int(ENOSPC) { return true }
+                current = nsError.userInfo[NSUnderlyingErrorKey] as? NSError
+            }
+            return false
+        }
     }
+
+    /// Below this much free space a failed write is reported as a full disk.
+    static let lowSpaceBytes: Int64 = 200 * 1024 * 1024
+    /// A crash or a failed write keeps the file playable up to the last fragment written.
+    static let fragmentInterval = CMTime(seconds: 5, preferredTimescale: 600)
 
     private let writer: AVAssetWriter
     private let video: AVAssetWriterInput
@@ -33,10 +61,16 @@ final class RecordingWriter: @unchecked Sendable {
     private var clock = RecordingClock()
     private var lastVideoTime: CMTime = .invalid
     private var finished = false
+    private var reportedFailure = false
+    private let url: URL
+    /// Called once (on the capture queue) when the file stops accepting data mid-recording.
+    var onFailure: (@Sendable (Error) -> Void)?
 
     init(url: URL, pixelSize: CGSize, fps: Int, systemAudio: Bool, microphone: Bool) throws {
+        self.url = url
         try? FileManager.default.removeItem(at: url)
         do { writer = try AVAssetWriter(outputURL: url, fileType: .mov) } catch { throw WriterError.cannotCreate(error.localizedDescription) }
+        writer.movieFragmentInterval = Self.fragmentInterval
         let bitrate = Double(pixelSize.width * pixelSize.height) * Double(fps) * 0.08
         video = AVAssetWriterInput(mediaType: .video, outputSettings: [
             AVVideoCodecKey: AVVideoCodecType.hevc,
@@ -71,7 +105,7 @@ final class RecordingWriter: @unchecked Sendable {
 
     func appendVideo(_ sample: CMSampleBuffer) {
         lock.withLock {
-            guard !finished, Self.isCompleteFrame(sample) else { return }
+            guard !finished, !failIfWriterStopped(), Self.isCompleteFrame(sample) else { return }
             let pts = CMSampleBufferGetPresentationTimeStamp(sample)
             guard pts.isValid, !clock.isInsidePause(pts.seconds) else { return }
             if clock.origin == nil {
@@ -81,18 +115,35 @@ final class RecordingWriter: @unchecked Sendable {
             guard let retimed = retime(sample, pts: pts), video.isReadyForMoreMediaData else { return }
             let time = CMSampleBufferGetPresentationTimeStamp(retimed)
             guard !lastVideoTime.isValid || time > lastVideoTime else { return }
-            if video.append(retimed) { lastVideoTime = time }
+            if video.append(retimed) { lastVideoTime = time } else { _ = failIfWriterStopped() }
         }
     }
 
     func appendAudio(_ sample: CMSampleBuffer, from source: RecordingAudioSource) {
         lock.withLock {
-            guard !finished, let input = source == .system ? systemAudio : microphone else { return }
+            guard !finished, !failIfWriterStopped(), let input = source == .system ? systemAudio : microphone else { return }
             let pts = CMSampleBufferGetPresentationTimeStamp(sample)
             guard let origin = clock.origin, pts.isValid, pts.seconds >= origin, !clock.isInsidePause(pts.seconds) else { return }
             guard let retimed = retime(sample, pts: pts), input.isReadyForMoreMediaData else { return }
-            input.append(retimed)
+            if !input.append(retimed) { _ = failIfWriterStopped() }
         }
+    }
+
+    /// True once the writer has failed; the first time, says so through `onFailure` so the
+    /// recording stops now instead of running on with every frame dropped. Call with the lock held.
+    private func failIfWriterStopped() -> Bool {
+        guard writer.status == .failed else { return false }
+        if !reportedFailure {
+            reportedFailure = true
+            onFailure?(failure())
+        }
+        return true
+    }
+
+    private func failure() -> WriterError {
+        let free = (try? url.deletingLastPathComponent()
+            .resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage
+        return WriterError.classify(writer.error, freeBytes: free)
     }
 
     func pause(at host: Double) { lock.withLock { clock.pause(at: host) } }
@@ -100,6 +151,10 @@ final class RecordingWriter: @unchecked Sendable {
 
     /// Closes the file. The last frame is held until `host` so a still ending isn't cut short.
     func finish(at host: Double) async throws -> (duration: Double, clock: RecordingClock) {
+        if writer.status == .failed {
+            lock.withLock { finished = true }
+            throw failure()
+        }
         let (endTime, finalClock): (CMTime?, RecordingClock) = lock.withLock {
             finished = true
             if clock.isPaused { clock.resume(at: host) }
@@ -116,7 +171,7 @@ final class RecordingWriter: @unchecked Sendable {
         microphone?.markAsFinished()
         writer.endSession(atSourceTime: endTime)
         await writer.finishWriting()
-        if writer.status != .completed { throw WriterError.cannotCreate(writer.error?.localizedDescription ?? "") }
+        if writer.status != .completed { throw failure() }
         return (endTime.seconds - origin, finalClock)
     }
 

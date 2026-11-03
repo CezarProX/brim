@@ -239,3 +239,57 @@ struct RecordingTimelineTests {
         #expect(!history.canRedo)
     }
 }
+
+@Suite("Recording · project lifecycle")
+struct RecordingCleanupTests {
+    private let now = Date(timeIntervalSince1970: 1_800_000_000)
+    private func folder(_ name: String, saved: Bool, age: TimeInterval) -> RecordingCleanup.Folder {
+        RecordingCleanup.Folder(url: URL(fileURLWithPath: "/tmp/Recordings/\(name).qsrec", isDirectory: true),
+                                hasMetadata: saved, lastModified: now.addingTimeInterval(-age))
+    }
+
+    /// Only old, never-saved folders nothing refers to go; a saved recording never does.
+    @Test func onlyOldUnsavedUnreferencedFoldersGo() {
+        let day: TimeInterval = 24 * 60 * 60
+        let saved = folder("saved", saved: true, age: 400 * day)
+        let crashed = folder("crashed", saved: false, age: 2 * day)
+        let recent = folder("recent", saved: false, age: 60)
+        let open = folder("open", saved: false, age: 3 * day)
+        let gone = RecordingCleanup.orphans(in: [saved, crashed, recent, open], referenced: [open.url], now: now)
+        #expect(gone == [crashed.url])
+    }
+
+    @Test func scanFindsProjectsAndLeavesFreshOrphans() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("QS-Rec-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let saved = try RecordingProject.create(in: root)
+        try Data("{}".utf8).write(to: saved.metadataURL)
+        let orphan = try RecordingProject.create(in: root)
+        try Data([0]).write(to: orphan.videoURL)
+        let other = root.appendingPathComponent("notes", isDirectory: true)
+        try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+        let folders = RecordingCleanup.scan(root)
+        #expect(Set(folders.map(\.url.lastPathComponent)) == [saved.folder.lastPathComponent, orphan.folder.lastPathComponent])
+        #expect(folders.first { $0.url.lastPathComponent == saved.folder.lastPathComponent }?.hasMetadata == true)
+        // Just written: too new to touch.
+        #expect(RecordingCleanup.sweep(root: root, referenced: []) == 0)
+        #expect(RecordingCleanup.orphans(in: folders, referenced: [], now: Date().addingTimeInterval(2 * 24 * 60 * 60))
+            .map(\.lastPathComponent) == [orphan.folder.lastPathComponent])
+        #expect(FileManager.default.fileExists(atPath: saved.folder.path))
+        #expect(FileManager.default.fileExists(atPath: other.path))
+    }
+
+    /// A write that fails on a nearly full volume is named as a full disk.
+    @Test func writerFailureNamesAFullDisk() {
+        let posix = NSError(domain: NSPOSIXErrorDomain, code: Int(ENOSPC))
+        let wrapped = NSError(domain: "AVFoundationErrorDomain", code: -11800, userInfo: [NSUnderlyingErrorKey: posix])
+        #expect(RecordingWriter.WriterError.classify(wrapped, freeBytes: 50_000_000_000).isOutOfSpace)
+        #expect(RecordingWriter.WriterError.classify(nil, freeBytes: 1_000_000).isOutOfSpace)
+        let other = NSError(domain: "AVFoundationErrorDomain", code: -11800)
+        #expect(!RecordingWriter.WriterError.classify(other, freeBytes: 50_000_000_000).isOutOfSpace)
+    }
+}
+
+private extension RecordingWriter.WriterError {
+    var isOutOfSpace: Bool { if case .outOfSpace = self { true } else { false } }
+}
