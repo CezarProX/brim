@@ -14,6 +14,10 @@ final class StayAwakeController: ObservableObject {
   @Published private(set) var lastError: String?
   private var manual = false
   private var engaged = false
+  /// The "Keep the display on" mode the current hold was made with.
+  private var engagedDisplayOn = false
+  /// True when this controller started the Keep Awake session (not adopted the user's own).
+  private var ownsKeepAwake = false
   private var ownAssertion: IOPMAssertionID = 0
   private var timer: Timer?
   private var powerSource: CFRunLoopSource?
@@ -78,6 +82,12 @@ final class StayAwakeController: ObservableObject {
     let options = settings.stayAwakeOptions
     let adapter = Self.onAdapter()
     let wanted = manual || StayAwakePolicy.triggerWantsAwake(options, onAdapter: adapter, now: now)
+    if StayAwakePolicy.holdIsOutdated(
+      engagedDisplayOn: engaged ? engagedDisplayOn : nil, keepAwakeActive: KeepAwakeModel.shared.isActive,
+      wantsDisplayOn: options.keepDisplayOn)
+    {
+      disengage()
+    }
     if wanted && !engaged { engage(options) } else if !wanted && engaged { disengage() }
     let lid = StayAwakePolicy.lidClosedWanted(options, awake: engaged, onAdapter: adapter)
     if lidGate.shouldChange(wanted: lid, active: lidClosedActive) { Task { await setLidClosed(lid) } }
@@ -86,11 +96,14 @@ final class StayAwakeController: ObservableObject {
   // MARK: Engage
 
   private func engage(_ options: StayAwakeOptions) {
+    engagedDisplayOn = options.keepDisplayOn
     if options.keepDisplayOn {
       let model = KeepAwakeModel.shared
-      guard !model.isActive else { engaged = true; isActive = true; return }
+      // The user's own Keep Awake already does it: rely on it, and leave it alone afterwards.
+      guard !model.isActive else { engaged = true; isActive = true; ownsKeepAwake = false; return }
       model.start(minutes: nil)
       engaged = model.isActive
+      ownsKeepAwake = engaged
     } else {
       var id: IOPMAssertionID = 0
       let result = IOPMAssertionCreateWithName(
@@ -112,9 +125,10 @@ final class StayAwakeController: ObservableObject {
       IOPMAssertionRelease(ownAssertion)
       ownAssertion = 0
       IslandFlashCenter.shared.show("Sleep allowed", symbol: "moon.zzz.fill", tint: .white)
-    } else if engaged, KeepAwakeModel.shared.isActive {
+    } else if engaged, ownsKeepAwake, KeepAwakeModel.shared.isActive {
       KeepAwakeModel.shared.stop()
     }
+    ownsKeepAwake = false
     engaged = false
     isActive = false
   }

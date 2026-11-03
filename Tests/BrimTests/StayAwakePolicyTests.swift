@@ -61,6 +61,20 @@ struct StayAwakePolicyTests {
     #expect(StayAwakePolicy.lidClosedScript(enable: false).contains("disablesleep 0"))
   }
 
+  @Test func aHoldIsRemadeWhenItsKeepAwakeEndedOrTheDisplayOptionChanged() {
+    // Not engaged: nothing to redo.
+    #expect(!StayAwakePolicy.holdIsOutdated(engagedDisplayOn: nil, keepAwakeActive: false, wantsDisplayOn: true))
+    // Display-on hold whose Keep Awake session is still running: fine.
+    #expect(!StayAwakePolicy.holdIsOutdated(engagedDisplayOn: true, keepAwakeActive: true, wantsDisplayOn: true))
+    // The Keep Awake session ended (its timer ran out, or the tile was tapped off).
+    #expect(StayAwakePolicy.holdIsOutdated(engagedDisplayOn: true, keepAwakeActive: false, wantsDisplayOn: true))
+    // "Keep the display on" was switched while engaged, either way.
+    #expect(StayAwakePolicy.holdIsOutdated(engagedDisplayOn: true, keepAwakeActive: true, wantsDisplayOn: false))
+    #expect(StayAwakePolicy.holdIsOutdated(engagedDisplayOn: false, keepAwakeActive: false, wantsDisplayOn: true))
+    // A system-only hold does not depend on Keep Awake.
+    #expect(!StayAwakePolicy.holdIsOutdated(engagedDisplayOn: false, keepAwakeActive: false, wantsDisplayOn: false))
+  }
+
   @Test func optionsAreReadFromSettings() {
     let settings = AppSettings(defaults: UserDefaults(suiteName: "QS-Awake-\(UUID().uuidString)")!)
     #expect(settings.stayAwakeOptions == StayAwakeOptions())

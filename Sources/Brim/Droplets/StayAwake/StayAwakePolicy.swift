@@ -38,6 +38,15 @@ enum StayAwakePolicy {
     return options.schedule?.contains(now, calendar: calendar) ?? false
   }
 
+  /// Whether the current hold must be dropped and made again: the Keep Awake session a
+  /// display-on hold relies on ended elsewhere (its timer, the tile), or "Keep the display on"
+  /// changed since it was made. `engagedDisplayOn` is nil when nothing is held.
+  static func holdIsOutdated(engagedDisplayOn: Bool?, keepAwakeActive: Bool, wantsDisplayOn: Bool) -> Bool {
+    guard let engagedDisplayOn else { return false }
+    if engagedDisplayOn && !keepAwakeActive { return true }
+    return engagedDisplayOn != wantsDisplayOn
+  }
+
   /// Closing the lid keeps the Mac running only while awake, on the adapter, and opted in.
   static func lidClosedWanted(_ options: StayAwakeOptions, awake: Bool, onAdapter: Bool) -> Bool {
     options.lidClosedOnPower && awake && onAdapter
