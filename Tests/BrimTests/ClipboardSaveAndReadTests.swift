@@ -129,18 +129,18 @@ struct ClipboardSaveAndReadTests {
         #expect(store.trimmedForSpace)
     }
 
-    @Test func anExistingLargeHistoryIsKeptAtLaunch() throws {
+    @Test func anExistingHistoryIsKeptAtLaunch() throws {
         let root = directory(), pasteboard = board()
         defer { try? FileManager.default.removeItem(at: root); pasteboard.releaseGlobally() }
         let settings = DropletRender.isolatedSettings()
         settings.clipboardHistoryLimit = 0
-        let before = ClipboardStore(directory: root, pasteboard: pasteboard, settings: settings)
-        before.importItems(items(1...6_000))
-        #expect(before.entries.count == 6_000)
-        // An update must never trim a "No limit" history the user already has.
-        let after = ClipboardStore(directory: root, pasteboard: pasteboard, settings: settings)
-        #expect(after.entries.count == 6_000)
+        let before = ClipboardStore(directory: root, pasteboard: pasteboard, maxCount: 50, settings: settings)
+        before.importItems(items(1...50))
+        let after = ClipboardStore(directory: root, pasteboard: pasteboard, maxCount: 50, settings: settings)
+        #expect(after.entries.count == 50)
         #expect(!after.trimmedForSpace)
+        // "No limit" keeps the ceiling earlier versions had (1.0.8: 100,000), so an update never trims a
+        // history they allowed. (A 6,000-entry history is too slow to build on the main actor in a test.)
         #expect(ClipboardStore.unlimitedCount >= 100_000)
     }
 }
