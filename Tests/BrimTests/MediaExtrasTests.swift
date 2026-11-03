@@ -116,6 +116,40 @@ struct DiscordIPCProtocolTests {
   }
 }
 
+struct DiscordPresenceThrottleTests {
+  private let start = Date(timeIntervalSinceReferenceDate: 5_000)
+  private func sent(_ key: String = "A|B|true", elapsed: TimeInterval = 10, playing: Bool = true, ago: TimeInterval)
+    -> DiscordPresenceThrottle.Sent {
+    .init(key: key, elapsed: elapsed, isPlaying: playing, at: start.addingTimeInterval(-ago))
+  }
+
+  @Test func firstUpdateIsSent() {
+    #expect(DiscordPresenceThrottle.decide(key: "A|B|true", elapsed: 0, last: nil, lastSentAt: .distantPast,
+                                           now: start) == .send)
+  }
+
+  @Test func aChangeInsideTheGapIsDeferredNotDropped() {
+    let last = sent(ago: 0.5)
+    #expect(DiscordPresenceThrottle.decide(key: "C|D|true", elapsed: 0, last: last, lastSentAt: last.at, now: start)
+            == .wait(1.5))
+  }
+
+  @Test func theSameSongPlayingOnIsSkipped() {
+    let last = sent(ago: 20)
+    #expect(DiscordPresenceThrottle.decide(key: last.key, elapsed: 30, last: last, lastSentAt: last.at, now: start)
+            == .skip)
+  }
+
+  @Test func aSeekIsSent() {
+    let last = sent(ago: 20)
+    #expect(DiscordPresenceThrottle.decide(key: last.key, elapsed: 90, last: last, lastSentAt: last.at, now: start)
+            == .send)
+    let paused = sent("A|B|false", playing: false, ago: 20)
+    #expect(DiscordPresenceThrottle.decide(key: paused.key, elapsed: 10, last: paused, lastSentAt: paused.at,
+                                           now: start) == .skip, "a paused clock does not move")
+  }
+}
+
 struct AutomixDetectorTests {
   private func input(position: Double, duration: Double = 200, fade: Double = 6, on: Bool = true, music: Bool = true,
                      playing: Bool = true) -> AutomixDetector.Input {
