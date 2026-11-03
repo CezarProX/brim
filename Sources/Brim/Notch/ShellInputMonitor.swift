@@ -8,6 +8,8 @@ final class ShellInputMonitor {
     var onRightClick: ((CGPoint) -> Void)?
     /// dx, dy, phase and pointer location of a trackpad scroll.
     var onScroll: ((CGFloat, CGFloat, SwipeTracker.Phase, CGPoint) -> Void)?
+    /// The pointer moved (or dragged) over another app: lets the idle shell speed its timer up.
+    var onPointerMove: (() -> Void)?
     private var monitors: [Any] = []
 
     func start() {
@@ -17,6 +19,9 @@ final class ShellInputMonitor {
             let snapshot = Snapshot(event)
             MainActor.assumeIsolated { self?.dispatch(snapshot) }
         }) { monitors.append(global) }
+        if let moves = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged], handler: { [weak self] _ in
+            MainActor.assumeIsolated { self?.onPointerMove?() }
+        }) { monitors.append(moves) }
         // Clicks inside our own windows: only the island's panels matter here, and the island's
         // reaction runs after AppKit has delivered the click. Handling it synchronously inside the
         // monitor made AppKit drop the mouse-down for every other window of the app (capture

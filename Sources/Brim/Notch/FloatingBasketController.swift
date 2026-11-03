@@ -183,6 +183,9 @@ final class FloatingBasketController {
     trays.contains { $0.panel.isVisible && $0.panel.frame.contains(point) }
   }
 
+  /// Every file the open baskets hold.
+  var heldURLs: [URL] { trays.flatMap { $0.model.urls } }
+
   private var activeTray: FloatingTray? {
     trays.first { $0.model.id == registry.activeID } ?? trays.last
   }
@@ -191,7 +194,7 @@ final class FloatingBasketController {
 
   private func trayFrame(near location: CGPoint, index: Int) -> CGRect {
     let size = FloatingTrayLayout.size
-    let screen = NSScreen.screens.first { $0.frame.contains(location) } ?? NSScreen.main
+    let screen = NSScreen.screens.first(under: location, frame: \.frame) ?? NSScreen.main
     let origin = FloatingTrayPolicy.origin(
       near: location, size: size, index: index, bounds: screen?.visibleFrame ?? .zero)
     return CGRect(origin: origin, size: size)
@@ -300,7 +303,9 @@ final class FloatingBasketController {
     let targets = AppSettings.shared.quickActionTargets.filter { $0 != .basket }
     quickActionTargets = targets
     let size = FloatingTrayLayout.quickActionsSize(tileCount: targets.count)
-    let frame = CGRect(x: location.x - size.width - 30, y: location.y - size.height / 2, width: size.width, height: size.height)
+    let screen = NSScreen.screens.first(under: location, frame: \.frame) ?? NSScreen.main
+    let origin = FloatingTrayPolicy.quickActionsOrigin(near: location, size: size, bounds: screen?.visibleFrame ?? .zero)
+    let frame = CGRect(origin: origin, size: size)
     let panel = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     panel.isReleasedWhenClosed = false
     panel.backgroundColor = .clear

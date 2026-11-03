@@ -11,6 +11,19 @@ struct VoiceMemo: Identifiable, Equatable {
   var id: URL { url }
 }
 
+/// The live input level 0...1 while recording, for the waveform. It changes 20 times a second, so it
+/// lives on its own object: on the recorder it would redraw the whole island (ActivityCenter forwards
+/// every recorder change) on every display. Only the waveform watches it.
+@MainActor
+final class VoiceLevelMeter: ObservableObject {
+  @Published private(set) var level: Double = 0
+
+  /// Publishes only a level that differs from the last one.
+  func set(_ value: Double) {
+    if level != value { level = value }
+  }
+}
+
 /// Records microphone audio to local M4A files and transcribes them on device.
 @MainActor
 final class VoiceRecorderModel: NSObject, ObservableObject, AVAudioPlayerDelegate {
@@ -23,8 +36,8 @@ final class VoiceRecorderModel: NSObject, ObservableObject, AVAudioPlayerDelegat
   @Published private(set) var message: String?
   /// Set when a refused permission blocks the last action; the view offers the matching Settings pane.
   @Published private(set) var permissionIssue: DictationPermissionIssue?
-  /// Live input level 0...1 while recording, for the waveform.
-  @Published private(set) var level: Double = 0
+  /// Live input level while recording; see `VoiceLevelMeter`.
+  let levelMeter = VoiceLevelMeter()
   let directory: URL
   private var recorder: AVAudioRecorder?
   private var player: AVAudioPlayer?
@@ -97,7 +110,7 @@ final class VoiceRecorderModel: NSObject, ObservableObject, AVAudioPlayerDelegat
     recorder = nil
     meter?.invalidate()
     meter = nil
-    level = 0
+    levelMeter.set(0)
     isRecording = false
     recordingStarted = nil
     reload()
@@ -108,7 +121,7 @@ final class VoiceRecorderModel: NSObject, ObservableObject, AVAudioPlayerDelegat
     guard let recorder else { return }
     recorder.updateMeters()
     let power = recorder.averagePower(forChannel: 0)
-    level = Double(max(0, min(1, (power + 50) / 50)))
+    levelMeter.set(Double(max(0, min(1, (power + 50) / 50))))
   }
 
   func togglePlayback(_ memo: VoiceMemo) {

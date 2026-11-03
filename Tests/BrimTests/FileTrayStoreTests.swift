@@ -34,6 +34,30 @@ struct FileTrayStoreTests {
     return url
   }
 
+  @Test func drawingReusesResolvedLocationsUntilTheTrayChanges() throws {
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = FileTrayStore(directory: storage, flashes: nil)
+    let a = try file("a.txt")
+    store.add([a])
+    let item = try #require(store.items.first)
+    #expect(store.displayURL(for: item).lastPathComponent == "a.txt")
+
+    // The bookmark follows a moved file; drawing keeps the remembered location until asked again.
+    let moved = root.appendingPathComponent("moved.txt")
+    try FileManager.default.moveItem(at: a, to: moved)
+    #expect(store.url(for: item).lastPathComponent == "moved.txt")
+    #expect(store.displayURL(for: item).lastPathComponent == "a.txt")
+    store.refreshLocations()
+    #expect(store.displayURL(for: item).lastPathComponent == "moved.txt")
+    #expect(store.exists(item))
+
+    // Any change to the items starts over too.
+    let back = root.appendingPathComponent("back.txt")
+    try FileManager.default.moveItem(at: moved, to: back)
+    store.add([try file("b.txt")])
+    #expect(store.displayURL(for: item).lastPathComponent == "back.txt")
+  }
+
   @Test func addsExistingFilesOnceAndPersists() throws {
     defer { try? FileManager.default.removeItem(at: root) }
     let store = FileTrayStore(directory: storage, flashes: nil)

@@ -110,6 +110,17 @@ final class NotchPresentation: ObservableObject {
     }
 }
 
+/// How often the shell's timer fires. Closed islands with the pointer away from the top only need
+/// to notice activities arriving, so the timer slows to 10 Hz with a 10 ms tolerance (the run loop
+/// wakes a third as often and macOS can coalesce the wakeups); hover, opening and open islands run
+/// at 30 Hz.
+enum ShellTickCadence: Equatable {
+    case active, idle
+
+    var interval: TimeInterval { self == .active ? 1.0 / 30.0 : 0.1 }
+    var tolerance: TimeInterval { self == .active ? 0.002 : 0.01 }
+}
+
 /// Key focus is available to the library's search field after a click, never on hover.
 final class IslandPanel: NSPanel {
     /// Only an open island may take key focus (library search, notification reply); the closed
@@ -197,8 +208,8 @@ final class NotchShelfController: NSObject {
 
     private var surfaces: [Surface] = []
     private var timer: Timer?
-    /// Counts ticks so an idle island can skip most of them.
-    private var tickCount = 0
+    /// How often the timer fires right now; see `ShellTickCadence`.
+    private(set) var cadence = ShellTickCadence.active
     private var suspended = false
     private var displayObserver: NSObjectProtocol?
     private var menuObservers: [NSObjectProtocol] = []
@@ -226,12 +237,33 @@ final class NotchShelfController: NSObject {
         ) { [weak self] _ in
             Task { @MainActor in self?.scheduleRebuild() }
         }
-        let timer = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
+        schedule(.active)
+    }
+
+    private func schedule(_ next: ShellTickCadence) {
+        timer?.invalidate()
+        let timer = Timer(timeInterval: next.interval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
-        timer.tolerance = 0.002
+        timer.tolerance = next.tolerance
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
+        cadence = next
+    }
+
+    /// Back to the full rate at once (the island opens, the pointer heads for the top), instead of
+    /// waiting up to a slow tick for it.
+    private func wake() {
+        guard timer != nil, cadence != .active else { return }
+        schedule(.active)
+    }
+
+    /// While idle the shell ticks slowly; the pointer moving into the top band speeds it up and is
+    /// handled now, so hover opens as fast as at the full rate.
+    private func pointerMoved() {
+        guard timer != nil, cadence == .idle, !isIdle(pointer: pointerLocation()) else { return }
+        wake()
+        tick()
     }
 
     func stop() {
@@ -268,33 +300,23 @@ final class NotchShelfController: NSObject {
         suspended = false
         guard AppSettings.shared.notchShelfEnabled else { return }
         surfaces.forEach { $0.panel.orderFrontRegardless() }
+        wake()
     }
 
     func dismissShelf() {
-        for surface in surfaces {
-            surface.hover.reset()
-            surface.announcement.dismiss()
-            surface.pinnedOpen = false
-            setExpanded(false, on: surface)
-        }
+        surfaces.forEach(close)
     }
 
     /// Opens the notch on the display with the pointer, showing the convert card for these files.
     func presentConvert(_ urls: [URL]) {
-        let pointer = pointerLocation()
-        guard !urls.isEmpty,
-              let surface = surfaces.first(where: { $0.presentation.geometry.screenFrame.contains(pointer) })
-                ?? surfaces.first else { return }
+        guard !urls.isEmpty, let surface = surfaceUnderPointer() else { return }
         surface.presentation.convertURLs = urls
         setExpanded(true, on: surface)
     }
 
     /// Opens the island on LocalSend's nearby devices for these files.
     func presentLocalSend(_ urls: [URL]) {
-        let pointer = pointerLocation()
-        guard !urls.isEmpty,
-              let surface = surfaces.first(where: { $0.presentation.geometry.screenFrame.contains(pointer) })
-                ?? surfaces.first else { return }
+        guard !urls.isEmpty, let surface = surfaceUnderPointer() else { return }
         surface.presentation.convertURLs = []
         surface.presentation.isShowingDropTargets = false
         surface.presentation.localSendURLs = urls
@@ -303,9 +325,7 @@ final class NotchShelfController: NSObject {
 
     /// Opens the island on the clipboard library, on the display under the pointer (⌥⇧Space).
     func presentClipboard() {
-        let pointer = pointerLocation()
-        guard let surface = surfaces.first(where: { $0.presentation.geometry.screenFrame.contains(pointer) })
-            ?? surfaces.first else { return }
+        guard let surface = surfaceUnderPointer() else { return }
         let presentation = surface.presentation
         presentation.homeTapped = false
         presentation.isShowingActivities = false
@@ -317,6 +337,8 @@ final class NotchShelfController: NSObject {
         presentation.openedFromClipboard = true
         presentation.trayTab = .clipboard
         open(surface, pinned: true)
+        // A shortcut asked for the library: its search field and card list take the keys at once.
+        surface.panel.makeKey()
     }
 
     /// True while any display's island is open (the spacebar play/pause shortcut needs it).
@@ -325,10 +347,7 @@ final class NotchShelfController: NSObject {
     /// Opens the island on one widget, on the display under the pointer (Text Capture results,
     /// droplet shortcuts). It stays open until the pointer visits and leaves.
     func presentWidget(_ tile: IslandWidgetTile) {
-        let pointer = pointerLocation()
-        guard tile.opensInIsland,
-              let surface = surfaces.first(where: { $0.presentation.geometry.screenFrame.contains(pointer) })
-                ?? surfaces.first else { return }
+        guard tile.opensInIsland, let surface = surfaceUnderPointer() else { return }
         surface.presentation.selectedActivity = nil
         surface.presentation.navigate(to: .opening(tile))
         open(surface, pinned: true)
@@ -383,12 +402,18 @@ final class NotchShelfController: NSObject {
         input.onLeftClick = { [weak self] point in self?.handleClick(at: point) }
         input.onRightClick = { [weak self] point in self?.handleRightClick(at: point) }
         input.onScroll = { [weak self] dx, dy, phase, point in self?.handleScroll(dx: dx, dy: dy, phase: phase, at: point) }
+        input.onPointerMove = { [weak self] in self?.pointerMoved() }
         input.start()
         updateHotkey()
     }
 
     /// True when the point is on an island's current outline (drag-out tracking).
     func islandContains(_ point: CGPoint) -> Bool { surface(at: point) != nil }
+
+    /// The island on the display under the pointer (its top edge included), else the first one.
+    private func surfaceUnderPointer() -> Surface? {
+        surfaces.first(under: pointerLocation(), frame: \.presentation.geometry.screenFrame) ?? surfaces.first
+    }
 
     private func surface(at point: CGPoint) -> Surface? {
         surfaces.first { $0.presentation.geometry.containsPointer(point, expanded: $0.presentation.isExpanded) }
@@ -404,14 +429,14 @@ final class NotchShelfController: NSObject {
         surface.hover.reset()
         surface.announcement.dismiss()
         surface.pinnedOpen = false
+        // The Transform card holds the island open while it has files; asked to close, it lets go.
+        surface.presentation.convertURLs = []
         setExpanded(false, on: surface)
     }
 
     /// ⌥⌘N: open or close the island on the display under the pointer.
     func toggleUnderPointer() {
-        let pointer = pointerLocation()
-        guard let target = surfaces.first(where: { $0.presentation.geometry.screenFrame.contains(pointer) }) ?? surfaces.first
-        else { return }
+        guard let target = surfaceUnderPointer() else { return }
         target.hiddenUntil = nil
         if target.presentation.isExpanded { close(target) } else { open(target, pinned: true) }
     }
@@ -422,9 +447,7 @@ final class NotchShelfController: NSObject {
         guard !suspended else { return }
         AppSettings.shared.notchShelfEnabled = true
         settingsChanged()
-        let pointer = pointerLocation()
-        guard let target = surfaces.first(where: { $0.presentation.geometry.screenFrame.contains(pointer) })
-            ?? surfaces.first else { return }
+        guard let target = surfaceUnderPointer() else { return }
         if let uuid = target.displayUUID {
             AppSettings.shared.shellDisabledDisplays = AppSettings.shared.shellDisabledDisplays.filter { $0 != uuid }
         }
@@ -543,6 +566,10 @@ final class NotchShelfController: NSObject {
     }
 
     private func removePanels() {
+        // The HUD and notification holds live on shared models: a discarded surface lets them go,
+        // or a flash held by the pointer would stay on the island until the next hover.
+        if surfaces.contains(where: \.hudHeld) { IslandFlashCenter.shared.setHeld(false) }
+        if surfaces.contains(where: \.holdsNotification) { NotificationHUDModel.shared.setPaused(false) }
         for surface in surfaces {
             surface.panel.orderOut(nil)
             surface.panel.contentView = nil
@@ -565,6 +592,10 @@ final class NotchShelfController: NSObject {
     }
 
     private func rebuildPanels() {
+        // A right-click "hide for an hour" outlives a display change (a monitor plugged in, a wake).
+        let hidden = Dictionary(surfaces.compactMap { surface in
+            surface.displayUUID.flatMap { uuid in surface.hiddenUntil.map { (uuid, $0) } }
+        }, uniquingKeysWith: max)
         removePanels()
         guard AppSettings.shared.notchShelfEnabled else { return }
         // One independent hover surface per physical display, sharing the same content models.
@@ -574,21 +605,28 @@ final class NotchShelfController: NSObject {
             presentation.geometry = geometry
             let window = IslandPanel.make(frame: geometry.hostingFrame)
             window.contentView = IslandPanel.host(NotchShelfView(presentation: presentation, store: .shared))
-            surfaces.append(Surface(presentation: presentation, panel: window,
-                                    displayID: ShellEnvironment.displayID(of: screen),
-                                    isExternal: ShellEnvironment.hardwareNotch(of: screen) == nil))
+            let displayID = ShellEnvironment.displayID(of: screen)
+            let surface = Surface(presentation: presentation, panel: window, displayID: displayID,
+                                  isExternal: ShellEnvironment.isExternal(displayID))
+            surface.hiddenUntil = surface.displayUUID.flatMap { hidden[$0] }
+            surfaces.append(surface)
             if !suspended { window.orderFrontRegardless() }
         }
     }
 
     private func tick() {
-        guard !suspended, AppSettings.shared.notchShelfEnabled else { return }
+        guard !suspended, AppSettings.shared.notchShelfEnabled else {
+            if timer != nil, cadence != .idle { schedule(.idle) }
+            return
+        }
         let pointer = pointerLocation()
-        // Closed and the pointer nowhere near an island: run at 10 Hz and sample the window list
-        // less often. Hover, animations and open islands keep the full 30 Hz.
+        // Closed and the pointer nowhere near an island: the timer runs at 10 Hz and the window list
+        // is sampled less often. Hover, animations and open islands keep the full 30 Hz.
         let idle = isIdle(pointer: pointer)
-        tickCount &+= 1
-        if idle && tickCount % 3 != 0 { return }
+        defer {
+            let next: ShellTickCadence = isIdle(pointer: pointer) ? .idle : .active
+            if timer != nil, next != cadence { schedule(next) }
+        }
         let uptime = ProcessInfo.processInfo.systemUptime
         environment.refresh(screens: NSScreen.screens, now: uptime, interval: idle ? 0.8 : 0.4)
         let timing = ShellTiming.current()
@@ -606,13 +644,18 @@ final class NotchShelfController: NSObject {
             let hideMedia = MediaIslandPolicy.shouldHideMedia(
                 frontAppIsFullscreen: environment.state(for: surface.displayID).coveredByFullscreen)
             if presentation.mediaHidden != hideMedia { presentation.mediaHidden = hideMedia }
-            let activities = IslandActivities(recording: ScreenRecordingModel.shared.activeRecording != nil,
+            var activities = IslandActivities(recording: ScreenRecordingModel.shared.activeRecording != nil,
                 call: CallActivityModel.shared.activeCall != nil,
                 music: NowPlayingModel.shared.isInIsland() && !hideMedia,
                 timer: NativeTimerModel.shared.activeTimer != nil,
                 agentNeedsInput: ActivityCenter.shared.coding.sessions.contains { $0.needsAttention && $0.isLive() },
                 additional: ActivityCenter.shared.activeKinds.filter { !hudElsewhere || $0 != .system },
                 leader: presentation.leader)
+            // A flick lasts while its activity is live: once it ends, a later one of that kind does not lead again.
+            if activities.leader != activities.liveLeader {
+                presentation.leader = activities.liveLeader
+                activities.leader = activities.liveLeader
+            }
             let route = CompactRoute.resolve(
                 activities: activities, flash: hudElsewhere ? nil : IslandFlashCenter.shared.current,
                 hasNotification: NotificationHUDModel.shared.current != nil)
@@ -818,12 +861,12 @@ final class NotchShelfController: NSObject {
     /// The island the Island Tour teaches on: the display under the pointer when its island shows,
     /// else the first one showing. With `requireVisible` false it falls back to any display.
     func tourPresentation(requireVisible: Bool) -> NotchPresentation? {
-        let pointer = pointerLocation()
-        let underPointer: (Surface) -> Bool = { $0.presentation.geometry.screenFrame.contains(pointer) }
         let shown = surfaces.filter { $0.visibility != .hidden }
-        if let pick = shown.first(where: underPointer) ?? shown.first { return pick.presentation }
+        if let pick = shown.first(under: pointerLocation(), frame: \.presentation.geometry.screenFrame) ?? shown.first {
+            return pick.presentation
+        }
         guard !requireVisible else { return nil }
-        return (surfaces.first(where: underPointer) ?? surfaces.first)?.presentation
+        return surfaceUnderPointer()?.presentation
     }
 
     /// The island on the display with this frame (the filmed demo targets the notched screen).
@@ -867,6 +910,7 @@ final class NotchShelfController: NSObject {
         let transitionID = surface.transitionID
         let animation = NotchMotion.expansion(expanded, reduceMotion: reduceMotion)
         surface.summoned = expanded
+        if expanded { wake() }
         if expanded && !surface.presentation.isExpanded {
             ShellHaptics.tick()
             let p = surface.presentation

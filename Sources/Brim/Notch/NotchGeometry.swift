@@ -442,3 +442,15 @@ struct ShelfHoverState {
         return isExpanded
     }
 }
+
+extension Collection {
+    /// The element whose display frame holds the pointer. AppKit pointer coordinates can lie exactly
+    /// on a display's top edge (where it rests to reach the notch), which `CGRect.contains` excludes;
+    /// that edge counts too, unless another display starts there.
+    func first(under pointer: CGPoint, frame: (Element) -> CGRect) -> Element? {
+        first { frame($0).contains(pointer) } ?? first { element in
+            let rect = frame(element)
+            return pointer.x >= rect.minX && pointer.x <= rect.maxX && pointer.y >= rect.minY && pointer.y <= rect.maxY
+        }
+    }
+}

@@ -80,6 +80,10 @@ final class FileTrayStore: ObservableObject {
   /// When on, edits that would touch the original (rename) work on a copy instead.
   private let protectOriginals: () -> Bool
   private var pruneTask: Task<Void, Never>?
+  private var lastDroppedSweep: Date?
+  /// Where each item's bookmark last resolved, for drawing: resolving is a file-system call, and the
+  /// page draws every tile again whenever anything on it changes.
+  private var resolved: [UUID: URL] = [:]
 
   init(
     directory: URL? = nil, flashes: IslandFlashCenter? = nil,
@@ -95,7 +99,10 @@ final class FileTrayStore: ObservableObject {
       .appendingPathComponent("Brim/Tray", isDirectory: true)
     load()
     pruneExpired()
-    if flashes != nil { startPruning() }
+    if flashes != nil {
+      startPruning()
+      sweepDroppedCopies()
+    }
   }
 
   deinit { pruneTask?.cancel() }
@@ -117,8 +124,22 @@ final class FileTrayStore: ObservableObject {
       while !Task.isCancelled {
         try? await Task.sleep(for: .seconds(60))
         self?.pruneExpired()
+        self?.sweepDroppedCopies()
       }
     }
+  }
+
+  /// Copies of dropped files (DroppedFileKeeper) that neither the tray nor a basket uses any more
+  /// are deleted, at launch and then once a day. Only the app-wide tray owns that folder, and the
+  /// filmed demo, which swaps the real tray out meanwhile, never sweeps.
+  private func sweepDroppedCopies(now: Date = .now) {
+    guard flashes != nil, !DemoController.isRequested,
+      !files.fileExists(atPath: DemoController.trayBackupURL.path),
+      lastDroppedSweep.map({ now.timeIntervalSince($0) >= DroppedFileKeeper.gracePeriod }) ?? true
+    else { return }
+    lastDroppedSweep = now
+    let keeping = Set(items.map(\.path) + FloatingBasketController.shared.heldURLs.map(\.path))
+    Task.detached(priority: .utility) { DroppedFileKeeper.sweep(keeping: keeping, now: now) }
   }
 
   // MARK: Items
@@ -133,7 +154,19 @@ final class FileTrayStore: ObservableObject {
     return item.fallbackURL
   }
 
-  func exists(_ item: FileTrayItem) -> Bool { files.fileExists(atPath: url(for: item).path) }
+  /// `url(for:)`, remembered until the items change or `refreshLocations()`. For drawing only;
+  /// actions resolve afresh, so they follow a file moved meanwhile.
+  func displayURL(for item: FileTrayItem) -> URL {
+    if let url = resolved[item.id] { return url }
+    let url = url(for: item)
+    resolved[item.id] = url
+    return url
+  }
+
+  /// Forgets the remembered locations, so files moved since show where they are now.
+  func refreshLocations() { resolved = [:] }
+
+  func exists(_ item: FileTrayItem) -> Bool { files.fileExists(atPath: displayURL(for: item).path) }
 
   /// Adds files that exist and aren't already parked; returns how many were added.
   @discardableResult
@@ -386,6 +419,7 @@ final class FileTrayStore: ObservableObject {
   }
 
   private func update(_ next: [FileTrayItem]) {
+    resolved = [:]
     items = next
     do {
       try files.createDirectory(

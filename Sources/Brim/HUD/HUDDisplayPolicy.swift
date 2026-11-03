@@ -17,7 +17,7 @@ enum HUDDisplayPolicy {
         case .mainDisplay: return [main.id]
         case .allDisplays: return displays.map(\.id)
         case .underPointer:
-            return [displays.first(where: { $0.frame.contains(pointer) })?.id ?? main.id]
+            return [displays.first(under: pointer, frame: \.frame)?.id ?? main.id]
         }
     }
 
