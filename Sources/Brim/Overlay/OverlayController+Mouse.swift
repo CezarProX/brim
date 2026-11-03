@@ -30,11 +30,20 @@ extension OverlayController {
                 return
             }
             // Clicked outside the current selection -> start a fresh one,
-            // discarding this one (and its annotations).
+            // discarding this one (and its annotations, once the press
+            // turns into a drag).
+            if hasAnnotations {
+                dragMode = .pendingRestart(screen: screen, startPoint: point)
+                return
+            }
             discardCurrentSelection()
         } else if let current = activeScreen, current != screen {
             // A selection exists on a *different* screen; starting a drag
             // here moves the single active selection to this screen.
+            if hasAnnotations {
+                dragMode = .pendingRestart(screen: screen, startPoint: point)
+                return
+            }
             discardCurrentSelection()
         }
 
@@ -44,19 +53,22 @@ extension OverlayController {
     }
 
     func handleMouseDragged(screen: NSScreen, point: CGPoint) {
+        if case .pendingRestart(let pressedScreen, let start) = dragMode {
+            guard pressedScreen == screen,
+                  hypot(point.x - start.x, point.y - start.y) >= Self.restartDragDistance else { return }
+            discardCurrentSelection()
+            activeScreen = screen
+            dragMode = .creating(startPoint: start)
+            refreshAllViewStates()
+        }
         guard screen == activeScreen else { return }
 
         switch dragMode {
-        case .none:
+        case .none, .pendingRestart:
             return
 
         case .creating(let start):
-            let rect = CGRect(
-                x: min(start.x, point.x),
-                y: min(start.y, point.y),
-                width: abs(point.x - start.x),
-                height: abs(point.y - start.y)
-            )
+            let rect = Self.creationRect(from: start, to: point, within: screenBounds(screen))
             views[screen]?.liveDragRect = rect
 
         case .moving(let start, let startRect):
@@ -76,20 +88,20 @@ extension OverlayController {
     }
 
     func handleMouseUp(screen: NSScreen, point: CGPoint) {
+        if case .pendingRestart = dragMode {
+            // A click, not a drag: the selection and its annotations stay.
+            dragMode = .none
+            return
+        }
         guard screen == activeScreen else { return }
         defer { dragMode = .none }
 
         switch dragMode {
-        case .none:
+        case .none, .pendingRestart:
             return
 
         case .creating(let start):
-            let rect = CGRect(
-                x: min(start.x, point.x),
-                y: min(start.y, point.y),
-                width: abs(point.x - start.x),
-                height: abs(point.y - start.y)
-            )
+            let rect = Self.creationRect(from: start, to: point, within: screenBounds(screen))
             views[screen]?.liveDragRect = nil
 
             if rect.width >= 4, rect.height >= 4 {
@@ -105,6 +117,27 @@ extension OverlayController {
         case .moving, .resizing:
             break // already committed live during the drag
         }
+    }
+
+    /// How far a press outside an annotated selection must travel before it replaces it.
+    static let restartDragDistance: CGFloat = 4
+
+    private var hasAnnotations: Bool {
+        !(session?.document.annotations.isEmpty ?? true)
+    }
+
+    private func screenBounds(_ screen: NSScreen) -> CGRect {
+        CGRect(origin: .zero, size: screen.frame.size)
+    }
+
+    /// The rect a new drag covers, with the pointer held to the screen it started on. Past the
+    /// edge (onto a second display) the events keep coming to this screen's window with
+    /// out-of-range points; unclamped, the crop came out narrower than the selection and stretched.
+    static func creationRect(from start: CGPoint, to point: CGPoint, within bounds: CGRect) -> CGRect {
+        let end = CGPoint(x: min(max(point.x, bounds.minX), bounds.maxX),
+                          y: min(max(point.y, bounds.minY), bounds.maxY))
+        return CGRect(x: min(start.x, end.x), y: min(start.y, end.y),
+                      width: abs(end.x - start.x), height: abs(end.y - start.y))
     }
 
     /// Keeps a moved/resized selection from being dragged off the screen it

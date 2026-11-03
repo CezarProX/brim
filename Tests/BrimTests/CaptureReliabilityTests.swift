@@ -30,6 +30,48 @@ struct CaptureReliabilityTests {
     }
   }
 
+  /// Dragging past the screen edge (onto a second display) stops the selection at the edge.
+  @Test func newSelectionStaysOnItsScreen() {
+    let bounds = CGRect(x: 0, y: 0, width: 1000, height: 600)
+    let rect = OverlayController.creationRect(from: CGPoint(x: 800, y: 100), to: CGPoint(x: 1400, y: -50), within: bounds)
+    #expect(rect == CGRect(x: 800, y: 0, width: 200, height: 100))
+    let inside = OverlayController.creationRect(from: CGPoint(x: 300, y: 400), to: CGPoint(x: 100, y: 200), within: bounds)
+    #expect(inside == CGRect(x: 100, y: 200, width: 200, height: 200))
+  }
+
+  /// A stray click outside an annotated selection keeps the work; a real drag still starts over.
+  @Test func strayClickKeepsAnnotatedSelection() throws {
+    let screen = try #require(NSScreen.screens.first)
+    let overlay = OverlayController.shared
+    defer { overlay.dismiss() }
+    let session = EditorSession()
+    session.addAnnotation(Annotation(tool: .rectangle, rect: CGRect(x: 5, y: 5, width: 20, height: 20)))
+    overlay.activeScreen = screen
+    overlay.selectionRect = CGRect(x: 100, y: 100, width: 200, height: 150)
+    overlay.session = session
+    overlay.handleMouseDown(screen: screen, point: CGPoint(x: 20, y: 20))
+    overlay.handleMouseUp(screen: screen, point: CGPoint(x: 21, y: 20))
+    #expect(overlay.session === session)
+    #expect(overlay.selectionRect == CGRect(x: 100, y: 100, width: 200, height: 150))
+
+    overlay.handleMouseDown(screen: screen, point: CGPoint(x: 20, y: 20))
+    overlay.handleMouseDragged(screen: screen, point: CGPoint(x: 60, y: 50))
+    #expect(overlay.session == nil)
+    if case .creating(let start) = overlay.dragMode { #expect(start == CGPoint(x: 20, y: 20)) } else { Issue.record("not creating") }
+  }
+
+  /// A crop clamped to the image reports the size actually cropped instead of being stretched.
+  @Test func clampedCropKeepsItsRealSize() throws {
+    let context = try #require(CGContext(data: nil, width: 200, height: 100, bitsPerComponent: 8, bytesPerRow: 0,
+      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    let frozen = NSImage(cgImage: try #require(context.makeImage()), size: CGSize(width: 100, height: 50))
+    let inside = try #require(ImageCropper.crop(frozen, toPointsRect: CGRect(x: 10, y: 10, width: 40, height: 20)))
+    #expect(inside.size == CGSize(width: 40, height: 20))
+    let past = try #require(ImageCropper.crop(frozen, toPointsRect: CGRect(x: 80, y: 10, width: 60, height: 20)))
+    #expect(past.size == CGSize(width: 20, height: 20))
+    #expect(ImageEncoder.pixelSize(of: past) == CGSize(width: 40, height: 40))
+  }
+
   @Test func saveFolderMustExist() throws {
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent("QS-Save-\(UUID().uuidString)")
     #expect(!SaveFolder.isAvailable(folder))
