@@ -32,7 +32,7 @@ struct NowPlayingView: View {
 
     var body: some View {
         Group {
-            if let track = model.track { player(track) }
+            if let track = model.visibleTrack { player(track) }
             else if let last = model.lastPlayed { resumePlayer(last) }
             else { emptyState.padding(embedded ? 0 : 16) }
         }
@@ -224,7 +224,7 @@ struct NowPlayingView: View {
 
     @ViewBuilder
     private var drawerContent: some View {
-        if drawerShowsLyrics, let track = model.track { LyricsView(model: lyrics, track: track) }
+        if drawerShowsLyrics, let track = model.visibleTrack { LyricsView(model: lyrics, track: track) }
         else { outputDrawerContent }
     }
 
@@ -246,7 +246,7 @@ struct NowPlayingView: View {
 
     private func autoExpandLyricsIfNeeded() {
         guard AppSettings.shared.lyricsEnabled, AppSettings.shared.lyricsAutoExpand,
-              case .ready = lyrics.state, let track = model.track else { return }
+              case .ready = lyrics.state, let track = model.visibleTrack else { return }
         let key = "\(track.title)\u{1F}\(track.artist)"
         guard autoExpandedKey != key, !showingOutputs else { return }
         autoExpandedKey = key

@@ -41,6 +41,9 @@ final class LiquidPlayerController: NSObject, ObservableObject {
             .sink { [weak self] _ in self?.syncMenuBarItem() }.store(in: &cancellables)
         model.$track.receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.refreshMenuBarTitle() }.store(in: &cancellables)
+        // A late private-window answer (or a hidden source) takes the song back out of the menu bar.
+        MediaVisibility.shared.changes.receive(on: RunLoop.main)
+            .sink { [weak self] in self?.refreshMenuBarTitle() }.store(in: &cancellables)
         syncMenuBarItem()
     }
 
@@ -278,7 +281,7 @@ final class LiquidPlayerController: NSObject, ObservableObject {
     // MARK: Menu-bar mode
 
     private func syncMenuBarItem() {
-        if AppSettings.shared.liquidPlayerMenuBarMode, model.track != nil || statusItem != nil {
+        if AppSettings.shared.liquidPlayerMenuBarMode, model.visibleTrack != nil || statusItem != nil {
             if statusItem == nil {
                 let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
                 item.button?.target = self
@@ -297,7 +300,7 @@ final class LiquidPlayerController: NSObject, ObservableObject {
 
     private func refreshMenuBarTitle() {
         guard let button = statusItem?.button else { syncMenuBarItem(); return }
-        guard let track = model.track else { statusItem?.isVisible = false; return }
+        guard let track = model.visibleTrack else { statusItem?.isVisible = false; return }
         statusItem?.isVisible = true
         button.image = track.artwork.map { Self.menuBarImage($0) } ?? NSImage(systemSymbolName: "music.note", accessibilityDescription: L10n.tr("Now playing"))
         button.title = AppSettings.shared.liquidPlayerShowsSongInMenuBar
