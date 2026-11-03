@@ -13,6 +13,12 @@ struct PrivacyClient: Hashable, Sendable {
 
   /// The camera as macOS reports it: in use, by an app it does not name.
   static let camera = PrivacyClient(device: .camera, bundleID: nil, name: "Camera")
+  /// The microphone in use by nothing Brim can name (a system service).
+  static let microphone = PrivacyClient(device: .microphone, bundleID: nil, name: "Microphone")
+
+  /// What the UI shows: an app keeps its own name; a bare sensor ("Camera", "Microphone") is a UI word,
+  /// stored in English and translated here.
+  var displayName: String { bundleID == nil ? L10n.tr(name) : name }
 }
 
 /// One stretch of use. These fields are everything the ledger ever stores: no audio, no images,

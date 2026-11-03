@@ -8,6 +8,19 @@ struct PrivacyLedgerTests {
   private let slack = PrivacyClient(device: .microphone, bundleID: "com.tinyspeck.slackmacgap", name: "Slack")
   private let t0 = Date(timeIntervalSince1970: 1_800_000_000)
 
+  /// The bare sensors are words of the UI and follow its language; app names stay as the app has them.
+  @Test func sensorNamesAreTranslatedAndAppNamesAreNot() throws {
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+      .deletingLastPathComponent()
+    let ro = try #require(Bundle(path: root.appendingPathComponent("Resources/ro.lproj").path))
+    L10n.$bundle.withValue(ro) {
+      #expect(PrivacyClient.camera.displayName == "Cameră")
+      #expect(PrivacyClient.microphone.displayName == "Microfon")
+      #expect(PrivacyClient(device: .camera, bundleID: "com.apple.FaceTime", name: "Camera").displayName == "Camera")
+      #expect(zoom.displayName == "zoom.us")
+    }
+  }
+
   @Test func opensAndClosesSessionsAsAppsStartAndStop() {
     var ledger = PrivacyLedger()
     let started = ledger.update(.microphone, clients: [zoom], now: t0)

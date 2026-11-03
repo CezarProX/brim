@@ -6,8 +6,8 @@ import OSLog
 /// Names the app behind the microphone indicator and keeps today's camera and microphone use.
 ///
 /// - The on/off signal is `SystemSignalsMonitor` (the same one the island's indicator follows), so
-///   nothing here runs while both are off.
-/// - While the microphone is on: Core Audio's process list is read again when it changes (a listener)
+///   nothing here runs while both are off, and nothing is polled while the indicator setting is off.
+/// - While the microphone is on and the indicator shown: Core Audio's process list is read again when it changes (a listener)
 ///   and every 3 s, because per-process "is running input" posts no notification (checked on macOS 26).
 /// - The camera has no public per-app signal, so camera time is kept without an app name.
 /// - The file holds only app bundle id, name, sensor, start and end; it is emptied at midnight.
@@ -25,6 +25,7 @@ final class PrivacyLedgerModel: ObservableObject {
   private let signals: SystemSignalsMonitor
   private let resolveApp: (String) -> (bundleID: String, name: String)?
   private let remembers: () -> Bool
+  private let watches: () -> Bool
   private let ownBundleID = Bundle.main.bundleIdentifier
   private let queue = DispatchQueue(label: "brim.privacy-ledger", qos: .utility)
   private var subscriptions = Set<AnyCancellable>()
@@ -38,13 +39,16 @@ final class PrivacyLedgerModel: ObservableObject {
     signals: SystemSignalsMonitor? = nil,
     resolveApp: @escaping (String) -> (bundleID: String, name: String)? = PrivacyLedgerModel.runningApp,
     // Nothing is kept while the indicator itself is off: there would be nowhere to see it.
-    remembers: @escaping () -> Bool = { AppSettings.shared.hudPrivacyIndicator && AppSettings.shared.hudPrivacyLedger }
+    remembers: @escaping () -> Bool = { AppSettings.shared.hudPrivacyIndicator && AppSettings.shared.hudPrivacyLedger },
+    // Naming the apps is for the indicator: with it off there is nothing to name them in.
+    watches: @escaping () -> Bool = { AppSettings.shared.hudPrivacyIndicator }
   ) {
     self.fileURL = fileURL
     self.lister = lister
     self.signals = signals ?? .shared
     self.resolveApp = resolveApp
     self.remembers = remembers
+    self.watches = watches
   }
 
   // MARK: What the island shows
@@ -80,6 +84,9 @@ final class PrivacyLedgerModel: ObservableObject {
     }.store(in: &subscriptions)
     NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: DispatchQueue.main)
       .sink { [weak self] _ in self?.newDay() }.store(in: &subscriptions)
+    NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
+      .debounce(for: .milliseconds(250), scheduler: RunLoop.main)
+      .sink { [weak self] _ in self?.settingsChanged() }.store(in: &subscriptions)
     NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)
       .sink { [weak self] _ in self?.finish() }.store(in: &subscriptions)
   }
@@ -94,8 +101,18 @@ final class PrivacyLedgerModel: ObservableObject {
   // MARK: Microphone
 
   private func microphoneChanged(_ on: Bool) {
-    if on {
-      microphoneSince = .now
+    microphoneSince = on ? .now : nil
+    watchMicrophone(on && watches())
+  }
+
+  /// The indicator was turned on or off during a call: start or stop naming the apps.
+  private func settingsChanged() {
+    let wanted = signals.microphoneInUse && watches()
+    if wanted != (recheck != nil) { watchMicrophone(wanted) }
+  }
+
+  private func watchMicrophone(_ watch: Bool) {
+    if watch {
       watchProcessList()
       recheck?.invalidate()
       recheck = Timer.scheduledTimer(withTimeInterval: Self.recheckInterval, repeats: true) { [weak self] _ in
@@ -104,7 +121,6 @@ final class PrivacyLedgerModel: ObservableObject {
       recheck?.tolerance = 1
       readMicrophone()
     } else {
-      microphoneSince = nil
       recheck?.invalidate()
       recheck = nil
       unwatchProcessList()
@@ -121,7 +137,7 @@ final class PrivacyLedgerModel: ObservableObject {
       Task { @MainActor in
         guard let self else { return }
         self.reading = false
-        guard self.signals.microphoneInUse else { return }
+        guard self.signals.microphoneInUse, self.recheck != nil else { return }
         let clients = MicrophoneAttribution.clients(from: processes, own: self.ownBundleID, app: self.resolveApp)
         self.apply(clients, to: .microphone)
       }
@@ -163,9 +179,10 @@ final class PrivacyLedgerModel: ObservableObject {
     save()
   }
 
+  /// On quit the write must finish before AppKit exits, so it waits here.
   private func finish() {
     ledger.endAll(now: .now)
-    save()
+    save(waiting: true)
   }
 
   // MARK: File
@@ -182,10 +199,10 @@ final class PrivacyLedgerModel: ObservableObject {
     return sessions.filter { !$0.isLive }
   }
 
-  private func save() {
+  private func save(waiting: Bool = false) {
     guard remembers(), let fileURL else { return }
     let finished = ledger.sessions.filter { !$0.isLive }
-    queue.async {
+    let write: @Sendable () -> Void = {
       do {
         try FileManager.default.createDirectory(
           at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -195,6 +212,7 @@ final class PrivacyLedgerModel: ObservableObject {
         Self.log.error("Privacy ledger not saved: \(error.localizedDescription, privacy: .public)")
       }
     }
+    if waiting { queue.sync(execute: write) } else { queue.async(execute: write) }
   }
 
   // MARK: Apps

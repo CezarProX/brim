@@ -56,7 +56,7 @@ struct PrivacyActivityCard: View {
       ForEach(usage.prefix(Self.earlierLimit)) { item in
         HStack(spacing: IslandSpace.s) {
           PrivacyClientIcon(client: item.client, size: 16)
-          Text(item.client.name).font(IslandFont.label).foregroundStyle(IslandInk.secondary).lineLimit(1)
+          Text(item.client.displayName).font(IslandFont.label).foregroundStyle(IslandInk.secondary).lineLimit(1)
           Spacer(minLength: IslandSpace.s)
           Image(systemName: item.client.device == .camera ? "video.fill" : "mic.fill")
             .font(.system(size: 9, weight: .semibold)).foregroundStyle(IslandInk.tertiary)
@@ -86,7 +86,7 @@ struct PrivacyNowRow: Identifiable, Equatable {
       let apps = ledger.liveMicrophone.prefix(2)
       if apps.isEmpty {
         rows.append(PrivacyNowRow(
-          client: PrivacyClient(device: .microphone, bundleID: nil, name: "Microphone"),
+          client: .microphone,
           since: ledger.microphoneSince, anonymous: true))
       } else {
         rows += apps.map { PrivacyNowRow(client: $0.client, since: $0.start, anonymous: false) }
@@ -113,7 +113,7 @@ private struct PrivacyNowRowView: View {
     HStack(spacing: IslandSpace.m) {
       PrivacyClientIcon(client: row.client, size: 30)
       VStack(alignment: .leading, spacing: 1) {
-        Text(row.client.name).font(IslandFont.headline).foregroundStyle(IslandInk.primary).lineLimit(1)
+        Text(row.client.displayName).font(IslandFont.headline).foregroundStyle(IslandInk.primary).lineLimit(1)
         Text(row.detail).font(IslandFont.caption).foregroundStyle(IslandInk.secondary).lineLimit(1)
       }
       Spacer(minLength: IslandSpace.s)
