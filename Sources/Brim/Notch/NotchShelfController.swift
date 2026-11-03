@@ -111,7 +111,7 @@ final class NotchPresentation: ObservableObject {
 }
 
 /// How often the shell's timer fires. Closed islands with the pointer away from the top only need
-/// to notice activities arriving, so the timer slows to 10 Hz with a wide tolerance (the run loop
+/// to notice activities arriving, so the timer slows to 10 Hz with a 10 ms tolerance (the run loop
 /// wakes a third as often and macOS can coalesce the wakeups); hover, opening and open islands run
 /// at 30 Hz.
 enum ShellTickCadence: Equatable {
@@ -258,7 +258,7 @@ final class NotchShelfController: NSObject {
     }
 
     /// While idle the shell ticks slowly; the pointer moving into the top band speeds it up and is
-    /// handled now, so hover opens exactly as fast as before.
+    /// handled now, so hover opens as fast as at the full rate.
     private func pointerMoved() {
         guard timer != nil, cadence == .idle, !isIdle(pointer: pointerLocation()) else { return }
         wake()
@@ -298,6 +298,7 @@ final class NotchShelfController: NSObject {
         suspended = false
         guard AppSettings.shared.notchShelfEnabled else { return }
         surfaces.forEach { $0.panel.orderFrontRegardless() }
+        wake()
     }
 
     func dismissShelf() {

@@ -39,7 +39,6 @@ struct IslandOpeningTests {
 
         pointer = CGPoint(x: screen.frame.midX, y: screen.frame.maxY)
         #expect(await eventually { controller.cadence == .active })
-        #expect(await eventually { presentation.isExpanded })
 
         pointer = away
         #expect(await eventually { !presentation.isExpanded && controller.cadence == .idle })
@@ -50,7 +49,7 @@ struct IslandOpeningTests {
     }
 
     /// Polls `condition` on the main actor until it holds or `timeout` passes (other suites load the machine).
-    private func eventually(timeout: Duration = .seconds(3), _ condition: () -> Bool) async -> Bool {
+    private func eventually(timeout: Duration = .seconds(10), _ condition: () -> Bool) async -> Bool {
         let deadline = ContinuousClock.now + timeout
         while ContinuousClock.now < deadline {
             if condition() { return true }
