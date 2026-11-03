@@ -66,6 +66,8 @@ struct DevicesAppView: View {
         Text(accessory.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
         Text(statusText(accessory, device: device))
           .font(.system(size: 12)).foregroundStyle(IslandInk.secondary).lineLimit(1)
+        // Charge Glance: the adapter's watts, or the slow-charger hint, while the Mac is plugged in.
+        if let device, device.model == .mac, device.onPower == true { ChargeAdapterLine() }
       }
       Spacer(minLength: IslandSpace.s)
       if accessory.cells.count > 1 {

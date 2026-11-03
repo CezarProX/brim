@@ -54,20 +54,32 @@ struct HUDMetrics: Equatable {
     }
     let extra = (flash.action == nil && flash.airPods == nil) ? 0 : Self.actionRowHeight
     return CGSize(width: max(notchWidth + 2 * Self.cardWing, stripSize(for: flash).width),
-                  height: closedHeight + (flash.hero ? Self.heroBodyHeight : Self.cardBodyHeight) + extra)
+                  height: closedHeight + (flash.hero ? Self.heroBodyHeight : Self.cardBodyHeight) + extra
+                    + (Self.showsChargeHint(flash) ? Self.chargeHintHeight : 0))
   }
 
   /// Header (taller with a detail line, or the AirPods row), the level bar, the action row.
   static func pillCardHeight(for flash: IslandFlash) -> CGFloat {
     let header = headerHeight(for: flash)
-    let bar: CGFloat = flash.airPods == nil && flash.value != nil ? pillCardSpacing + 7 : 0
+    let bar: CGFloat = flash.airPods == nil && flash.charge == nil && flash.value != nil ? pillCardSpacing + 7 : 0
     let actions: CGFloat = flash.action != nil ? pillCardSpacing + 26 : 0
     return pillCardInset.top + header + bar + actions + pillCardInset.bottom
+  }
+
+  /// The "Charging slowly" line under a charging card's level bar (its row in the notch card).
+  static let chargeHintHeight: CGFloat = 18
+
+  static func showsChargeHint(_ flash: IslandFlash) -> Bool {
+    flash.charge.map { ChargeGlance.isSlow($0, mac: ChargeStatusModel.currentMacClass) } ?? false
   }
 
   static func headerHeight(for flash: IslandFlash) -> CGFloat {
     if flash.airPods != nil { return cardBodyHeight }
     if flash.hero { return 52 }
+    // The charging card draws its own header, bar and hint (ChargeGlanceHUDBody).
+    if flash.charge != nil {
+      return 34 + pillCardSpacing + 7 + (showsChargeHint(flash) ? pillCardSpacing + 14 : 0)
+    }
     return flash.detail != nil || flash.elapsedSince != nil ? 34 : 24
   }
 
@@ -152,6 +164,8 @@ struct HUDCardView: View {
       VStack(spacing: 8) {
         if let airPods = flash.airPods {
           AirPodsCardView(batteries: airPods, detail: flash.detail ?? "Connected", active: active)
+        } else if let charge = flash.charge {
+          ChargeGlanceHUDBody(flash: flash, snapshot: charge, barWidth: size.width - 56, spacing: 8)
         } else {
           header
           if let value = flash.value {
@@ -171,12 +185,16 @@ struct HUDCardView: View {
       Group {
         if let airPods = flash.airPods {
           AirPodsCardView(batteries: airPods, detail: flash.detail ?? "Connected", active: active)
+        } else if let charge = flash.charge {
+          ChargeGlanceHUDBody(
+            flash: flash, snapshot: charge, barWidth: size.width - inset.leading - inset.trailing,
+            spacing: HUDMetrics.pillCardSpacing)
         } else {
           header
         }
       }
       .frame(height: HUDMetrics.headerHeight(for: flash))
-      if flash.airPods == nil, let value = flash.value {
+      if flash.airPods == nil, flash.charge == nil, let value = flash.value {
         HUDLevelBar(value: value, tint: flash.tint, width: size.width - inset.leading - inset.trailing, height: 7)
       }
       if flash.action != nil { actions.frame(height: 26) }

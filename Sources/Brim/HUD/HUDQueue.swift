@@ -47,6 +47,9 @@ struct IslandFlash: Equatable, Identifiable {
   var autoOpenCard: TimeInterval? = nil
   /// The card leads with a large glowing glyph (Full Battery) instead of the usual one-line header.
   var hero = false
+  /// Charging card (Charge Glance): time to full, the adapter's watts and, on a weak adapter, a
+  /// gentle "Charging slowly" line. The card reads the live charge; this snapshot fixes its layout.
+  var charge: ChargeReading? = nil
 
   /// The same flash, restarted at `now`: queued flashes get their full time once they show.
   func restarted(at now: Date) -> IslandFlash {

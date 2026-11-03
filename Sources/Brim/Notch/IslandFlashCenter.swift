@@ -14,14 +14,15 @@ final class IslandFlashCenter: ObservableObject {
     _ title: String, symbol: String, tint: Color = .white, value: Double? = nil,
     duration: TimeInterval = 2.2, kind: HUDKind = .general, detail: String? = nil,
     elapsedSince: Date? = nil, action: HUDAction? = nil, secondaryAction: HUDAction? = nil, airPods: AirPodsBatteries? = nil,
-    shortTitle: String? = nil, autoOpenCard: TimeInterval? = nil, hero: Bool = false, now: Date = .now
+    shortTitle: String? = nil, autoOpenCard: TimeInterval? = nil, hero: Bool = false, charge: ChargeReading? = nil,
+    now: Date = .now
   ) {
     let flash = IslandFlash(
       title: String(title.prefix(40)), symbol: symbol, tint: tint,
       value: value.map { min(1, max(0, $0)) }, until: now.addingTimeInterval(duration),
       kind: kind, duration: duration, detail: detail.map { String($0.prefix(60)) },
       elapsedSince: elapsedSince, action: action, secondaryAction: secondaryAction, airPods: airPods,
-      shortTitle: shortTitle.map { String($0.prefix(20)) }, autoOpenCard: autoOpenCard, hero: hero)
+      shortTitle: shortTitle.map { String($0.prefix(20)) }, autoOpenCard: autoOpenCard, hero: hero, charge: charge)
     queue.offer(flash, now: now)
     sync(now: now)
   }
