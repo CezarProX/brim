@@ -39,6 +39,10 @@ final class CaptureCoordinator {
 
     private(set) var state: CaptureState = .idle
     private var shelfCaptureID = UUID()
+    /// The frozen-screen request in flight; a late answer to an older one is dropped.
+    private var captureRequest: UUID?
+    /// Freezing the screens normally takes well under a second.
+    private static let captureTimeout: Double = 10
 
     private init() {
         OverlayController.shared.onAction = { [weak self] action, image in
@@ -52,26 +56,41 @@ final class CaptureCoordinator {
     /// Begins a new capture session. No-op if a session is already in
     /// progress (call `cancelCapture()` first if you need to restart).
     func startCapture() {
+        if state == .selecting, OverlayController.shared.windows.isEmpty {
+            // Still waiting for the frozen screens (no overlay yet, so no Esc either): a second
+            // press starts over instead of doing nothing.
+            cancelCapture()
+        }
         guard state == .idle else { return }
 
         state = .selecting
         shelfCaptureID = UUID()
+        let request = UUID()
+        captureRequest = request
         NotchShelfController.shared.suspend()
         CaptureThumbnailCenter.shared.captureWillBegin()
 
         Task {
             do {
-                let frozen = try await ScreenCapturer.captureFullScreens()
+                // A request that never answers would otherwise leave the hotkey dead until relaunch.
+                let frozen = try await AsyncDeadline.run(seconds: Self.captureTimeout) {
+                    try await ScreenCapturer.captureFullScreens()
+                }
                 // The capture may have been cancelled (e.g. `cancelCapture()`
                 // or the user pressing Esc before the frozen images finished
                 // loading) while we were awaiting; discard the result rather
                 // than reviving a dead session.
-                guard state == .selecting else { return }
+                guard state == .selecting, captureRequest == request else { return }
                 OverlayController.shared.begin(screens: NSScreen.screens, frozenImages: frozen)
             } catch {
+                // A request that was cancelled or replaced meanwhile owns nothing any more.
+                guard state == .selecting, captureRequest == request else { return }
                 state = .idle
                 NotchShelfController.shared.resume()
-                if case ScreenCapturer.CaptureError.permissionDenied = error {
+                if error is AsyncDeadline.TimedOut {
+                    IslandFlashCenter.shared.show(L10n.tr("The screen capture didn't respond"),
+                                                  symbol: "exclamationmark.triangle.fill", tint: .orange)
+                } else if case ScreenCapturer.CaptureError.permissionDenied = error {
                     PermissionsHelper.showScreenRecordingRecovery()
                 } else {
                     NotificationCenterHelper.notify(title: "Capture Failed", body: error.localizedDescription)
@@ -104,36 +123,35 @@ final class CaptureCoordinator {
     /// appropriate `CaptureActions`, per `AppSettings`, and tears down the
     /// overlay when the action represents a completed session.
     private func handleOverlayAction(_ action: OverlayAction, image: NSImage) {
-        CaptureThumbnailCenter.shared.captureFinished(
-            image, action: action, captureID: shelfCaptureID, screen: OverlayController.shared.activeScreen)
-        if AppSettings.shared.notchShelfEnabled {
-            let shouldRecord: Bool
-            if case .confirm = action { shouldRecord = AppSettings.shared.copyAfterSelection }
-            else { shouldRecord = true }
-            if shouldRecord {
-                ShelfStore.shared.add(image, id: shelfCaptureID)
-            }
+        let captureID = shelfCaptureID
+        let screen = OverlayController.shared.activeScreen
+        let showSavedThumbnail = {
+            CaptureThumbnailCenter.shared.captureFinished(image, action: .save, captureID: captureID, screen: screen)
+        }
+        // Explicit Cmd+C (or the action bar's copy button) always copies. Enter copies only when
+        // the setting is enabled (spec: "Enter copies only when the setting is enabled").
+        // Otherwise Enter just confirms the selection: the overlay stays open and the user must
+        // press Cmd+C explicitly to copy.
+        let copies = action == .copy || (action == .confirm && AppSettings.shared.copyAfterSelection)
+        // The clipboard is filled first and its PNG is reused for the Shelf, which encodes and
+        // writes off the main thread.
+        let clipboardPNG = copies ? performCopyAction(image) : nil
+        recordOnShelf(image, action: action, captureID: captureID, png: clipboardPNG)
+        // A save that is cancelled or fails must not show a card that looks like it worked: that
+        // card appears once the file is written.
+        if action != .save {
+            CaptureThumbnailCenter.shared.captureFinished(image, action: action, captureID: captureID, screen: screen)
         }
         switch action {
-        case .copy:
-            // Explicit Cmd+C (or the action bar's copy button) always copies.
-            performCopyAction(image)
-
-        case .confirm:
-            // Enter copies only when the setting is enabled (spec: "Enter
-            // copies only when the setting is enabled"). Otherwise Enter
-            // just confirms the selection — the overlay stays open and the
-            // user must press Cmd+C explicitly to copy.
-            if AppSettings.shared.copyAfterSelection {
-                performCopyAction(image)
-            }
+        case .copy, .confirm:
+            break
 
         case .save:
             if AppSettings.shared.closeAfterSave {
                 // Dismiss first so the save panel isn't obscured by the
                 // screensaver-level overlay window.
                 endSession()
-                CaptureActions.save(image, from: nil)
+                CaptureActions.save(image, from: nil, onSuccess: showSavedThumbnail)
             } else {
                 // Keep the capture session alive: hide the overlay windows
                 // (without destroying selection/editing state) while the
@@ -141,7 +159,7 @@ final class CaptureCoordinator {
                 OverlayController.shared.setHidden(true)
                 CaptureActions.save(image, from: nil, onCompletion: {
                     OverlayController.shared.setHidden(false)
-                })
+                }, onSuccess: showSavedThumbnail)
             }
 
         case .upload:
@@ -170,8 +188,9 @@ final class CaptureCoordinator {
     /// `autoCopyLink` + notifications + history, so nothing further is
     /// needed here). Shared by both `.copy` and a `.confirm` that resolves
     /// to a copy (`copyAfterSelection == true`).
-    private func performCopyAction(_ image: NSImage) {
-        CaptureActions.copyToClipboard(image)
+    @discardableResult
+    private func performCopyAction(_ image: NSImage) -> Data? {
+        let png = CaptureActions.copyToClipboard(image)
 
         if AppSettings.shared.autoUpload {
             Task { await CaptureActions.upload(image) }
@@ -181,6 +200,13 @@ final class CaptureCoordinator {
         if AppSettings.shared.closeAfterCopy, state != .idle {
             endSession()
         }
+        return png
+    }
+
+    private func recordOnShelf(_ image: NSImage, action: OverlayAction, captureID: UUID, png: Data?) {
+        guard AppSettings.shared.notchShelfEnabled else { return }
+        if case .confirm = action, !AppSettings.shared.copyAfterSelection { return }
+        ShelfStore.shared.add(image, id: captureID, png: png)
     }
 
     private func handleCancelled() {

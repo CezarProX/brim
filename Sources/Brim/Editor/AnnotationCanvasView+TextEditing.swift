@@ -21,7 +21,7 @@ extension AnnotationCanvasView: NSTextFieldDelegate {
                 text: "",
                 style: session.currentStyle
             )
-            session.addAnnotation(annotation)
+            session.addDraftAnnotation(annotation)
             beginEditingText(annotation: annotation)
         }
     }
@@ -73,10 +73,11 @@ extension AnnotationCanvasView: NSTextFieldDelegate {
         editingAnnotationID = nil
         session.setIsEditingText(false)
 
+        // A new label is one undo step once typed, and none if left empty.
         if newText.isEmpty {
-            session.removeAnnotation(id: id)
+            session.discardDraftAnnotation(id: id)
         } else if let existing = session.document.annotations.first(where: { $0.id == id }) {
-            session.updateAnnotation(existing.with(text: newText))
+            session.finishDraftAnnotation(existing.with(text: newText))
         }
 
         window?.makeFirstResponder(self)

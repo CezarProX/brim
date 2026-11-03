@@ -95,6 +95,24 @@ struct EditorToolsTests {
         #expect(session.document.annotations.isEmpty && !session.canUndo && session.canRedo)
     }
 
+    /// A typed label is one undo step; a click that never got text leaves no step and no
+    /// invisible empty annotation behind.
+    @Test func textLabelIsOneUndoStep() throws {
+        let session = EditorSession()
+        let canvas = AnnotationCanvasView(session: session)
+        canvas.frame = CGRect(x: 0, y: 0, width: 400, height: 300)
+        canvas.handleTextToolMouseDown(at: CGPoint(x: 40, y: 40))
+        try #require(canvas.textField).stringValue = "Hello"
+        canvas.commitTextEditing()
+        #expect(session.document.annotations.map(\.text) == ["Hello"])
+        session.undo()
+        #expect(session.document.annotations.isEmpty && !session.canUndo)
+
+        canvas.handleTextToolMouseDown(at: CGPoint(x: 80, y: 80))
+        canvas.commitTextEditing()
+        #expect(session.document.annotations.isEmpty && !session.canUndo)
+    }
+
     // MARK: - Pixel tools
 
     private func stripes(width: Int = 200, height: Int = 100) throws -> NSImage {

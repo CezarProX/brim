@@ -7,9 +7,10 @@ enum ThumbnailSaver {
   static let dragFolder = FileManager.default.temporaryDirectory
     .appendingPathComponent("Brim Thumbnails", isDirectory: true)
 
-  /// The folder "Save" writes to.
+  /// The folder "Save" writes to. A chosen folder that is gone (deleted, renamed, on a drive that
+  /// is not plugged in) falls back to the Desktop, like auto-save asks instead of failing.
   static func saveFolder(settings: AppSettings = .shared, files: FileManager = .default) -> URL {
-    settings.defaultSaveFolder
+    settings.defaultSaveFolder.flatMap { SaveFolder.isAvailable($0, files: files) ? $0 : nil }
       ?? files.urls(for: .desktopDirectory, in: .userDomainMask).first
       ?? files.homeDirectoryForCurrentUser.appendingPathComponent("Desktop", isDirectory: true)
   }
@@ -25,22 +26,24 @@ enum ThumbnailSaver {
     return candidate
   }
 
-  /// Writes the image in the default format and records it in History. Returns the file, or nil.
+  /// Writes the image in the default format (encoded off the main thread) and records it in
+  /// History. Returns the file, or nil.
   @discardableResult
   static func save(
     _ image: NSImage, to folder: URL? = nil, date: Date = .now, record: ((HistoryEntry) -> Void)? = nil
-  ) -> URL? {
+  ) async -> URL? {
     let settings = AppSettings.shared
     let folder = folder ?? saveFolder()
     let format: ImageEncoder.Format = settings.defaultImageFormat == "jpg" ? .jpg : .png
     let destination = uniqueURL(in: folder, baseName: AppSettings.defaultFileName(date: date), ext: format.fileExtension)
-    guard destination.deletingLastPathComponent().standardizedFileURL == folder.standardizedFileURL else { return nil }
+    guard destination.deletingLastPathComponent().standardizedFileURL == folder.standardizedFileURL,
+          let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
     do {
       try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-      let data = try ImageEncoder.data(
-        from: image, format: format,
-        preserveTransparency: settings.preserveTransparency, jpgQuality: settings.jpgQuality)
-      try data.write(to: destination, options: .withoutOverwriting)
+      try await ImageEncoder.write(
+        cgImage, format: format,
+        preserveTransparency: settings.preserveTransparency, jpgQuality: settings.jpgQuality,
+        to: destination, options: .withoutOverwriting)
       let entry = HistoryEntry(kind: .save, fileURL: destination, pixelSize: ImageEncoder.pixelSizeString(of: image))
       if let record { record(entry) } else { HistoryStore.shared.add(entry) }
       return destination

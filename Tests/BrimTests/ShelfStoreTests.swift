@@ -17,14 +17,41 @@ struct ShelfStoreTests {
         FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     }
 
-    @Test func persistsImagesAndReplacesCaptureWithoutDuplicates() throws {
+    /// The clipboard copy already encoded the PNG: the Shelf stores those bytes, not a second encode.
+    @Test func reusesTheCallersPNG() async throws {
+        let root = directory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = ShelfStore(directory: root)
+        let png = try ImageEncoder.pngDataPreservingAlpha(from: try image(20))
+        await store.add(try image(20), id: UUID(), png: png).value
+        let entry = try #require(store.entries.first)
+        #expect(try Data(contentsOf: store.fileURL(for: entry)) == png)
+        #expect(store.thumbnail(for: entry) != nil)
+    }
+
+    /// Clearing the Shelf while a capture is still being written must not delete its new files.
+    @Test func cleanupDuringAnAddKeepsTheNewFiles() async throws {
+        let root = directory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = ShelfStore(directory: root)
+        let id = UUID()
+        let adding = store.add(try image(), id: id)
+        store.clear()
+        await adding.value
+        let entry = try #require(store.entries.first)
+        #expect(entry.id == id)
+        #expect(FileManager.default.fileExists(atPath: store.fileURL(for: entry).path))
+    }
+
+    @Test func persistsImagesAndReplacesCaptureWithoutDuplicates() async throws {
         let root = directory()
         defer { try? FileManager.default.removeItem(at: root) }
         let store = ShelfStore(directory: root)
         let first = UUID(), second = UUID()
+        // Not awaited in between: the adds still land in call order.
         store.add(try image(), id: first)
         store.add(try image(), id: second)
-        store.add(try image(24), id: first)
+        await store.add(try image(24), id: first).value
         #expect(store.entries.map(\.id) == [first, second])
         let reopened = ShelfStore(directory: root)
         #expect(reopened.entries == store.entries)
@@ -36,30 +63,30 @@ struct ShelfStoreTests {
     }
 
     /// An unreadable index must not cost the user their screenshots on the next capture.
-    @Test func unreadableIndexKeepsTheScreenshots() throws {
+    @Test func unreadableIndexKeepsTheScreenshots() async throws {
         let root = directory()
         defer { try? FileManager.default.removeItem(at: root) }
         let store = ShelfStore(directory: root)
         let kept = UUID()
-        store.add(try image(), id: kept)
+        await store.add(try image(), id: kept).value
         let keptURL = store.fileURL(for: try #require(store.entries.first))
         let index = try #require(try FileManager.default.contentsOfDirectory(atPath: root.path).first { $0.hasSuffix(".json") })
         try Data("{ not json".utf8).write(to: root.appendingPathComponent(index))
         let reopened = ShelfStore(directory: root)
         #expect(reopened.entries.map(\.id) == [kept])
-        reopened.add(try image(), id: UUID())
+        await reopened.add(try image(), id: UUID()).value
         #expect(FileManager.default.fileExists(atPath: keptURL.path))
         #expect(reopened.entries.count == 2)
     }
 
-    @Test func evictsOldImagesAndOnlyClearsOwnedFiles() throws {
+    @Test func evictsOldImagesAndOnlyClearsOwnedFiles() async throws {
         let root = directory()
         defer { try? FileManager.default.removeItem(at: root) }
         let store = ShelfStore(directory: root, maxCount: 2)
-        store.add(try image(), id: UUID())
+        await store.add(try image(), id: UUID()).value
         let oldURL = store.fileURL(for: try #require(store.entries.first))
-        store.add(try image(), id: UUID())
-        store.add(try image(), id: UUID())
+        await store.add(try image(), id: UUID()).value
+        await store.add(try image(), id: UUID()).value
         #expect(store.entries.count == 2)
         #expect(!FileManager.default.fileExists(atPath: oldURL.path))
         let unrelated = root.appendingPathComponent("keep.txt")
@@ -72,21 +99,21 @@ struct ShelfStoreTests {
         #expect(FileManager.default.fileExists(atPath: unrelated.path))
     }
 
-    @Test func rejectsOversizedCaptureAndReportsFailure() throws {
+    @Test func rejectsOversizedCaptureAndReportsFailure() async throws {
         let root = directory()
         defer { try? FileManager.default.removeItem(at: root) }
         let store = ShelfStore(directory: root, maxBytes: 1)
-        store.add(try image(), id: UUID())
+        await store.add(try image(), id: UUID()).value
         #expect(store.entries.isEmpty)
         #expect(store.errorMessage != nil)
     }
 
-    @Test func byteBudgetEvictsOlderCaptures() throws {
+    @Test func byteBudgetEvictsOlderCaptures() async throws {
         let root = directory()
         defer { try? FileManager.default.removeItem(at: root) }
         let source = try image()
         let initial = ShelfStore(directory: root)
-        initial.add(source, id: UUID())
+        await initial.add(source, id: UUID()).value
         let entry = try #require(initial.entries.first)
         let urls = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
         let bytes = try urls.filter { $0.pathExtension == "png" }.reduce(0) {
@@ -94,23 +121,23 @@ struct ShelfStoreTests {
         }
         let limited = ShelfStore(directory: root, maxBytes: bytes + 1)
         let newest = UUID()
-        limited.add(source, id: newest)
+        await limited.add(source, id: newest).value
         #expect(limited.entries.map(\.id) == [newest])
         #expect(!FileManager.default.fileExists(atPath: initial.fileURL(for: entry).path))
     }
 
-    @Test func failedMetadataWritePreservesExistingCapture() throws {
+    @Test func failedMetadataWritePreservesExistingCapture() async throws {
         let root = directory()
         defer { try? FileManager.default.removeItem(at: root) }
         let store = ShelfStore(directory: root)
         let id = UUID()
-        store.add(try image(), id: id)
+        await store.add(try image(), id: id).value
         let original = try #require(store.entries.first)
         let originalData = try Data(contentsOf: store.fileURL(for: original))
         let metadata = root.appendingPathComponent("entries.json")
         try FileManager.default.removeItem(at: metadata)
         try FileManager.default.createDirectory(at: metadata, withIntermediateDirectories: false)
-        store.add(try image(24), id: id)
+        await store.add(try image(24), id: id).value
         #expect(store.entries == [original])
         #expect(try Data(contentsOf: store.fileURL(for: original)) == originalData)
         #expect(store.errorMessage != nil)
@@ -118,11 +145,11 @@ struct ShelfStoreTests {
         #expect(store.entries == [original])
     }
 
-    @Test func cleansOrphansAndReportsMissingImages() throws {
+    @Test func cleansOrphansAndReportsMissingImages() async throws {
         let root = directory()
         defer { try? FileManager.default.removeItem(at: root) }
         let store = ShelfStore(directory: root)
-        store.add(try image(), id: UUID())
+        await store.add(try image(), id: UUID()).value
         let entry = try #require(store.entries.first)
         #expect(store.thumbnail(for: entry) != nil)
         #expect(store.thumbnail(for: entry) != nil)
@@ -136,12 +163,12 @@ struct ShelfStoreTests {
         #expect((permissions[.posixPermissions] as? NSNumber)?.intValue == 0o700)
     }
 
-    @Test func reportsInvalidStorageAndCorruptMetadata() throws {
+    @Test func reportsInvalidStorageAndCorruptMetadata() async throws {
         let root = directory()
         defer { try? FileManager.default.removeItem(at: root) }
         try Data().write(to: root)
         let invalid = ShelfStore(directory: root)
-        invalid.add(try image(), id: UUID())
+        await invalid.add(try image(), id: UUID()).value
         #expect(invalid.entries.isEmpty)
         #expect(invalid.errorMessage != nil)
         try FileManager.default.removeItem(at: root)

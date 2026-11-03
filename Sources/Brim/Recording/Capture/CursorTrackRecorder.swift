@@ -13,6 +13,10 @@ final class CursorTrackRecorder {
     private var events: [RawPointerEvent] = []
     private var monitors: [Any] = []
     private var poll: Timer?
+    /// The recorded window, if any, and where it has been (see `CaptureRectChange`).
+    private var window: CGWindowID?
+    private var pollCount = 0
+    private(set) var windowFrames: [CaptureRectChange] = []
     /// NSEvent timestamps count from boot; this converts them to host-clock seconds.
     private let eventToHost = HostClock.now() - ProcessInfo.processInfo.systemUptime
     private static let maxEvents = 400_000
@@ -22,9 +26,13 @@ final class CursorTrackRecorder {
         .leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp, .otherMouseDown, .otherMouseUp,
     ]
 
-    func start() {
+    /// `window`: for a window recording, the window whose moves the track must follow.
+    func start(window: CGWindowID? = nil) {
         stop()
         events.removeAll(keepingCapacity: true)
+        windowFrames.removeAll()
+        self.window = window
+        pollCount = 0
         record(kind: .move, host: HostClock.now(), location: NSEvent.mouseLocation)
         if let global = NSEvent.addGlobalMonitorForEvents(matching: Self.mask, handler: { [weak self] event in
             MainActor.assumeIsolated { self?.handle(event) }
@@ -34,7 +42,10 @@ final class CursorTrackRecorder {
             return event
         }) { monitors.append(local) }
         poll = Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.sampleIfMoved() }
+            MainActor.assumeIsolated {
+                self?.sampleIfMoved()
+                self?.sampleWindowFrame()
+            }
         }
     }
 
@@ -65,6 +76,18 @@ final class CursorTrackRecorder {
         let global = Self.globalTopLeft(location)
         guard let last = events.last, abs(last.x - global.x) > 0.25 || abs(last.y - global.y) > 0.25 else { return }
         record(kind: .move, host: HostClock.now(), location: location)
+    }
+
+    /// About ten times a second, notes where the recorded window is when it has moved or resized.
+    private func sampleWindowFrame() {
+        guard let window else { return }
+        pollCount += 1
+        guard pollCount % 3 == 0, windowFrames.count < Self.maxEvents,
+              let info = (CGWindowListCopyWindowInfo([.optionIncludingWindow], window) as? [[String: Any]])?.first,
+              let bounds = info[kCGWindowBounds as String] as? NSDictionary,
+              let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary),
+              frame != windowFrames.last?.rect else { return }
+        windowFrames.append(CaptureRectChange(host: HostClock.now(), rect: frame))
     }
 
     private func record(kind: RawPointerEvent.Kind, host: Double, location: NSPoint) {

@@ -41,6 +41,12 @@ enum RecordingTarget {
         case .area: .area
         }
     }
+
+    /// The recorded window, whose moves the pointer track follows.
+    var windowID: CGWindowID? {
+        if case .window(let id) = self { return id }
+        return nil
+    }
 }
 
 /// A target resolved against live ScreenCaptureKit content.

@@ -66,14 +66,23 @@ enum ImageEncoder {
         preserveTransparency: Bool,
         jpgQuality: Double
     ) throws -> Data {
-        let shouldFlatten = !preserveTransparency || format == .jpg
-        let sourceImage = shouldFlatten ? try flattenOntoWhite(image) : image
-
-        guard let cgImage = sourceImage.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+        guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
             throw EncodingError.noBitmapSource
         }
+        return try data(from: cgImage, format: format, preserveTransparency: preserveTransparency, jpgQuality: jpgQuality)
+    }
 
-        let bitmap = NSBitmapImageRep(cgImage: cgImage)
+    /// The same encoding from the pixels alone. A `CGImage` is immutable, so this is the form the
+    /// background encoders use; the bytes match the `NSImage` overload exactly.
+    static func data(
+        from cgImage: CGImage,
+        format: Format,
+        preserveTransparency: Bool,
+        jpgQuality: Double
+    ) throws -> Data {
+        let shouldFlatten = !preserveTransparency || format == .jpg
+        let source = shouldFlatten ? try flattenOntoWhite(cgImage) : cgImage
+        let bitmap = NSBitmapImageRep(cgImage: source)
 
         switch format {
         case .png:
@@ -92,6 +101,22 @@ enum ImageEncoder {
         }
     }
 
+    /// Encodes and writes `cgImage` off the main thread. Big Retina captures take long enough to
+    /// encode that doing it on the main actor freezes the island and the overlay.
+    static func write(
+        _ cgImage: CGImage,
+        format: Format,
+        preserveTransparency: Bool,
+        jpgQuality: Double,
+        to url: URL,
+        options: Data.WritingOptions
+    ) async throws {
+        try await Task.detached(priority: .userInitiated) {
+            let encoded = try Self.data(from: cgImage, format: format, preserveTransparency: preserveTransparency, jpgQuality: jpgQuality)
+            try encoded.write(to: url, options: options)
+        }.value
+    }
+
     /// Always encodes `image` as PNG, preserving transparency exactly as-is
     /// (used for the clipboard, which supports alpha regardless of the
     /// user's save-format preference).
@@ -99,6 +124,10 @@ enum ImageEncoder {
         guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
             throw EncodingError.noBitmapSource
         }
+        return try pngDataPreservingAlpha(from: cgImage)
+    }
+
+    static func pngDataPreservingAlpha(from cgImage: CGImage) throws -> Data {
         let bitmap = NSBitmapImageRep(cgImage: cgImage)
         guard let data = bitmap.representation(using: .png, properties: [:]) else {
             throw EncodingError.representationFailed
@@ -112,7 +141,10 @@ enum ImageEncoder {
         guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
             throw EncodingError.noBitmapSource
         }
+        return NSImage(cgImage: try flattenOntoWhite(cgImage), size: image.size)
+    }
 
+    static func flattenOntoWhite(_ cgImage: CGImage) throws -> CGImage {
         let width = cgImage.width
         let height = cgImage.height
 
@@ -135,7 +167,6 @@ enum ImageEncoder {
         guard let flattened = context.makeImage() else {
             throw EncodingError.representationFailed
         }
-
-        return NSImage(cgImage: flattened, size: image.size)
+        return flattened
     }
 }

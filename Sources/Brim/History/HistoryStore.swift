@@ -46,29 +46,42 @@ struct HistoryEntry: Codable, Identifiable, Equatable {
 
 /// JSON-file-backed store for `HistoryEntry` records.
 ///
-/// All access happens on the main actor: history is only ever mutated from
-/// user-initiated actions (save/upload/copy) and read back for a small UI
-/// list, so there's no need for a background-queue file-access design.
+/// The entries live on the main actor (they are mutated by user actions and
+/// read back for a small UI list); the file is written on a serial background
+/// queue, newest snapshot last, so a save never waits on the JSON write.
 @MainActor
 final class HistoryStore {
 
     static let shared = HistoryStore()
 
+    /// The newest entries kept; older ones fall off. Upload links are public, so an endless
+    /// record of them is a liability as much as a cost.
+    static let maxEntries = 500
+
     private let fileURL: URL
     private var cachedEntries: [HistoryEntry]
+    private let writeQueue = DispatchQueue(label: "io.github.cezarprox.brim.history", qos: .utility)
+    /// The newest snapshot not written yet. A burst of adds becomes one write.
+    private let pendingWrite = PendingSnapshot()
 
     init(fileURL: URL? = nil) {
         let resolvedURL = fileURL ?? Self.defaultFileURL()
         self.fileURL = resolvedURL
-        self.cachedEntries = Self.load(from: resolvedURL)
+        self.cachedEntries = Self.bounded(Self.load(from: resolvedURL))
     }
 
     // MARK: - Public API
 
     /// Appends a new entry and persists the updated history to disk.
     func add(_ entry: HistoryEntry) {
-        cachedEntries.append(entry)
+        cachedEntries = Self.bounded(cachedEntries + [entry])
         persist()
+    }
+
+    /// The newest `maxEntries`, in the stored (oldest first) order.
+    static func bounded(_ entries: [HistoryEntry]) -> [HistoryEntry] {
+        guard entries.count > maxEntries else { return entries }
+        return Array(entries.sorted { $0.date < $1.date }.suffix(maxEntries))
     }
 
     /// Records a clipboard-only capture, but only if the user has opted in
@@ -79,17 +92,22 @@ final class HistoryStore {
         add(HistoryEntry(kind: .clipboard, pixelSize: size))
     }
 
-    /// Returns entries of the given kind (most recent first), or all entries
-    /// if `kind` is `nil`.
-    func entries(kind: HistoryEntry.Kind? = nil) -> [HistoryEntry] {
-        let filtered = kind.map { k in cachedEntries.filter { $0.kind == k } } ?? cachedEntries
+    /// Returns entries of the given kinds (most recent first), or all entries
+    /// if `kinds` is `nil`.
+    func entries(kinds: Set<HistoryEntry.Kind>? = nil) -> [HistoryEntry] {
+        let filtered = kinds.map { kinds in cachedEntries.filter { kinds.contains($0.kind) } } ?? cachedEntries
         return filtered.sorted { $0.date > $1.date }
     }
 
-    /// Removes all recorded history from memory and disk.
-    func clear() {
-        cachedEntries = []
+    /// Removes the recorded history of the given kinds (all of it when `nil`) from memory and disk.
+    func clear(kinds: Set<HistoryEntry.Kind>? = nil) {
+        cachedEntries = kinds.map { kinds in cachedEntries.filter { !kinds.contains($0.kind) } } ?? []
         persist()
+    }
+
+    /// Waits until every write queued so far has reached the disk.
+    func flush() {
+        writeQueue.sync {}
     }
 
     // MARK: - Persistence
@@ -112,18 +130,45 @@ final class HistoryStore {
     }
 
     private func persist() {
-        let directory = fileURL.deletingLastPathComponent()
-        do {
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        guard pendingWrite.replace(with: cachedEntries) else { return }
+        let fileURL = fileURL
+        let pendingWrite = pendingWrite
+        writeQueue.async {
+            guard let snapshot = pendingWrite.take() else { return }
+            let directory = fileURL.deletingLastPathComponent()
+            do {
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
 
-            let encoder = JSONEncoder()
-            encoder.dateEncodingStrategy = .iso8601
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+                let encoder = JSONEncoder()
+                encoder.dateEncodingStrategy = .iso8601
+                encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
 
-            let data = try encoder.encode(cachedEntries)
-            try data.write(to: fileURL, options: .atomic)
-        } catch {
-            NSLog("Brim: failed to persist history to \(fileURL.path): \(error.localizedDescription)")
+                let data = try encoder.encode(snapshot)
+                try data.write(to: fileURL, options: .atomic)
+            } catch {
+                NSLog("Brim: failed to persist history to \(fileURL.path): \(error.localizedDescription)")
+            }
+        }
+    }
+}
+
+/// A lock-guarded slot for the history snapshot waiting to be written.
+private final class PendingSnapshot: @unchecked Sendable {
+    private let lock = NSLock()
+    private var snapshot: [HistoryEntry]?
+
+    /// Stores `entries`; true when no write was waiting yet, so the caller schedules one.
+    func replace(with entries: [HistoryEntry]) -> Bool {
+        lock.withLock {
+            defer { snapshot = entries }
+            return snapshot == nil
+        }
+    }
+
+    func take() -> [HistoryEntry]? {
+        lock.withLock {
+            defer { snapshot = nil }
+            return snapshot
         }
     }
 }

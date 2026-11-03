@@ -141,6 +141,8 @@ public struct AnnotationDocument {
     public private(set) var annotations: [Annotation]
     private var undoStack: [[Annotation]]
     private var redoStack: [[Annotation]]
+    /// The annotation added by `addDraft` while nothing else has changed since.
+    private var draftID: UUID?
 
     public init(annotations: [Annotation] = []) {
         self.annotations = annotations
@@ -181,8 +183,38 @@ public struct AnnotationDocument {
         annotations.removeAll()
     }
 
+    /// Adds an annotation that is still being written (a text label). Finishing it folds the
+    /// edit into this one undo step and discarding it takes the step back, so a label costs one
+    /// Cmd+Z and an abandoned click costs none.
+    public mutating func addDraft(_ annotation: Annotation) {
+        add(annotation)
+        draftID = annotation.id
+    }
+
+    /// Commits a draft's final content without a second undo step. Anything else changed since
+    /// the draft was added makes this a plain `update`.
+    public mutating func finishDraft(_ annotation: Annotation) {
+        guard draftID == annotation.id, let index = annotations.firstIndex(where: { $0.id == annotation.id }) else {
+            update(annotation)
+            return
+        }
+        annotations[index] = annotation
+        draftID = nil
+    }
+
+    /// Drops a draft that was never finished, together with the undo step that added it.
+    public mutating func discardDraft(id: UUID) {
+        guard draftID == id, let previous = undoStack.popLast() else {
+            remove(id: id)
+            return
+        }
+        annotations = previous
+        draftID = nil
+    }
+
     /// Reverts to the previous snapshot, if any.
     public mutating func undo() {
+        draftID = nil
         guard let previous = undoStack.popLast() else { return }
         redoStack.append(annotations)
         annotations = previous
@@ -190,12 +222,14 @@ public struct AnnotationDocument {
 
     /// Re-applies a snapshot previously undone, if any.
     public mutating func redo() {
+        draftID = nil
         guard let next = redoStack.popLast() else { return }
         undoStack.append(annotations)
         annotations = next
     }
 
     private mutating func pushUndoSnapshot() {
+        draftID = nil
         undoStack.append(annotations)
         redoStack.removeAll()
     }

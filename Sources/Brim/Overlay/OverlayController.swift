@@ -74,6 +74,9 @@ enum OverlayAction {
         case creating(startPoint: CGPoint)
         case moving(startPoint: CGPoint, startRect: CGRect)
         case resizing(handle: ResizeHandle, startPoint: CGPoint, startRect: CGRect)
+        /// Pressed outside a selection that has annotations: only a real drag replaces it, so a
+        /// stray click cannot throw the work away.
+        case pendingRestart(screen: NSScreen, startPoint: CGPoint)
     }
     var dragMode: DragMode = .none
 

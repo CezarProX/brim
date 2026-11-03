@@ -34,6 +34,7 @@ final class ThumbnailCardModel: ObservableObject, Identifiable {
   @Published private(set) var backdrop: NSImage?
   @Published private(set) var isHovered = false
   @Published private(set) var isPinned = false
+  private var isSaving = false
   @Published private(set) var isDraggingOut = false
   @Published private(set) var feedback: ThumbnailFeedback?
   /// Horizontal offset while the card follows a swipe.
@@ -75,7 +76,7 @@ final class ThumbnailCardModel: ObservableObject, Identifiable {
       services.copy(image)
       show(.copied)
     case .save:
-      show(services.save(image) ? .saved : .saveFailed)
+      return save()
     case .edit:
       services.edit(image)
       dismiss(.edited)
@@ -95,6 +96,19 @@ final class ThumbnailCardModel: ObservableObject, Identifiable {
       updateHold(.drag, false)
     }
     return nil
+  }
+
+  /// The file is encoded and written off the main thread; the result shows when it is done.
+  private func save() -> Task<Void, Never>? {
+    guard !isSaving else { return nil }
+    isSaving = true
+    return Task { [weak self] in
+      guard let self else { return }
+      let saved = await services.save(image)
+      isSaving = false
+      guard !isDismissed else { return }
+      show(saved ? .saved : .saveFailed)
+    }
   }
 
   private func recognizeText() -> Task<Void, Never>? {

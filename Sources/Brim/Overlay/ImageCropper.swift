@@ -52,6 +52,9 @@ enum ImageCropper {
         guard !clamped.isNull, clamped.width > 0, clamped.height > 0 else { return nil }
 
         guard let cropped = cgImage.cropping(to: clamped) else { return nil }
-        return NSImage(cgImage: cropped, size: rect.size)
+        // Clamped away from the requested rect: report the size actually cropped, so nothing
+        // downstream stretches the narrower crop back to the selection size.
+        let size = clamped == pixelRect ? rect.size : CGSize(width: clamped.width / scaleX, height: clamped.height / scaleY)
+        return NSImage(cgImage: cropped, size: size)
     }
 }

@@ -168,6 +168,22 @@ final class EditorSession {
         notifyChanged()
     }
 
+    /// A text label placed but not typed yet; see `AnnotationDocument.addDraft`.
+    func addDraftAnnotation(_ annotation: Annotation) {
+        document.addDraft(annotation)
+        notifyChanged()
+    }
+
+    func finishDraftAnnotation(_ annotation: Annotation) {
+        document.finishDraft(annotation)
+        notifyChanged()
+    }
+
+    func discardDraftAnnotation(id: UUID) {
+        document.discardDraft(id: id)
+        notifyChanged()
+    }
+
     func removeAnnotation(id: UUID) {
         document.remove(id: id)
         notifyChanged()

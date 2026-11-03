@@ -59,6 +59,16 @@ final class SaveFormatAccessory: NSObject {
         ])
     }
 
+    /// The name in the panel with only its image extension swapped, so a name the user typed
+    /// survives switching between PNG and JPEG.
+    static func fileName(_ current: String, baseName: String, format: ImageEncoder.Format) -> String {
+        let name = current as NSString
+        let imageExtensions: Set<String> = ["png", "jpg", "jpeg"]
+        let stem = imageExtensions.contains(name.pathExtension.lowercased()) ? name.deletingPathExtension : current
+        let trimmed = stem.trimmingCharacters(in: .whitespaces)
+        return "\(trimmed.isEmpty ? baseName : stem).\(format.fileExtension)"
+    }
+
     @objc private func formatChanged() {
         let format: ImageEncoder.Format = popUpButton.indexOfSelectedItem == 0 ? .png : .jpg
         selectedFormat = format
@@ -66,7 +76,9 @@ final class SaveFormatAccessory: NSObject {
     }
 
     private func applyFormat(_ format: ImageEncoder.Format) {
-        panel?.nameFieldStringValue = "\(baseName).\(format.fileExtension)"
+        if let panel {
+            panel.nameFieldStringValue = Self.fileName(panel.nameFieldStringValue, baseName: baseName, format: format)
+        }
         switch format {
         case .png:
             panel?.allowedContentTypes = [.png]

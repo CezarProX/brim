@@ -56,7 +56,7 @@ final class StudioModel: ObservableObject {
     var saveTask: Task<Void, Never>?
     var stillTask: Task<Void, Never>?
     var stillToken = 0
-    var sourceFrames: [Int: CGImage] = [:]
+    var sourceFrames = StudioFrameCache()
     var playerRebuild: Task<Void, Never>?
     var timeObserver: Any?
     var exporter: StudioExporter?
@@ -189,7 +189,7 @@ final class StudioModel: ObservableObject {
         stillToken += 1
         let token = stillToken
         stillTask?.cancel()
-        let cached = sourceFrames[key]
+        let cached = sourceFrames.frame(for: key)
         let asset = asset
         stillTask = Task { [weak self] in
             let frame: CGImage?
@@ -199,8 +199,7 @@ final class StudioModel: ObservableObject {
                 renderer.stillImage(source: frame, sourceTime: time, canvas: canvas)
             }.value
             guard let self, token == self.stillToken else { return }
-            if self.sourceFrames.count > 90 { self.sourceFrames.removeAll() }
-            self.sourceFrames[key] = frame
+            self.sourceFrames.insert(frame, for: key)
             self.rawFrame = frame
             if let image { self.preview = image }
         }

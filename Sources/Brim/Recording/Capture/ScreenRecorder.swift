@@ -29,6 +29,11 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
     private var mic: MicrophoneCapture?
     /// Called (on any thread) if the stream dies, e.g. the recorded window closed.
     var onStreamStopped: (@Sendable (Error) -> Void)?
+    /// Called (on any thread) once if the file stops accepting data, e.g. the disk is full.
+    var onWriterFailed: (@Sendable (Error) -> Void)? {
+        get { writer.onFailure }
+        set { writer.onFailure = newValue }
+    }
 
     init(target: ResolvedRecordingTarget, options: Options, outputURL: URL) throws {
         self.target = target
