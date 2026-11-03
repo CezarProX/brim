@@ -75,7 +75,7 @@ struct TransformResultRow: View {
     case .waiting: "Waiting"
     case .running(let value): "\(Int(value * 100))%"
     case .done(let outcome):
-      outcome.outputs.count > 1 ? "\(outcome.outputs.count) files · \(outcome.summary)" : outcome.summary
+      outcome.outputs.count > 1 ? L10n.tr("%lld files · %@", outcome.outputs.count, outcome.summary) : outcome.summary
     case .skipped(let reason): reason
     case .failed(let message): message
     case .cancelled: "Cancelled"

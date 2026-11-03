@@ -19,7 +19,7 @@ struct LockTimerCard: View {
                 }
                 .frame(width: 58, height: 58)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(info.isPaused ? "\(info.title) · Paused" : info.title)
+                    Text(info.isPaused ? L10n.tr("%@ · Paused", L10n.tr(info.title)) : info.title)
                         .font(.system(size: 12, weight: .semibold)).foregroundStyle(info.tint).lineLimit(1)
                     Text(LockTimeFormat.clock(remaining))
                         .font(.system(size: 34, weight: .semibold, design: .rounded)).monospacedDigit()

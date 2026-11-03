@@ -83,7 +83,7 @@ struct OnboardingIslandContent: View {
       let color = entry.text.flatMap(ClipboardEntry.color(from:))?.usingColorSpace(.sRGB)
       guard let color else { return "Color" }
       return "RGB \(Int(color.redComponent * 255)), \(Int(color.greenComponent * 255)), \(Int(color.blueComponent * 255))"
-    default: return "\(entry.text?.count ?? 0) characters"
+    default: return L10n.tr("%lld characters", entry.text?.count ?? 0)
     }
   }
 
@@ -141,7 +141,7 @@ struct OnboardingIslandContent: View {
         .frame(width: 52, height: 52).background(Color.green.gradient, in: Circle())
       VStack(alignment: .leading, spacing: 4) {
         Text("Design review").font(IslandFont.title).foregroundStyle(IslandInk.primary)
-        Text(verbatim: "Starts in 4 min · Work").font(IslandFont.caption).foregroundStyle(IslandInk.secondary)
+        Text(L10n.tr("Starts in 4 min · Work")).font(IslandFont.caption).foregroundStyle(IslandInk.secondary)
       }
       Spacer(minLength: 0)
       Button {} label: { Text("Join") }.buttonStyle(IslandPillStyle(prominent: true, tint: .green))

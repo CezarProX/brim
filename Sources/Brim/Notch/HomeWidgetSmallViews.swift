@@ -239,7 +239,7 @@ struct HomeStatsSmallWidget: View {
     }
     .frame(maxWidth: .infinity)
     .accessibilityElement(children: .ignore)
-    .accessibilityLabel("\(reading.card.title) \(reading.center)")
+    .accessibilityLabel("\(L10n.tr(reading.card.title)) \(reading.center)")
   }
 }
 
@@ -284,6 +284,6 @@ struct HomeWeatherSmallCard: View {
                      startPoint: .topLeading, endPoint: .bottomTrailing), in: shape)
     .overlay { shape.strokeBorder(.white.opacity(0.14), lineWidth: 0.75) }
     .accessibilityElement(children: .ignore)
-    .accessibilityLabel("\(snapshot.place), \(unit.format(celsius: snapshot.celsius)), \(snapshot.condition.label)")
+    .accessibilityLabel("\(snapshot.place), \(unit.format(celsius: snapshot.celsius)), \(L10n.tr(snapshot.condition.label))")
   }
 }

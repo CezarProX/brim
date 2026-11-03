@@ -40,7 +40,7 @@ final class ObsidianModel: ObservableObject {
     panel.canChooseDirectories = true
     panel.canChooseFiles = false
     panel.allowsMultipleSelection = false
-    panel.message = "Choose your Obsidian vault folder"
+    panel.message = L10n.tr("Choose your Obsidian vault folder")
     guard panel.runModal() == .OK, let url = panel.url else { return }
     setVault(url)
   }

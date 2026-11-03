@@ -19,18 +19,18 @@ enum Uploader {
         var errorDescription: String? {
             switch self {
             case .invalidServiceURL(let raw):
-                return "The upload service URL \"\(raw)\" is invalid."
+                return L10n.tr("The upload service URL “%@” is invalid.", raw)
             case .serverError(let status, let body):
                 let trimmedBody = body.trimmingCharacters(in: .whitespacesAndNewlines)
                 return trimmedBody.isEmpty
-                    ? "Upload failed with status \(status)."
-                    : "Upload failed with status \(status): \(trimmedBody)"
+                    ? L10n.tr("Upload failed with status %lld.", status)
+                    : L10n.tr("Upload failed with status %lld: %@", status, trimmedBody)
             case .emptyResponseBody:
-                return "The upload service returned an empty response."
+                return L10n.tr("The upload service returned an empty response.")
             case .invalidResponseURL(let raw):
-                return "The upload service returned an unrecognized response: \"\(raw)\"."
+                return L10n.tr("The upload service returned an unrecognized response: “%@”.", raw)
             case .network(let underlying):
-                return "Network error while uploading: \(underlying.localizedDescription)"
+                return L10n.tr("Network error while uploading: %@", underlying.localizedDescription)
             }
         }
     }

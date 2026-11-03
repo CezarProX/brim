@@ -64,8 +64,8 @@ final class TourIslandModels: ObservableObject {
     }
     let now = Date.now
     calendar.setMeeting(CalendarMeeting(
-      id: "tour-meeting", title: "Design review", startsAt: now.addingTimeInterval(4 * 60),
-      endsAt: now.addingTimeInterval(64 * 60), calendar: "Work", joinURL: nil))
+      id: "tour-meeting", title: L10n.tr("Design review"), startsAt: now.addingTimeInterval(4 * 60),
+      endsAt: now.addingTimeInterval(64 * 60), calendar: L10n.tr("Work"), joinURL: nil))
     downloads.showPreview(Self.download(at: 0.2))
     downloading = Task { @MainActor [weak self] in
       var fraction = 0.2

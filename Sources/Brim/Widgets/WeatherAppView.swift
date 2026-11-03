@@ -193,7 +193,7 @@ struct WeatherDayRow: View {
     .frame(height: 24)
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(
-      "\(isToday ? "Today" : day.date.formatted(.dateTime.weekday(.wide))), \(WeatherCondition(code: day.code).label), \(unit.format(celsius: day.lowCelsius)) to \(unit.format(celsius: day.highCelsius))"
+      "\(isToday ? L10n.tr("Today") : day.date.formatted(.dateTime.weekday(.wide))), \(L10n.tr(WeatherCondition(code: day.code).label)), \(unit.format(celsius: day.lowCelsius)) to \(unit.format(celsius: day.highCelsius))"
     )
   }
 
@@ -261,7 +261,7 @@ struct WeatherNowCard: View {
     }
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(
-      "\(snapshot.place), \(unit.format(celsius: snapshot.celsius)), \(snapshot.condition.label)")
+      "\(snapshot.place), \(unit.format(celsius: snapshot.celsius)), \(L10n.tr(snapshot.condition.label))")
   }
 
   private func detail(_ name: LocalizedStringKey, _ value: String) -> some View {

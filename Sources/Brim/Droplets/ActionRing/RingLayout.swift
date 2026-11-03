@@ -29,7 +29,7 @@ struct RingLayout: Codable, Equatable, Sendable {
 
   func addingRing() -> RingLayout {
     guard canAddRing else { return self }
-    return RingLayout(rings: rings + [RingPage(name: "Ring \(rings.count + 1)")])
+    return RingLayout(rings: rings + [RingPage(name: L10n.tr("Ring %lld", rings.count + 1))])
   }
 
   func removingRing(at index: Int) -> RingLayout {

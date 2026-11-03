@@ -70,7 +70,7 @@ final class AgentUsageStore: ObservableObject {
       guard let level = outcome.fire else { continue }
       let critical = level >= 0.95
       IslandFlashCenter.shared.show(
-        "\(tool.rawValue) \(reading.percent)% used", symbol: critical ? "exclamationmark.triangle.fill" : "gauge.with.dots.needle.67percent",
+        L10n.tr("%@ %lld%% used", tool.rawValue, reading.percent), symbol: critical ? "exclamationmark.triangle.fill" : "gauge.with.dots.needle.67percent",
         tint: critical ? .red : .orange, value: reading.fraction, duration: 4)
     }
   }

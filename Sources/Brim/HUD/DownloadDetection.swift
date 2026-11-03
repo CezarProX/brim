@@ -54,10 +54,10 @@ struct DownloadETA {
     /// "5 sec", "3 min", "1 hr 5 min": the compact island's time-left text.
     static func format(_ seconds: TimeInterval) -> String {
         let total = max(1, Int(seconds.rounded(.up)))
-        if total < 60 { return "\(total) sec" }
-        if total < 3600 { return "\(Int((Double(total) / 60).rounded(.up))) min" }
+        if total < 60 { return L10n.tr("%lld sec", total) }
+        if total < 3600 { return L10n.tr("%lld min", Int((Double(total) / 60).rounded(.up))) }
         let hours = total / 3600, minutes = (total % 3600 + 59) / 60
-        return minutes == 0 ? "\(hours) hr" : "\(hours) hr \(minutes) min"
+        return minutes == 0 ? L10n.tr("%lld hr", hours) : L10n.tr("%lld hr %lld min", hours, minutes)
     }
 }
 

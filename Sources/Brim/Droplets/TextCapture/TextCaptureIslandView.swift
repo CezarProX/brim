@@ -143,8 +143,8 @@ struct TextCaptureIslandView: View {
 
   private func summary(_ result: TextCaptureResult) -> String {
     let words = result.text.split(whereSeparator: { $0.isWhitespace }).count
-    let pages = result.pages.map { " · \($0) page\($0 == 1 ? "" : "s")" } ?? ""
-    return "\(words) word\(words == 1 ? "" : "s")\(pages)"
+    let pages = result.pages.map { " · " + ($0 == 1 ? L10n.tr("1 page") : L10n.tr("%lld pages", $0)) } ?? ""
+    return (words == 1 ? L10n.tr("1 word") : L10n.tr("%lld words", words)) + pages
   }
 
   private var historyPane: some View {

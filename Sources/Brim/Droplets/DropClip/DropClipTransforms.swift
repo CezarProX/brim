@@ -38,9 +38,13 @@ enum DropClipTransforms {
     var readingSeconds: Int
 
     var summary: String {
-      var text = "\(words) word\(words == 1 ? "" : "s") · \(characters) character\(characters == 1 ? "" : "s")"
-      if lines > 1 { text += " · \(lines) lines" }
-      if readingSeconds >= 10 { text += " · ~\(readingSeconds / 60 > 0 ? "\(readingSeconds / 60) min" : "\(readingSeconds) sec") read" }
+      var text = (words == 1 ? L10n.tr("1 word") : L10n.tr("%lld words", words)) + " · "
+        + (characters == 1 ? L10n.tr("1 character") : L10n.tr("%lld characters", characters))
+      if lines > 1 { text += " · " + L10n.tr("%lld lines", lines) }
+      if readingSeconds >= 10 {
+        let minutes = readingSeconds / 60
+        text += " · " + (minutes > 0 ? L10n.tr("~%lld min read", minutes) : L10n.tr("~%lld sec read", readingSeconds))
+      }
       return text
     }
   }

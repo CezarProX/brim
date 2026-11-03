@@ -216,6 +216,6 @@ final class RecorderView: NSView {
       layer?.backgroundColor = (recording ? NSColor.controlAccentColor.withAlphaComponent(0.15) : .controlBackgroundColor).cgColor
       layer?.borderColor = (recording ? NSColor.controlAccentColor : .separatorColor).cgColor
     }
-    label.stringValue = recording ? "Type shortcut…" : current.display
+    label.stringValue = recording ? L10n.tr("Type shortcut…") : L10n.tr(current.display)
   }
 }

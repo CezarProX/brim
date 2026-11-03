@@ -130,7 +130,9 @@ private struct ClipboardImportRow: View {
             case .unavailable(let reason): message = reason
             case .items(let items):
                 let added = ClipboardStore.shared.importItems(items)
-                message = added == 0 ? "Nothing new to import." : "Imported \(added) \(added == 1 ? "entry" : "entries") from \(source.title)."
+                message = added == 0 ? L10n.tr("Nothing new to import.")
+                    : added == 1 ? L10n.tr("Imported 1 entry from %@.", source.title)
+                    : L10n.tr("Imported %lld entries from %@.", added, source.title)
             }
             working = false
         }

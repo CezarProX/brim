@@ -13,8 +13,8 @@ enum PTYError: Error, LocalizedError {
 
   var errorDescription: String? {
     switch self {
-    case .openFailed(let code): "Couldn’t create a terminal (\(String(cString: strerror(code))))."
-    case .spawnFailed(let code): "Couldn’t start the shell (\(String(cString: strerror(code))))."
+    case .openFailed(let code): L10n.tr("Couldn’t create a terminal (%@).", String(cString: strerror(code)))
+    case .spawnFailed(let code): L10n.tr("Couldn’t start the shell (%@).", String(cString: strerror(code)))
     }
   }
 }

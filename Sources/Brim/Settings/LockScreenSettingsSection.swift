@@ -77,7 +77,7 @@ struct LockScreenSettingsSection: View {
     }
 
     private func soundPicker(_ title: String, selection: Binding<String>, store: @escaping (String?) -> Void) -> some View {
-        Picker(title, selection: selection) {
+        Picker(L10n.tr(title), selection: selection) {
             ForEach(sounds, id: \.self) { Text($0).tag($0) }
         }
         .onChange(of: selection.wrappedValue) { _, name in

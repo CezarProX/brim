@@ -124,10 +124,10 @@ enum NotificationTimeLabel {
   static func text(for date: Date, now: Date = Date()) -> String {
     let seconds = max(0, now.timeIntervalSince(date))
     switch seconds {
-    case ..<60: return "now"
-    case ..<3600: return "\(Int(seconds / 60))m ago"
-    case ..<86400: return "\(Int(seconds / 3600))h ago"
-    default: return "\(Int(seconds / 86400))d ago"
+    case ..<60: return L10n.tr("now")
+    case ..<3600: return L10n.tr("%lldm ago", Int(seconds / 60))
+    case ..<86400: return L10n.tr("%lldh ago", Int(seconds / 3600))
+    default: return L10n.tr("%lldd ago", Int(seconds / 86400))
     }
   }
 }

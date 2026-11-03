@@ -8,9 +8,9 @@ enum TransformError: LocalizedError, Equatable {
 
   var errorDescription: String? {
     switch self {
-    case .unsupported(let what): "\(what) isn’t supported for this file."
-    case .unreadable(let name): "Couldn’t read \(name)."
-    case .failed(let message): message
+    case .unsupported(let what): L10n.tr("%@ isn’t supported for this file.", L10n.tr(what))
+    case .unreadable(let name): L10n.tr("Couldn’t read %@.", name)
+    case .failed(let message): L10n.tr(message)
     case .cancelled: "Cancelled."
     }
   }

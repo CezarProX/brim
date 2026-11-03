@@ -594,7 +594,7 @@ final class ClipboardStore: ObservableObject {
             if let id = UUID(uuidString: raw), !retained.contains(id) { try files.removeItem(at: url) }
         }
     }
-    private func report(_ error: Error) { errorMessage = "Couldn’t update clipboard history. \(error.localizedDescription)" }
+    private func report(_ error: Error) { errorMessage = L10n.tr("Couldn’t update clipboard history. %@", error.localizedDescription) }
 }
 
 private enum ClipboardError: LocalizedError {

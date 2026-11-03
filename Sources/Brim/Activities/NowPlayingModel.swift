@@ -157,7 +157,7 @@ final class NowPlayingModel: ObservableObject {
         generation += 1
         isBusy = true
         isConnecting = true
-        status = "Allow access to \(source.name) in the macOS prompt…"
+        status = L10n.tr("Allow access to %@ in the macOS prompt…", source.name)
         let token = actionToken
         Task {
             defer { isBusy = false; isConnecting = false }

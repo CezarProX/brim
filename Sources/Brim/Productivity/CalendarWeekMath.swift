@@ -65,12 +65,12 @@ extension CalendarAgendaItem {
     guard dayIndex > 1 else {
       return CalendarAgendaItem(
         id: id, kind: kind, title: title, start: start, end: end, isAllDay: isAllDay, color: color,
-        joinURL: joinURL, isCompleted: isCompleted, spanLabel: "Day 1/\(total)",
+        joinURL: joinURL, isCompleted: isCompleted, spanLabel: L10n.tr("Day %lld/%lld", 1, total),
         location: location, notes: notes, calendarName: calendarName, calendarID: calendarID)
     }
     return CalendarAgendaItem(
       id: "\(id)#\(dayIndex)", kind: kind, title: title, start: day, end: end, isAllDay: true,
-      color: color, joinURL: joinURL, isCompleted: isCompleted, spanLabel: "Day \(dayIndex)/\(total)",
+      color: color, joinURL: joinURL, isCompleted: isCompleted, spanLabel: L10n.tr("Day %lld/%lld", dayIndex, total),
       location: location, notes: notes, calendarName: calendarName, calendarID: calendarID)
   }
 }

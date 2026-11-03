@@ -58,7 +58,7 @@ final class NotesWindowController: NSObject, NSWindowDelegate {
     window.hidesOnDeactivate = false
     window.isReleasedWhenClosed = false
     window.contentMinSize = NSSize(width: 520, height: 340)
-    window.title = "Notes"
+    window.title = L10n.tr("Notes")
     window.delegate = self
     window.contentView = NSHostingView(
       rootView: NotesWindowView(notes: notes, sendToNotch: { [weak self] in self?.sendToNotch($0) }))

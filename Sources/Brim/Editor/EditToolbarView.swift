@@ -151,7 +151,7 @@ final class EditToolbarView: NSView {
             ("Arrow", #selector(arrowTapped), AnnotationTool.arrow),
             ("Line", #selector(lineTapped), AnnotationTool.line)
         ] {
-            let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+            let item = NSMenuItem(title: L10n.tr(title), action: action, keyEquivalent: "")
             item.target = self
             item.state = session.currentTool == tool ? .on : .off
             menu.addItem(item)
@@ -171,7 +171,7 @@ final class EditToolbarView: NSView {
             ("Undo", #selector(undoTapped), "z", session.document.canUndo),
             ("Redo", #selector(redoTapped), "Z", session.document.canRedo)
         ] {
-            let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+            let item = NSMenuItem(title: L10n.tr(title), action: action, keyEquivalent: key)
             item.target = self
             item.isEnabled = enabled
             if action == #selector(redoTapped) { item.keyEquivalentModifierMask = [.command, .shift] }

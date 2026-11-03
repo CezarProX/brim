@@ -45,10 +45,10 @@ struct TileFacts: Equatable {
       return TileFacts(subtitle: "Processor", level: m.stats.cpu, value: StatsCardReading.percent(m.stats.cpu))
     case .memory:
       let level = Double(m.stats.memoryUsed) / Double(max(1, m.stats.memoryTotal))
-      return TileFacts(subtitle: gigabytes(Int64(m.stats.memoryUsed)) + " used", level: level, value: StatsCardReading.percent(level))
+      return TileFacts(subtitle: L10n.tr("%@ used", gigabytes(Int64(m.stats.memoryUsed))), level: level, value: StatsCardReading.percent(level))
     case .disk:
       let level = m.stats.diskTotal > 0 ? 1 - Double(m.stats.diskFree) / Double(m.stats.diskTotal) : 0
-      return TileFacts(subtitle: gigabytes(m.stats.diskFree) + " free",
+      return TileFacts(subtitle: L10n.tr("%@ free", gigabytes(m.stats.diskFree)),
                        level: level, value: StatsCardReading.percent(level))
     case .battery:
       guard let pct = m.stats.batteryPercent else { return TileFacts(subtitle: "No battery", value: "–") }

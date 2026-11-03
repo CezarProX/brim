@@ -82,7 +82,7 @@ final class CalendarActivityModel: ObservableObject {
       store.reset()
       start()
       refresh()
-    } catch { status = "Couldn’t connect Calendar: \(error.localizedDescription)" }
+    } catch { status = L10n.tr("Couldn’t connect Calendar: %@", error.localizedDescription) }
   }
 
   func disconnect() {

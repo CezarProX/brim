@@ -273,7 +273,7 @@ final class LiquidPlayerController: NSObject, ObservableObject {
         guard let button = statusItem?.button else { syncMenuBarItem(); return }
         guard let track = model.track else { statusItem?.isVisible = false; return }
         statusItem?.isVisible = true
-        button.image = track.artwork.map { Self.menuBarImage($0) } ?? NSImage(systemSymbolName: "music.note", accessibilityDescription: "Now playing")
+        button.image = track.artwork.map { Self.menuBarImage($0) } ?? NSImage(systemSymbolName: "music.note", accessibilityDescription: L10n.tr("Now playing"))
         button.title = AppSettings.shared.liquidPlayerShowsSongInMenuBar
             ? " " + Self.menuBarText(title: track.title, artist: track.artist) : ""
     }

@@ -18,14 +18,14 @@ enum CountdownPolicy {
   /// "1d 23h", "2h 05m", "in 5 min" style compact text, "4:19" in the last five minutes.
   static func label(until start: Date, now: Date) -> String {
     let seconds = Int(start.timeIntervalSince(now).rounded(.up))
-    guard seconds > 0 else { return "Now" }
+    guard seconds > 0 else { return L10n.tr("Now") }
     if seconds >= 86_400 {
-      return "\(seconds / 86_400)d \((seconds % 86_400) / 3600)h"
+      return L10n.tr("%lldd %lldh", seconds / 86_400, (seconds % 86_400) / 3600)
     }
     if seconds >= 3600 {
       return "\(seconds / 3600)h \(String(format: "%02d", (seconds % 3600) / 60))m"
     }
-    if seconds > 300 { return "\(Int((Double(seconds) / 60).rounded(.up))) min" }
+    if seconds > 300 { return L10n.tr("%lld min", Int((Double(seconds) / 60).rounded(.up))) }
     return "\(seconds / 60):\(String(format: "%02d", seconds % 60))"
   }
 

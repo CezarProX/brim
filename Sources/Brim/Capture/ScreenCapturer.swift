@@ -19,16 +19,16 @@ enum ScreenCapturer {
         var errorDescription: String? {
             switch self {
             case .permissionDenied:
-                return "Brim doesn't have Screen Recording permission. Enable it in System Settings > Privacy & Security > Screen Recording."
+                return L10n.tr("Brim doesn't have Screen Recording permission. Enable it in System Settings > Privacy & Security > Screen Recording.")
             case .noDisplaysFound:
-                return "No displays were found to capture."
+                return L10n.tr("No displays were found to capture.")
             case .screenNotMatched:
-                return "Couldn't match a display to an on-screen NSScreen."
+                return L10n.tr("Couldn't match a display to an on-screen NSScreen.")
             case .captureFailed(let underlying):
                 if let underlying {
-                    return "Screen capture failed: \(underlying.localizedDescription)"
+                    return L10n.tr("Screen capture failed: %@", underlying.localizedDescription)
                 }
-                return "Screen capture failed for an unknown reason."
+                return L10n.tr("Screen capture failed for an unknown reason.")
             }
         }
     }

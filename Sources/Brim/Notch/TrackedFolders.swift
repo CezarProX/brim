@@ -68,7 +68,7 @@ final class TrackedFolders {
       let added = FileTrayStore.shared.add(fresh)
       if added > 0 {
         IslandFlashCenter.shared.show(
-          added == 1 ? "Tracked 1 new file" : "Tracked \(added) new files",
+          added == 1 ? "Tracked 1 new file" : L10n.tr("Tracked %lld new files", added),
           symbol: "folder.badge.plus", tint: .blue, detail: URL(fileURLWithPath: path).lastPathComponent)
       }
       if AppSettings.shared.trackedFoldersAutoOCR { Self.copyText(from: fresh) }

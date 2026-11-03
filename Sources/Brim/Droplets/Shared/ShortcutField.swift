@@ -56,7 +56,7 @@ struct ShortcutField: NSViewRepresentable {
       path.fill()
       (recording ? NSColor.controlAccentColor : NSColor.separatorColor).setStroke()
       path.stroke()
-      let text = recording ? "Type shortcut…" : (display.isEmpty ? "Click to set" : display)
+      let text = recording ? L10n.tr("Type shortcut…") : (display.isEmpty ? L10n.tr("Click to set") : display)
       let attributes: [NSAttributedString.Key: Any] = [
         .font: NSFont.monospacedSystemFont(ofSize: 12, weight: .medium), .foregroundColor: NSColor.labelColor,
       ]

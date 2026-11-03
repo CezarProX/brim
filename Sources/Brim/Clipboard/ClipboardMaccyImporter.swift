@@ -51,8 +51,8 @@ enum ClipboardMaccyImporter {
             }
             return .items(try readItems(at: copy, limit: limit))
         } catch {
-            return .unavailable("Maccy’s history couldn’t be read (\(error.localizedDescription)). "
-                + "Grant Brim Full Disk Access to import it.")
+            return .unavailable(L10n.tr(
+                "Maccy’s history couldn’t be read (%@). Grant Brim Full Disk Access to import it.", error.localizedDescription))
         }
     }
 

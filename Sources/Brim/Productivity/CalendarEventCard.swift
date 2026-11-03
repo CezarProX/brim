@@ -74,7 +74,7 @@ struct CalendarEventCard: View {
   /// "Wed, Oct 14, 2026, 1:00 – 2:00 PM" / "Wed, Oct 14, 2026 · All day".
   var timeText: String {
     let day = item.start.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().year())
-    if item.isAllDay { return item.spanLabel.map { "\(day) · \($0)" } ?? "\(day) · All day" }
+    if item.isAllDay { return item.spanLabel.map { "\(day) · \($0)" } ?? "\(day) · " + L10n.tr("All day") }
     let start = item.start.formatted(.dateTime.hour().minute())
     guard let end = item.end else { return "\(day), \(start)" }
     return "\(day), \(start) – \(end.formatted(.dateTime.hour().minute()))"

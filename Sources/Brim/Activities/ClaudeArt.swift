@@ -53,7 +53,7 @@ struct AgentGlyph: View {
     }
     .frame(width: size, height: size)
     .accessibilityElement(children: .ignore)
-    .accessibilityLabel(needsAttention ? "\(tool.rawValue) needs you" : tool.rawValue)
+    .accessibilityLabel(needsAttention ? L10n.tr("%@ needs you", tool.rawValue) : tool.rawValue)
   }
 
   private var markSize: CGFloat { size * (ringFraction == nil ? 1 : 0.7) }

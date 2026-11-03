@@ -14,7 +14,7 @@ enum LocalSendSendError: Error, LocalizedError, Equatable {
     case .tooManyRequests: "The other device says too many requests. Try again in a moment."
     case .certificateMismatch: "That device’s certificate doesn’t match what it announced, so Brim stopped."
     case .unreachable: "Couldn’t reach the device. Check that it is on the same network with LocalSend open."
-    case .server(let status): "The other device answered with an error (\(status))."
+    case .server(let status): L10n.tr("The other device answered with an error (%lld).", status)
     case .badResponse: "The other device sent an answer Brim doesn’t understand."
     }
   }

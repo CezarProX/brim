@@ -89,7 +89,7 @@ struct ClipboardLibraryView: View {
                 HStack(spacing: IslandSpace.s) {
                     Image(systemName: "magnifyingglass").font(.system(size: 11, weight: .medium))
                         .foregroundStyle(IslandInk.tertiary)
-                    TextField(feedback ?? "Search \(items.count) items", text: $query)
+                    TextField(feedback ?? L10n.tr("Search %lld items", items.count), text: $query)
                         .textFieldStyle(.plain).font(IslandFont.body)
                         .focused($searchFocused)
                         .accessibilityLabel("Search library")
@@ -338,11 +338,11 @@ struct ClipboardLibraryView: View {
             case .file:
                 let urls = entry.fileURLs
                 return urls.count == 1 ? (urls[0].pathExtension.uppercased().isEmpty ? "Folder" : urls[0].pathExtension.uppercased())
-                    : "\(urls.count) files"
+                    : L10n.tr("%lld files", urls.count)
             case .link: return ClipboardEntry.webURL(entry.text ?? "")?.host ?? "Link"
             case .text:
                 let count = entry.text?.count ?? 0
-                return count == 1 ? "1 character" : "\(count) characters"
+                return count == 1 ? "1 character" : L10n.tr("%lld characters", count)
             }
         }
     }
@@ -612,7 +612,7 @@ extension ClipboardLibraryView {
         guard let first = chosen.first else { return false }
         guard chosen.count > 1 else { copy(first); return true }
         let written = clipboard.copyTogether(chosen.compactMap(\.clipboardEntry))
-        feedback = written > 0 ? "Copied \(chosen.count) items" : "Couldn’t copy"
+        feedback = written > 0 ? L10n.tr("Copied %lld items", chosen.count) : L10n.tr("Couldn’t copy")
         return true
     }
 
@@ -628,7 +628,7 @@ extension ClipboardLibraryView {
             selection.clear()
             selection.cursor = nil
         }
-        feedback = chosen.count == 1 ? "Removed" : "Removed \(chosen.count) items"
+        feedback = chosen.count == 1 ? L10n.tr("Removed") : L10n.tr("Removed %lld items", chosen.count)
         return true
     }
 
@@ -654,7 +654,7 @@ extension ClipboardLibraryView {
         guard canPaste else {
             let written = plan == .sequential ? (clipboard.copy(entries[entries.count - 1]) ? 1 : 0)
                 : clipboard.copyTogether(entries)
-            feedback = written > 0 ? "Copied \(entries.count) items" : "Couldn’t copy"
+            feedback = written > 0 ? L10n.tr("Copied %lld items", entries.count) : L10n.tr("Couldn’t copy")
             return true
         }
         NotchShelfController.shared.dismissShelf()

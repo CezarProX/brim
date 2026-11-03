@@ -91,7 +91,7 @@ struct SavingSettingsView: View {
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = false
-        panel.prompt = "Choose"
+        panel.prompt = L10n.tr("Choose")
         if let current = defaultSaveFolder {
             panel.directoryURL = current
         }

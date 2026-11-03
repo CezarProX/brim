@@ -17,12 +17,12 @@ enum AppVolumeTapError: LocalizedError, Equatable {
   var errorDescription: String? {
     switch self {
     case .noProcesses: return "That app is not playing audio right now."
-    case .unsupported: return "Per-app volume needs macOS 14.2 or newer."
+    case .unsupported: return L10n.tr("Per-app volume needs macOS 14.2 or newer.")
     case let .system(step, status):
       if status == kAudioHardwareIllegalOperationError || status == kAudioHardwareNotRunningError {
-        return "Allow Brim in System Settings → Privacy & Security → Screen & System Audio Recording → System Audio Recording Only."
+        return L10n.tr("Allow Brim in System Settings → Privacy & Security → Screen & System Audio Recording → System Audio Recording Only.")
       }
-      return "Could not \(step) (Core Audio error \(status))."
+      return L10n.tr("Could not %@ (Core Audio error %lld).", L10n.tr(step), Int(status))
     }
   }
 }

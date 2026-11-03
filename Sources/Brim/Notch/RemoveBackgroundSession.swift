@@ -54,12 +54,16 @@ final class RemoveBackgroundSession: ObservableObject {
   var status: String {
     let finished = items.count - items.filter { $0.state == .waiting || $0.state == .working }.count
     if isWorking {
-      return items.count == 1 ? "Removing background…" : "Removing background… \(finished + 1) of \(items.count)"
+      return items.count == 1
+        ? L10n.tr("Removing background…") : L10n.tr("Removing background… %lld of %lld", finished + 1, items.count)
     }
     let saved = results.count
-    if failureCount > 0 { return saved == 0 ? "Couldn’t remove the background" : "\(saved) saved · \(failureCount) failed" }
-    let place = policy().destination == .downloads ? "to Downloads" : (saved == 1 ? "next to the original" : "next to the originals")
-    return saved == 1 ? "Saved \(place)" : "\(saved) saved \(place)"
+    if failureCount > 0 {
+      return saved == 0 ? L10n.tr("Couldn’t remove the background") : L10n.tr("%lld saved · %lld failed", saved, failureCount)
+    }
+    let downloads = policy().destination == .downloads
+    if saved == 1 { return L10n.tr(downloads ? "Saved to Downloads" : "Saved next to the original") }
+    return L10n.tr(downloads ? "%lld saved to Downloads" : "%lld saved next to the originals", saved)
   }
 
   // MARK: Actions

@@ -155,10 +155,10 @@ final class SystemHUDController: ObservableObject {
     case .allow: return false
     case .swallow: return true
     case .announce:
-      let name = app.localizedName ?? "this app"
+      let name = app.localizedName ?? L10n.tr("this app")
       flashes.show(
-        "Press ⌘Q again to quit \(name)", symbol: "command", tint: .orange, duration: QuitGuardPolicy.confirmWindow,
-        kind: .quitGuard, shortTitle: "Quit \(name)?")
+        L10n.tr("Press ⌘Q again to quit %@", name), symbol: "command", tint: .orange, duration: QuitGuardPolicy.confirmWindow,
+        kind: .quitGuard, shortTitle: L10n.tr("Quit %@?", name))
       return true
     }
   }

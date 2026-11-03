@@ -95,7 +95,7 @@ enum EmojiInserter {
     pasteboard.setString(character, forType: .string)
     guard trusted else {
       IslandFlashCenter.shared.show(
-        "Copied \(character)", symbol: "doc.on.clipboard", tint: .orange, detail: "Allow Accessibility to paste automatically")
+        L10n.tr("Copied %@", character), symbol: "doc.on.clipboard", tint: .orange, detail: "Allow Accessibility to paste automatically")
       return .copiedOnly
     }
     target?.activate()

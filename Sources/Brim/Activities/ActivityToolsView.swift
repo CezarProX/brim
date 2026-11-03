@@ -101,7 +101,7 @@ struct ActivityToolsView: View {
     case .keepAwake: return KeepAwakeModel.shared.isActive ? "On" : "Off"
     case .notes:
       let count = NotesModel.shared.notes.count
-      return count == 1 ? "1 note" : "\(count) notes"
+      return count == 1 ? "1 note" : L10n.tr("%lld notes", count)
     case .stats: return "CPU · RAM"
     case .camera: return "Camera"
     case .transfer: return "QR · AirDrop"
@@ -262,7 +262,7 @@ struct FocusActivityView: View {
     if model.completed { return "Session complete" }
     if model.isPaused { return "Paused" }
     guard model.isPomodoro else { return "Timer" }
-    return model.phase == .focus ? "Focus · session \(model.completedSessions + 1)" : "Break"
+    return model.phase == .focus ? L10n.tr("Focus · session %lld", model.completedSessions + 1) : "Break"
   }
 
   private var idle: some View {

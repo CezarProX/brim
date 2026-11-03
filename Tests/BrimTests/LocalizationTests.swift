@@ -28,29 +28,81 @@ private enum Tables {
     return out
   }
 
-  /// Every non-interpolated literal that SwiftUI localizes on its own (Text, Toggle, Button, ...).
-  static func swiftUILiterals() -> Set<String> {
-    let sources = root.appendingPathComponent("Sources/Brim")
-    let pattern = try! NSRegularExpression(
-      pattern: #"\b(?:Text|Toggle|Button|Label|Section|Picker|Stepper|LabeledContent|DisclosureGroup)\(\s*"((?:[^"\\\n]|\\.)*)""#
-        + #"|String\(localized:\s*"((?:[^"\\\n]|\\.)*)""#
-        + #"|L10n\.tr\(\s*"((?:[^"\\\n]|\\.)*)""#
-        + #"|\.(?:help|navigationTitle)\(\s*"((?:[^"\\\n]|\\.)*)""#)
-    var found = Set<String>()
-    let walker = FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil)
+  /// The app's Swift files with `//` comments removed (a string inside a comment is not copy).
+  static func sources() -> [(name: String, text: String)] {
+    let folder = root.appendingPathComponent("Sources/Brim")
+    let comment = try! NSRegularExpression(pattern: #"(?m)^\s*//.*$"#)
+    var files: [(String, String)] = []
+    let walker = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil)
     for case let url as URL in walker ?? NSEnumerator() where url.pathExtension == "swift" {
       guard let text = try? String(contentsOf: url, encoding: .utf8) else { continue }
       let range = NSRange(text.startIndex..., in: text)
+      files.append((url.lastPathComponent, comment.stringByReplacingMatches(in: text, range: range, withTemplate: "")))
+    }
+    return files
+  }
+
+  /// A string literal (group 1) right after a call or argument that shows it to the user: SwiftUI
+  /// controls (whose literals are `LocalizedStringKey`s), `L10n.tr`, island flashes, tooltips,
+  /// VoiceOver labels and the app's own settings helpers.
+  static let userFacingLiteral = try! NSRegularExpression(
+    pattern: #"(?:\b(?:Text|Toggle|Button|Label|Section|Picker|Stepper|LabeledContent|DisclosureGroup|TextField|Menu"#
+      + #"|SettingsSection|SettingsFootnote|SettingsButtonRow|TourRow|TourChoiceRow|DropletShortcutField)\(\s*(?:title:\s*)?"#
+      + #"|String\(localized:\s*|L10n\.tr\(\s*|IslandFlashCenter\.shared\.show\(\s*"#
+      + #"|\.(?:help|navigationTitle|accessibilityLabel|accessibilityValue|accessibilityHint)\(\s*"#
+      + #"|\b(?:help|footer|subtitle|detail|shortTitle):\s*)"((?:[^"\\\n]|\\.)*)""#)
+
+  /// `case .x: "Title"` / `case .x: return "Title"`: the copy enums hand to `Text(title)`.
+  static let enumCopy = try! NSRegularExpression(
+    pattern: #"(?m)\bcase \.?\w+(?:, \.?\w+)*: (?:return )?"((?:[^"\\\n]|\\.)*)"\s*$"#)
+
+  static func literals(_ pattern: NSRegularExpression) -> [(file: String, literal: String)] {
+    var found: [(String, String)] = []
+    for (name, text) in sources() {
+      let range = NSRange(text.startIndex..., in: text)
       for match in pattern.matches(in: text, range: range) {
-        for group in 1...4 {
-          guard let r = Range(match.range(at: group), in: text) else { continue }
-          let literal = String(text[r])
-          if literal.contains("\\(") || literal.range(of: "[A-Za-z]{2}", options: .regularExpression) == nil { continue }
-          found.insert(unescape(literal))
-        }
+        guard let r = Range(match.range(at: 1), in: text) else { continue }
+        found.append((name, String(text[r])))
       }
     }
     return found
+  }
+
+  static func hasWords(_ text: String) -> Bool { text.range(of: "[A-Za-z]{2}", options: .regularExpression) != nil }
+
+  /// Every non-interpolated literal that is shown as is.
+  static func swiftUILiterals() -> Set<String> {
+    Set(literals(userFacingLiteral).map(\.literal).filter { !$0.contains("\\(") && hasWords($0) }.map(unescape))
+  }
+
+  /// The pieces of an interpolated literal around each `\( ... )`, or nil when it has none or a
+  /// nested literal makes it unreadable here.
+  static func interpolationPieces(_ literal: String) -> [String]? {
+    var pieces: [String] = [], current = "", depth = 0
+    var index = literal.startIndex
+    while index < literal.endIndex {
+      let next = literal.index(after: index)
+      if depth == 0, literal[index] == "\\", next < literal.endIndex, literal[next] == "(" {
+        pieces.append(current); current = ""; depth = 1; index = literal.index(after: next); continue
+      }
+      if depth > 0 {
+        if literal[index] == "(" { depth += 1 }
+        if literal[index] == ")" { depth -= 1 }
+        if literal[index] == "\"" { return nil }
+      } else {
+        current.append(literal[index])
+      }
+      index = next
+    }
+    guard depth == 0, !pieces.isEmpty else { return nil }
+    return pieces + [current]
+  }
+
+  /// The table key SwiftUI (or `L10n.tr` with a format) would use, with any specifier accepted.
+  static func formatKeyPattern(_ pieces: [String]) -> NSRegularExpression {
+    let specifier = #"%(?:\d\$)?(?:@|lld|ld|d|lf|f|\.\d+f|llu|lu|u)"#
+    let body = pieces.map { NSRegularExpression.escapedPattern(for: unescape($0).replacingOccurrences(of: "%", with: "%%")) }
+    return try! NSRegularExpression(pattern: "^" + body.joined(separator: specifier) + "$")
   }
 }
 
@@ -87,6 +139,50 @@ struct LocalizationTests {
     let missing = Tables.swiftUILiterals().filter { ro[$0] == nil }.sorted()
     #expect(Tables.swiftUILiterals().count > 300)
     #expect(missing.isEmpty, "Missing from Localizable.strings: \(missing)")
+  }
+
+  /// `Text("Saved \(n) files")` looks up "Saved %lld files"; without that entry the copy stays English.
+  @Test func everyInterpolatedLiteralHasAFormatKey() {
+    let ro = Tables.load("ro")
+    let keys = Array(ro.keys)
+    var checked = 0
+    var missing: [String] = []
+    for (file, literal) in Tables.literals(Tables.userFacingLiteral) {
+      guard let pieces = Tables.interpolationPieces(literal), pieces.contains(where: Tables.hasWords) else { continue }
+      checked += 1
+      let pattern = Tables.formatKeyPattern(pieces)
+      let found = keys.contains { pattern.firstMatch(in: $0, range: NSRange($0.startIndex..., in: $0)) != nil }
+      if !found { missing.append("\(file): \(literal)") }
+    }
+    #expect(checked > 50)
+    #expect(missing.isEmpty, "No format key for: \(missing.sorted())")
+  }
+
+  /// Enum copy (`case .x: "Title"`) reaches the screen through `Text(title)`, which looks it up.
+  @Test func enumCopyIsInTheTable() {
+    let ro = Tables.load("ro")
+    // Names that read the same in every language.
+    let names: Set = ["English", "Română", "FaceTime", "WhatsApp", "Clipy", "Maccy", "Raycast", "FFmpeg", "Ghostscript"]
+    let missing = Tables.literals(Tables.enumCopy)
+      .map { (file: $0.file, text: Tables.unescape($0.literal)) }
+      .filter { !$0.text.contains("\\(") && $0.text.first?.isUppercase == true }
+      .filter { $0.text.range(of: "[a-z]{2}", options: .regularExpression) != nil && !names.contains($0.text) }
+      .filter { ro[$0.text] == nil }
+      .map { "\($0.file): \($0.text)" }
+    #expect(missing.isEmpty, "Missing from Localizable.strings: \(missing.sorted())")
+  }
+
+  /// `NSMenuItem` does not localize its title: every one goes through `L10n.tr`.
+  @Test func menuItemTitlesAreLookedUp() {
+    let bare = try! NSRegularExpression(pattern: #"NSMenuItem\(\s*title:\s*""#)
+    let offenders = Tables.sources().filter { bare.firstMatch(in: $0.text, range: NSRange($0.text.startIndex..., in: $0.text)) != nil }
+    #expect(offenders.isEmpty, "Wrap these NSMenuItem titles in L10n.tr: \(offenders.map(\.name))")
+  }
+
+  @Test func romanianCopyHasNoEmDash() {
+    let en = Tables.load("en"), ro = Tables.load("ro")
+    let added = ro.filter { en[$0.key] != nil && $0.value.contains("—") && !$0.key.contains("—") }
+    #expect(added.isEmpty, "Em-dash added in Romanian: \(added.keys.sorted())")
   }
 
   @Test func lookupReturnsRomanianAndFallsBackToEnglish() throws {

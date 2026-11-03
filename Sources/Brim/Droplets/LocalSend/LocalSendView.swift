@@ -113,7 +113,8 @@ struct LocalSendView: View {
     let bytes = files.reduce(Int64(0)) {
       $0 + ((try? FileManager.default.attributesOfItem(atPath: $1.path)[.size] as? NSNumber)?.int64Value ?? 0)
     }
-    return "\(files.count) file\(files.count == 1 ? "" : "s") · \(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))"
+    let size = ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+    return files.count == 1 ? L10n.tr("1 file · %@", size) : L10n.tr("%lld files · %@", files.count, size)
   }
 
   private static func symbol(_ phase: LocalSendTransfer.Phase) -> String {

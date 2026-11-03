@@ -193,7 +193,7 @@ struct IslandWidgetShelf: View {
       Divider()
     }
     Button("Edit Home") { beginEditing() }
-    Button("Remove \(item.widget.title)", role: .destructive) { layout.toggle(item.widget) }
+    Button("Remove \(L10n.tr(item.widget.title))", role: .destructive) { layout.toggle(item.widget) }
   }
 
   // MARK: Dock
@@ -252,7 +252,7 @@ struct IslandWidgetShelf: View {
     .onTapGesture { withAnimation(motion) { layout.toggle(widget) } }
     .gesture(added ? nil : dockDragGesture(widget))
     .accessibilityElement(children: .ignore)
-    .accessibilityLabel(added ? "Remove \(widget.title)" : "Add \(widget.title)")
+    .accessibilityLabel(added ? "Remove \(L10n.tr(widget.title))" : "Add \(L10n.tr(widget.title))")
     .accessibilityAddTraits(.isButton)
     .accessibilityAction { layout.toggle(widget) }
   }

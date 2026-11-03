@@ -79,7 +79,7 @@ final class ColorSwatchPopoverController: NSViewController {
     override func loadView() {
         let container = NSView(frame: NSRect(origin: .zero, size: Self.pickerSize))
         container.appearance = NSAppearance(named: .darkAqua)
-        let title = NSTextField(labelWithString: "Color")
+        let title = NSTextField(labelWithString: L10n.tr("Color"))
         title.font = .systemFont(ofSize: 12, weight: .medium)
         title.textColor = .labelColor
 
@@ -88,7 +88,7 @@ final class ColorSwatchPopoverController: NSViewController {
         grid.distribution = .fillEqually
         grid.spacing = 4
 
-        let moreButton = NSButton(title: "More Colors…", target: self, action: #selector(moreTapped))
+        let moreButton = NSButton(title: L10n.tr("More Colors…"), target: self, action: #selector(moreTapped))
         moreButton.bezelStyle = .rounded
         moreButton.controlSize = .small
         moreButton.font = .systemFont(ofSize: 11, weight: .medium)

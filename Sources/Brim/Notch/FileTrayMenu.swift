@@ -12,7 +12,6 @@ struct FileTrayMenu: View {
   let remove: ([FileTrayItem]) -> Void
 
   private var urls: [URL] { items.map(store.url(for:)) }
-  private var countSuffix: String { items.count > 1 ? " (\(items.count))" : "" }
 
   var body: some View {
     Button("Copy") { store.copy(items) }
@@ -45,14 +44,14 @@ struct FileTrayMenu: View {
         Button("LocalSend…") { NotchShelfController.shared.presentLocalSend(urls) }
       }
     }
-    Button("Save All\(countSuffix)…") {
+    Button(items.count > 1 ? L10n.tr("Save All (%lld)…", items.count) : L10n.tr("Save All…")) {
       if let folder = FileTrayActions.chooseFolder(prompt: "Save") { FileTrayActions.copy(urls, to: folder) }
     }
     Divider()
     transformMenu
     Divider()
     Button("Create ZIP") { run { await store.zip(items) } }
-    Button("Create Folder\(countSuffix)") { FileTrayActions.makeFolder(with: urls, store: store) }
+    Button(items.count > 1 ? L10n.tr("Create Folder (%lld)", items.count) : L10n.tr("Create Folder")) { FileTrayActions.makeFolder(with: urls, store: store) }
     if items.count == 1, let item = items.first {
       Button("Rename…") { rename(item) }
     }
@@ -70,7 +69,7 @@ struct FileTrayMenu: View {
           TransformLaunchRequest.shared.operation = operation
           NotchShelfController.shared.presentConvert(urls)
         } label: {
-          Label("\(operation.title)…", systemImage: operation.symbol)
+          Label("\(L10n.tr(operation.title))…", systemImage: operation.symbol)
         }
       }
     }
@@ -127,21 +126,27 @@ enum FileTrayActions {
     panel.canChooseFiles = false
     panel.canChooseDirectories = true
     panel.canCreateDirectories = true
-    panel.prompt = prompt
+    panel.prompt = L10n.tr(prompt)
     return panel.runModal() == .OK ? panel.url : nil
   }
 
   /// Moves the files; the tray keeps tracking them through their bookmarks.
   static func move(_ urls: [URL], to folder: URL) {
     if AppSettings.shared.trayProtectOriginals {
-      transfer(urls, to: folder, verb: "Copied") { try FileManager.default.copyItem(at: $0, to: $1) }
+      transfer(urls, to: folder, summary: { $0 == 1 ? L10n.tr("Copied 1 file") : L10n.tr("Copied %lld files", $0) }) {
+        try FileManager.default.copyItem(at: $0, to: $1)
+      }
     } else {
-      transfer(urls, to: folder, verb: "Moved") { try FileManager.default.moveItem(at: $0, to: $1) }
+      transfer(urls, to: folder, summary: { $0 == 1 ? L10n.tr("Moved 1 file") : L10n.tr("Moved %lld files", $0) }) {
+        try FileManager.default.moveItem(at: $0, to: $1)
+      }
     }
   }
 
   static func copy(_ urls: [URL], to folder: URL) {
-    transfer(urls, to: folder, verb: "Saved") { try FileManager.default.copyItem(at: $0, to: $1) }
+    transfer(urls, to: folder, summary: { $0 == 1 ? L10n.tr("Saved 1 file") : L10n.tr("Saved %lld files", $0) }) {
+      try FileManager.default.copyItem(at: $0, to: $1)
+    }
   }
 
   /// Copies the files into a new folder beside the first one and parks the folder in the tray.
@@ -154,14 +159,14 @@ enum FileTrayActions {
         try FileManager.default.copyItem(at: url, to: folder.appendingPathComponent(url.lastPathComponent))
       }
       _ = store.add([folder])
-      flash("Created \(folder.lastPathComponent)")
+      flash(L10n.tr("Created %@", folder.lastPathComponent))
     } catch {
       flash("Couldn’t create the folder", detail: error.localizedDescription)
     }
   }
 
   private static func transfer(
-    _ urls: [URL], to folder: URL, verb: String, operation: (URL, URL) throws -> Void
+    _ urls: [URL], to folder: URL, summary: (Int) -> String, operation: (URL, URL) throws -> Void
   ) {
     var done = 0
     for url in urls where url.deletingLastPathComponent().standardizedFileURL != folder.standardizedFileURL {
@@ -175,7 +180,7 @@ enum FileTrayActions {
         return
       }
     }
-    flash("\(verb) \(done == 1 ? "1 file" : "\(done) files")", detail: folder.lastPathComponent)
+    flash(summary(done), detail: folder.lastPathComponent)
   }
 
   private static func flash(_ title: String, detail: String? = nil) {

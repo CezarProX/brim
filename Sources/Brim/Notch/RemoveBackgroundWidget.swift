@@ -122,8 +122,8 @@ struct RemoveBackgroundWidgetView: View {
     let panel = NSOpenPanel()
     panel.allowedContentTypes = [.image]
     panel.allowsMultipleSelection = true
-    panel.message = "Choose images to remove their background"
-    panel.prompt = "Remove Background"
+    panel.message = L10n.tr("Choose images to remove their background")
+    panel.prompt = L10n.tr("Remove Background")
     NSApp.activate(ignoringOtherApps: true)
     let session = session
     guard panel.runModal() == .OK else {

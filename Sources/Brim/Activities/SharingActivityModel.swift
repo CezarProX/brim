@@ -40,7 +40,7 @@ final class SharingActivityModel: ObservableObject {
     }
     files = Array(Set(files + valid)).sorted { $0.path < $1.path }.prefix(10).map { $0 }
     status =
-      valid.isEmpty ? "Choose readable files to share." : "\(files.count) file(s) ready to share"
+      valid.isEmpty ? L10n.tr("Choose readable files to share.") : L10n.tr("%lld file(s) ready to share", files.count)
     notice = valid.count < urls.count ? L10n.tr("Some items could not be read and were skipped.") : nil
   }
 

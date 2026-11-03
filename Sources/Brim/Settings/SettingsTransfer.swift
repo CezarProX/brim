@@ -15,7 +15,7 @@ enum SettingsTransfer {
     var errorDescription: String? {
       switch self {
       case .notSettingsFile: "This isn’t a Brim settings file."
-      case .newerVersion(let v): "This file was made by a newer Brim (format \(v))."
+      case .newerVersion(let v): L10n.tr("This file was made by a newer Brim (format %lld).", v)
       case .unreadable: "The file couldn’t be read."
       }
     }

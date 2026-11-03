@@ -107,7 +107,7 @@ struct RingSettingsSection: View {
       selected = index
       return true
     }
-    .accessibilityLabel(slot?.title ?? "Empty slot \(index + 1)")
+    .accessibilityLabel(slot?.title ?? L10n.tr("Empty slot %lld", index + 1))
   }
 
   // MARK: Palette

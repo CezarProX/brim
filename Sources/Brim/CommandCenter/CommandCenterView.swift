@@ -189,7 +189,7 @@ private struct EditBadges: View {
           .frame(width: 18, height: 18).background(Circle().fill(Color(white: 0.85)))
           .shadow(color: .black.opacity(0.3), radius: 2, y: 1).contentShape(Circle())
       }
-      .buttonStyle(.plain).accessibilityLabel("Remove \(kind.title)")
+      .buttonStyle(.plain).accessibilityLabel("Remove \(L10n.tr(kind.title))")
       .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).offset(x: -6, y: -6)
       if kind.allowedSizes.count > 1 {
         Button { store.cycleSize(kind) } label: {
@@ -198,7 +198,7 @@ private struct EditBadges: View {
             .background(Circle().fill(Color(white: 0.85)))
             .shadow(color: .black.opacity(0.3), radius: 2, y: 1).contentShape(Circle())
         }
-        .buttonStyle(.plain).accessibilityLabel("Resize \(kind.title)")
+        .buttonStyle(.plain).accessibilityLabel("Resize \(L10n.tr(kind.title))")
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).offset(x: 6, y: -6)
       }
     }

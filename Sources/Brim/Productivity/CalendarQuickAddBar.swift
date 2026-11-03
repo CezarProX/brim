@@ -53,10 +53,10 @@ struct CalendarQuickAddBar: View {
       let when = draft.isAllDay
         ? draft.start.formatted(date: .abbreviated, time: .omitted)
         : draft.start.formatted(date: .abbreviated, time: .shortened)
-      return "\(when) · \(target ?? "default calendar")"
+      return "\(when) · \(target ?? L10n.tr("default calendar"))"
     case .reminder(_, let due, let hasTime):
       let when = due.map { hasTime ? $0.formatted(date: .abbreviated, time: .shortened) : $0.formatted(date: .abbreviated, time: .omitted) }
-      return "Reminder · \(target ?? "Reminders")" + (when.map { " · " + $0 } ?? "")
+      return L10n.tr("Reminder") + " · " + (target ?? L10n.tr("Reminders")) + (when.map { " · " + $0 } ?? "")
     }
   }
 

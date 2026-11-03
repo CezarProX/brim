@@ -51,7 +51,7 @@ enum PomodoroTapeMath {
   /// "25 min", "1 h 30 min", "8 h".
   static func label(minutes: Int) -> String {
     let hours = minutes / 60, rest = minutes % 60
-    if hours == 0 { return "\(rest) min" }
-    return rest == 0 ? "\(hours) h" : "\(hours) h \(rest) min"
+    if hours == 0 { return L10n.tr("%lld min", rest) }
+    return rest == 0 ? L10n.tr("%lld h", hours) : L10n.tr("%lld h %lld min", hours, rest)
   }
 }

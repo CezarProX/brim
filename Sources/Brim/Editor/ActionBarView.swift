@@ -116,7 +116,7 @@ final class ActionBarView: NSView {
             ("Share…", #selector(shareTapped), ""),
             ("Print…", #selector(printTapped), "p")
         ] {
-            let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+            let item = NSMenuItem(title: L10n.tr(title), action: action, keyEquivalent: key)
             item.target = self
             menu.addItem(item)
         }

@@ -100,7 +100,7 @@ extension CalendarActivityModel {
         event.isAllDay = draft.isAllDay
         event.calendar = calendar
         try eventStore.save(event, span: .thisEvent, commit: true)
-        status = "Added “\(draft.title)” to \(calendar.title)"
+        status = L10n.tr("Added “%@” to %@", draft.title, calendar.title)
       case .reminder(let title, let due, let hasTime):
         guard EKEventStore.authorizationStatus(for: .reminder) == .fullAccess else {
           status = "Reminders access is required."
@@ -117,13 +117,13 @@ extension CalendarActivityModel {
           reminder.dueDateComponents = weekCalendar.dateComponents(units, from: due)
         }
         try eventStore.save(reminder, commit: true)
-        status = "Added “\(title)” to \(list.title)"
+        status = L10n.tr("Added “%@” to %@", title, list.title)
       }
       if let name = plan.destination?.name { AppSettings.shared.quickAddLastDestination = name }
       refresh()
       return true
     } catch {
-      status = "Couldn’t save: \(error.localizedDescription)"
+      status = L10n.tr("Couldn’t save: %@", error.localizedDescription)
       return false
     }
   }

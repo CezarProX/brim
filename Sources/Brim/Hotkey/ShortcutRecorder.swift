@@ -105,7 +105,7 @@ final class ShortcutRecorderView: NSView {
             : NSColor.separatorColor).cgColor
 
         label.stringValue = isRecording
-            ? "Type shortcut…"
+            ? L10n.tr("Type shortcut…")
             : Self.displayString(
                 keyCode: AppSettings.shared.hotkeyKeyCode,
                 modifiers: AppSettings.shared.hotkeyModifiers

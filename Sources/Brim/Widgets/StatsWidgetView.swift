@@ -35,7 +35,7 @@ struct StatsCardReading: Equatable {
     case .ram:
       let level = Double(input.memoryUsed) / Double(max(1, input.memoryTotal))
       let used = ByteCountFormatter.string(fromByteCount: Int64(input.memoryUsed), countStyle: .memory)
-      return .init(card: card, level: level, center: percent(level), detail: used + " used",
+      return .init(card: card, level: level, center: percent(level), detail: L10n.tr("%@ used", used),
                    symbol: "memorychip", tint: .purple)
     case .gpu:
       guard let gpu = input.gpu else {
@@ -44,7 +44,7 @@ struct StatsCardReading: Equatable {
       return .init(card: card, level: gpu, center: percent(gpu), detail: "Graphics", symbol: "display", tint: .pink)
     case .disk:
       let level = 1 - Double(input.diskFree) / Double(max(1, input.diskTotal))
-      return .init(card: card, level: level, center: percent(level), detail: bytes(input.diskFree) + " free",
+      return .init(card: card, level: level, center: percent(level), detail: L10n.tr("%@ free", bytes(input.diskFree)),
                    symbol: "internaldrive", tint: .orange)
     case .network:
       return .init(card: card, level: nil, center: NetworkMath.format(input.networkDown),
@@ -140,7 +140,7 @@ struct StatsCardView: View {
     .glassCard(radius: IslandRadius.medium)
     .animation(reduceMotion ? nil : .spring(duration: 0.4, bounce: 0), value: reading.level)
     .accessibilityElement(children: .ignore)
-    .accessibilityLabel("\(reading.card.title) \(reading.center)")
+    .accessibilityLabel("\(L10n.tr(reading.card.title)) \(reading.center)")
   }
 
   private func rate(_ symbol: String, _ text: String) -> some View {

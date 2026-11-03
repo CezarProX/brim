@@ -11,7 +11,7 @@ final class TransformPanelModel: ObservableObject {
     var state: TransformUnitState = .waiting
 
     var title: String {
-      sources.count == 1 ? sources[0].lastPathComponent : "\(sources.count) files"
+      sources.count == 1 ? sources[0].lastPathComponent : L10n.tr("%lld files", sources.count)
     }
   }
 
@@ -199,7 +199,7 @@ final class TransformPanelModel: ObservableObject {
   func keepInTray() {
     let added = FileTrayStore.shared.add(results)
     IslandFlashCenter.shared.show(
-      added == 1 ? "Kept 1 file" : "Kept \(added) files", symbol: "tray.and.arrow.down.fill", tint: .blue)
+      added == 1 ? "Kept 1 file" : L10n.tr("Kept %lld files", added), symbol: "tray.and.arrow.down.fill", tint: .blue)
   }
 
   /// Test and preview hook: puts the model in a given phase with given rows.

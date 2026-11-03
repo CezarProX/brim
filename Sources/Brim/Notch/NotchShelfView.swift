@@ -671,7 +671,7 @@ struct NotchShelfView: View {
           .contentShape(Circle())
       }
       .buttonStyle(IslandPressStyle(pressedScale: 0.9))
-      .accessibilityLabel("Show \(activity.title)")
+      .accessibilityLabel("Show \(L10n.tr(activity.title))")
       .help(activity.title)
       .offset(x: side == .trailing ? travel : -travel)
       .transition(.islandBubble(side, travel: travel, reduceMotion: reduceMotion))

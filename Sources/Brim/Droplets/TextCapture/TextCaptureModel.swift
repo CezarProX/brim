@@ -70,7 +70,7 @@ final class TextCaptureModel: ObservableObject {
         notice = "That PDF can’t be opened (it may be locked)."
         return
       }
-      progress = "Rendering \(min(document.pageCount, TextCaptureSources.maxPDFPages)) pages…"
+      progress = L10n.tr("Rendering %lld pages…", min(document.pageCount, TextCaptureSources.maxPDFPages))
       let images = await Task.detached(priority: .userInitiated) { TextCaptureSources.renderPages(of: document) }.value
       await process(images, source: .pdf)
     } else if let image = TextCaptureSources.loadImage(at: url) {
@@ -88,7 +88,7 @@ final class TextCaptureModel: ObservableObject {
     var texts: [String] = []
     var codes: [DetectedCode] = []
     for (index, image) in images.enumerated() {
-      if images.count > 1 { progress = "Reading page \(index + 1) of \(images.count)…" }
+      if images.count > 1 { progress = L10n.tr("Reading page %lld of %lld…", index + 1, images.count) }
       let found = await Task.detached(priority: .userInitiated) {
         (TextRecognition.recognizeText(in: image, language: language, correction: correction),
          TextRecognition.detectCodes(in: image))

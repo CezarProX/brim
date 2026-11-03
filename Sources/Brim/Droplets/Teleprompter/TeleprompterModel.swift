@@ -98,7 +98,7 @@ final class TeleprompterModel: ObservableObject {
       }
       script = String(text.prefix(TeleprompterMath.maxScriptLength))
     } catch {
-      loadError = "Couldn’t open the file: \(error.localizedDescription)"
+      loadError = L10n.tr("Couldn’t open the file: %@", error.localizedDescription)
     }
   }
 
@@ -109,7 +109,7 @@ final class TeleprompterModel: ObservableObject {
     let panel = NSOpenPanel()
     panel.allowedContentTypes = [.plainText, .text, .utf8PlainText, .rtf]
     panel.allowsMultipleSelection = false
-    panel.message = "Choose a script"
+    panel.message = L10n.tr("Choose a script")
     if panel.runModal() == .OK, let url = panel.url { load(from: url) }
   }
 

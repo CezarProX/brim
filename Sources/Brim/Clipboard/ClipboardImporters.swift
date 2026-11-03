@@ -96,11 +96,11 @@ enum SniffingSQLiteImporter {
 
     static func importHistory(name: String, folders: [URL], limit: Int) -> ClipboardImportResult {
         let candidates = databases(in: folders)
-        guard !candidates.isEmpty else { return .unavailable("\(name)’s history wasn’t found on this Mac.") }
+        guard !candidates.isEmpty else { return .unavailable(L10n.tr("%@’s history wasn’t found on this Mac.", name)) }
         for database in candidates {
             if let items = try? readCopy(of: database, limit: limit), !items.isEmpty { return .items(items) }
         }
-        return .unavailable("\(name) keeps its history in a protected or unrecognised format, so it can’t be imported.")
+        return .unavailable(L10n.tr("%@ keeps its history in a protected or unrecognised format, so it can’t be imported.", name))
     }
 
     /// SQLite files (by header) directly in the folders or one level down.

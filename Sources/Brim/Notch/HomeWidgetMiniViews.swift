@@ -67,7 +67,7 @@ struct NotesWidget: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 6) {
       HStack(spacing: 6) {
-        Text(model.selected.map { "Edited \($0.edited.formatted(date: .omitted, time: .shortened))" } ?? "Notes")
+        Text(model.selected.map { L10n.tr("Edited %@", $0.edited.formatted(date: .omitted, time: .shortened)) } ?? "Notes")
           .font(IslandFont.label.weight(.semibold)).foregroundStyle(IslandInk.secondary).lineLimit(1)
         Spacer(minLength: 0)
         if let note = model.selected {
@@ -108,9 +108,9 @@ enum IslandClock {
   static func relative(_ start: Date, now: Date = .now) -> String {
     let minutes = Int((start.timeIntervalSince(now) / 60).rounded(.up))
     let time = start.formatted(date: .omitted, time: .shortened)
-    if minutes <= 0 { return "Now · \(time)" }
-    if minutes < 60 { return "in \(minutes) min · \(time)" }
-    return "at \(time)"
+    if minutes <= 0 { return L10n.tr("Now · %@", time) }
+    if minutes < 60 { return L10n.tr("in %lld min · %@", minutes, time) }
+    return L10n.tr("at %@", time)
   }
 }
 

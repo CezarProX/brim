@@ -70,7 +70,7 @@ enum GlanceFormat {
                     timeZone: TimeZone = .current, maxTitle: Int = 11) -> String {
     let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
     let short = trimmed.count > maxTitle ? String(trimmed.prefix(maxTitle - 1)) + "…" : trimmed
-    let when = startsAt <= now ? "Now" : clock(startsAt, locale: locale, timeZone: timeZone)
+    let when = startsAt <= now ? L10n.tr("Now") : clock(startsAt, locale: locale, timeZone: timeZone)
     return short.isEmpty ? when : "\(short) \(when)"
   }
 }

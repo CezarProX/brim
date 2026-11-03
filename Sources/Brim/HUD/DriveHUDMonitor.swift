@@ -97,7 +97,7 @@ final class DriveHUDMonitor {
         guard failure != nil else { return }
         IslandFlashCenter.shared.show(
           "Couldn’t eject", symbol: "exclamationmark.triangle.fill", tint: .red, duration: 3.5, kind: .drive,
-          detail: "\(name) is in use", shortTitle: "Eject failed")
+          detail: L10n.tr("%@ is in use", name), shortTitle: "Eject failed")
       }
     }
   }

@@ -54,7 +54,7 @@ enum TextCaptureSources {
     let panel = NSOpenPanel()
     panel.allowedContentTypes = [.image, .pdf]
     panel.allowsMultipleSelection = false
-    panel.message = "Choose an image or PDF to read text from"
+    panel.message = L10n.tr("Choose an image or PDF to read text from")
     return panel.runModal() == .OK ? panel.url : nil
   }
 }

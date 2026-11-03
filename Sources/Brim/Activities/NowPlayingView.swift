@@ -66,7 +66,7 @@ struct NowPlayingView: View {
                     .transition(.blurReplace)
             }
             .buttonStyle(IslandPressStyle(pressedScale: 0.98))
-            .help(model.commandError.map { "\($0)\nOpen \(track.sourceName)" } ?? "Open \(track.sourceName)")
+            .help(model.commandError.map { "\($0)\n" + L10n.tr("Open %@", track.sourceName) } ?? L10n.tr("Open %@", track.sourceName))
             .position(x: 336.5, y: 72.5)
             MusicActivityWaveform(isPlaying: track.isPlaying, tint: ArtworkTint.color(for: track.artwork))
                 .frame(width: 27, height: 26).position(x: 536.5, y: 72.5)
@@ -147,7 +147,7 @@ struct NowPlayingView: View {
                                  action: {}).position(x: 198, y: 202)
             // Plays like the Mac's play key; flips at once while macOS starts the song.
             MusicTransportButton(symbol: model.isStartingPlayback ? "pause.fill" : "play.fill",
-                                 label: model.isStartingPlayback ? "Pause" : "Resume \(last.title)", prominent: true,
+                                 label: model.isStartingPlayback ? "Pause" : L10n.tr("Resume %@", last.title), prominent: true,
                                  action: model.resume).position(x: 300, y: 202)
             MusicTransportButton(symbol: "forward.fill", label: "Next track", disabled: true,
                                  action: {}).position(x: 402, y: 202)
@@ -269,9 +269,9 @@ struct NowPlayingView: View {
         return OutputRouteButton(symbol: selected?.icon ?? "airplay.audio", open: open) {
             toggleDrawer(lyricsMode: false)
         }
-        .help(selected.map { "Audio output: \($0.name)" } ?? "Choose audio output")
+        .help(selected.map { L10n.tr("Audio output: %@", $0.name) } ?? "Choose audio output")
         .accessibilityLabel("Choose audio output")
-        .accessibilityValue("\(selected?.name ?? "Unknown output"), \(open ? "Expanded" : "Collapsed")")
+        .accessibilityValue("\(selected?.name ?? L10n.tr("Unknown output")), \(L10n.tr(open ? "Expanded" : "Collapsed"))")
     }
 
     private var outputDrawerContent: some View {

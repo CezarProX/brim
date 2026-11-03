@@ -110,7 +110,7 @@ enum DriveCapacity {
     guard let total, total > 0 else { return nil }
     let totalText = ByteCountFormatter.string(fromByteCount: Int64(total), countStyle: .file)
     guard let available, available >= 0 else { return totalText }
-    return "\(ByteCountFormatter.string(fromByteCount: Int64(available), countStyle: .file)) available of \(totalText)"
+    return L10n.tr("%@ available of %@", ByteCountFormatter.string(fromByteCount: Int64(available), countStyle: .file), totalText)
   }
 }
 
