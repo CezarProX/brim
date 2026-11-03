@@ -259,7 +259,69 @@ struct RecordingCleanupTests {
         #expect(gone == [crashed.url])
     }
 
-    @Test func scanFindsProjectsAndLeavesFreshOrphans() throws {
+    /// An unsaved folder whose movie plays (a crash, a forced quit, a failed metadata write) gets
+    /// its project back and is listed again; one that doesn't play goes to the Trash after a day,
+    /// and a playable one is never trashed, even when its project can't be written yet.
+    @Test func sweepRecoversWhatPlaysAndTrashesOnlyOldUnplayable() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("QS-Rec-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let crashed = try RecordingProject.create(in: root)
+        try Data([1]).write(to: crashed.videoURL)
+        let broken = try RecordingProject.create(in: root)
+        try Data([0]).write(to: broken.videoURL)
+        let saved = try RecordingProject.create(in: root)
+        try Data("{}".utf8).write(to: saved.metadataURL)
+        let movie = RecordingMetadata(
+            id: UUID(), createdAt: Date(timeIntervalSince1970: 1_790_000_000), title: "recording", source: .imported,
+            pixelWidth: 640, pixelHeight: 400, pointWidth: 320, pointHeight: 200, fps: 30, duration: 42,
+            hasSystemAudio: false, hasMicrophone: false)
+        let probe: @Sendable (URL) async -> RecordingMetadata? = { url in
+            url.deletingLastPathComponent().lastPathComponent == crashed.folder.lastPathComponent ? movie : nil
+        }
+        var trashed: [URL] = []
+
+        // A few minutes later: the playable one is recovered, the broken one is too new to trash.
+        let soon = await RecordingCleanup.sweep(root: root, referenced: [], now: Date().addingTimeInterval(300),
+                                                probe: probe, trash: { trashed.append($0) })
+        #expect(soon.recovered.map(\.lastPathComponent) == [crashed.folder.lastPathComponent])
+        #expect(trashed.isEmpty)
+        let restored = try crashed.loadMetadata()
+        #expect(restored.duration == 42 && restored.pixelWidth == 640)
+        #expect(restored.title == RecordingLibrary.title(for: movie.createdAt))
+        #expect(crashed.loadEdit()?.timeline.sourceDuration == 42)
+        #expect(RecordingLibrary.projects(in: root).map(\.0.id) == [crashed.id])
+
+        // Days later: only the folder that doesn't play goes.
+        let later = await RecordingCleanup.sweep(root: root, referenced: [], now: Date().addingTimeInterval(3 * 24 * 60 * 60),
+                                                 probe: probe, trash: { trashed.append($0) })
+        #expect(later.recovered.isEmpty)
+        #expect(trashed.map(\.lastPathComponent) == [broken.folder.lastPathComponent])
+        #expect(later.trashed == trashed)
+    }
+
+    @Test func playableRecordingThatCantBeWrittenIsKept() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("QS-Rec-\(UUID().uuidString)", isDirectory: true)
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: root.path)
+            try? FileManager.default.removeItem(at: root)
+        }
+        let crashed = try RecordingProject.create(in: root)
+        try Data([1]).write(to: crashed.videoURL)
+        // Read-only, like a folder on a full disk: the project can't be written.
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: crashed.folder.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: crashed.folder.path) }
+        let movie = RecordingMetadata(
+            id: UUID(), createdAt: Date(), title: "recording", source: .imported, pixelWidth: 64, pixelHeight: 64,
+            pointWidth: 32, pointHeight: 32, fps: 30, duration: 9, hasSystemAudio: false, hasMicrophone: false)
+        var trashed: [URL] = []
+        let result = await RecordingCleanup.sweep(root: root, referenced: [], now: Date().addingTimeInterval(3 * 24 * 60 * 60),
+                                                  probe: { _ in movie }, trash: { trashed.append($0) })
+        #expect(result == RecordingCleanup.SweepResult())
+        #expect(trashed.isEmpty)
+        #expect(FileManager.default.fileExists(atPath: crashed.videoURL.path))
+    }
+
+    @Test func scanFindsProjectsAndLeavesFreshOrphans() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("QS-Rec-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: root) }
         let saved = try RecordingProject.create(in: root)
@@ -272,7 +334,11 @@ struct RecordingCleanupTests {
         #expect(Set(folders.map(\.url.lastPathComponent)) == [saved.folder.lastPathComponent, orphan.folder.lastPathComponent])
         #expect(folders.first { $0.url.lastPathComponent == saved.folder.lastPathComponent }?.hasMetadata == true)
         // Just written: too new to touch.
-        #expect(RecordingCleanup.sweep(root: root, referenced: []) == 0)
+        var trashed: [URL] = []
+        let swept = await RecordingCleanup.sweep(root: root, referenced: [], probe: { _ in nil },
+                                                 trash: { trashed.append($0) })
+        #expect(swept == RecordingCleanup.SweepResult())
+        #expect(trashed.isEmpty)
         #expect(RecordingCleanup.orphans(in: folders, referenced: [], now: Date().addingTimeInterval(2 * 24 * 60 * 60))
             .map(\.lastPathComponent) == [orphan.folder.lastPathComponent])
         #expect(FileManager.default.fileExists(atPath: saved.folder.path))

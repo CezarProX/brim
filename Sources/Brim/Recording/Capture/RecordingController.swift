@@ -54,14 +54,30 @@ final class RecordingController: NSObject, ObservableObject {
         sweepOrphanedProjects()
     }
 
-    /// Folders a crash or forced quit left without `project.json` go to the Trash (see
-    /// `RecordingCleanup`); anything a window or the recorder holds stays.
+    /// Folders a crash, a forced quit or a failed save left without `project.json` get it back
+    /// when their movie plays, and the newest opens in Studio; only ones that don't play go to the
+    /// Trash (see `RecordingCleanup`). Anything a window or the recorder holds stays.
     private func sweepOrphanedProjects() {
         var referenced = Set(StudioWindowController.open.compactMap { $0.model.project?.folder })
         if let session { referenced.insert(session.project.folder) }
-        Task.detached(priority: .utility) {
-            RecordingCleanup.sweep(referenced: referenced)
+        let style = settings.studioDefaultStyle
+        Task {
+            let result = await RecordingCleanup.sweep(referenced: referenced, style: style) { video in
+                await StudioWindowController.metadata(forVideoAt: video)
+            }
+            showRecovered(result.recovered)
         }
+    }
+
+    private func showRecovered(_ folders: [URL]) {
+        let projects = folders.map(RecordingProject.init(folder:))
+        guard let newest = projects.compactMap({ project in (try? project.loadMetadata()).map { (project, $0.createdAt) } })
+            .max(by: { $0.1 < $1.1 })?.0 else { return }
+        Self.log.notice("Recovered \(projects.count) cut-off recording(s)")
+        let message = projects.count == 1 ? L10n.tr("Recovered a recording that was cut off")
+            : L10n.tr("Recovered %lld recordings that were cut off", projects.count)
+        IslandFlashCenter.shared.show(message, symbol: "arrow.counterclockwise.circle.fill", tint: .orange)
+        StudioWindowController.open(project: newest)
     }
 
     func registerHotkey() {
@@ -71,13 +87,14 @@ final class RecordingController: NSObject, ObservableObject {
     }
 
     /// Called when the app quits. A recording in progress was already saved by
-    /// `AppDelegate.applicationShouldTerminate`; anything still half-written is dropped.
+    /// `AppDelegate.applicationShouldTerminate`; one still half-written stays on disk.
     func shutdown() {
         hotkey.unregister()
-        guard let session else { return }
+        guard session != nil else { return }
         _ = pointer.stop()
-        let recorder = session.recorder
-        Task { await recorder.cancel() }
+        // Still being written (the quit didn't wait any longer). Cancelling the writer would
+        // delete the movie; left as it is, it plays up to its last fragment and the next launch
+        // recovers it.
     }
 
     /// Hotkey / menu / tile: open the recorder, or stop the current recording.
@@ -162,8 +179,7 @@ final class RecordingController: NSObject, ObservableObject {
                 try? FileManager.default.removeItem(at: project.folder)
                 return finishWithoutRecording()
             }
-            pointer.start(window: target.windowID)
-            try await recorder.start()
+            // Set before the stream starts: a writer that fails on its first frames reports once.
             recorder.onStreamStopped = { error in
                 Task { @MainActor in
                     RecordingController.log.error("Stream stopped: \(error.localizedDescription, privacy: .public)")
@@ -178,6 +194,8 @@ final class RecordingController: NSObject, ObservableObject {
                     RecordingController.shared.stop()
                 }
             }
+            pointer.start(window: target.windowID)
+            try await recorder.start()
             let now = Date()
             session = Session(recorder: recorder, target: resolved, project: project, options: options, createdAt: now, activeSince: now)
             phase = .recording
@@ -237,20 +255,7 @@ final class RecordingController: NSObject, ObservableObject {
             } catch {
                 self.session = nil
                 ScreenRecordingModel.shared.endInAppRecording()
-                if await keepPartialRecording(session, pointerLog: pointerLog) {
-                    phase = .idle
-                    Self.log.error("Recording cut short: \(error.localizedDescription, privacy: .public)")
-                    IslandFlashCenter.shared.show(L10n.tr("Recording stopped early"),
-                                                  symbol: "exclamationmark.triangle.fill", tint: .orange)
-                    NotificationCenterHelper.notify(
-                        title: L10n.tr("Recording stopped early"),
-                        body: error.localizedDescription + " " + L10n.tr("What was recorded until then was kept."))
-                    if openStudio { StudioWindowController.open(project: session.project) }
-                } else {
-                    // Nothing playable: a failed recording leaves no folder behind.
-                    try? FileManager.default.removeItem(at: session.project.folder)
-                    report(error, title: L10n.tr("Couldn't save the recording"))
-                }
+                await salvage(session, after: error, pointerLog: pointerLog, openStudio: openStudio)
             }
             completion?()
             let waiting = savingCompletions
@@ -280,18 +285,69 @@ final class RecordingController: NSObject, ObservableObject {
         try? session.project.save(edit)
     }
 
-    /// The writer failed part-way. The movie is written in fragments, so what reached the disk
-    /// still plays: keep it as a normal project when there is at least a moment of it.
-    private func keepPartialRecording(_ session: Session, pointerLog: PointerLog) async -> Bool {
+    /// What is left of a recording whose save failed.
+    private enum Salvage {
+        /// Plays, and is saved as a normal project.
+        case kept
+        /// Plays, but its project couldn't be written (likely the same full disk).
+        case unsaved
+        /// Nothing that plays.
+        case unplayable
+    }
+
+    /// The writer or the project write failed. The movie is written in fragments, so what reached
+    /// the disk still plays: never delete it. Keep it as a project when that can be written;
+    /// otherwise open the movie itself, and the next launch rebuilds its project.
+    private func salvage(_ session: Session, after error: Error, pointerLog: PointerLog, openStudio: Bool) async {
+        let video = session.project.videoURL
+        let result = await keepPartialRecording(session, pointerLog: pointerLog)
+        Self.log.error("Recording save failed: \(error.localizedDescription, privacy: .public)")
+        switch result {
+        case .kept:
+            phase = .idle
+            IslandFlashCenter.shared.show(L10n.tr("Recording stopped early"),
+                                          symbol: "exclamationmark.triangle.fill", tint: .orange)
+            NotificationCenterHelper.notify(
+                title: L10n.tr("Recording stopped early"),
+                body: error.localizedDescription + " " + L10n.tr("What was recorded until then was kept."))
+            if openStudio { StudioWindowController.open(project: session.project) }
+        case .unsaved:
+            phase = .idle
+            IslandFlashCenter.shared.show(L10n.tr("Couldn't finish saving the recording"),
+                                          symbol: "exclamationmark.triangle.fill", tint: .orange)
+            NotificationCenterHelper.notify(
+                title: L10n.tr("Couldn't finish saving the recording"),
+                body: error.localizedDescription + " "
+                    + L10n.tr("The video was kept. Brim adds it to your recordings the next time it starts."))
+            if openStudio { await StudioWindowController.open(videoAt: video) }
+        case .unplayable:
+            Self.discard(session.project)
+            report(error, title: L10n.tr("Couldn't save the recording"))
+        }
+    }
+
+    private func keepPartialRecording(_ session: Session, pointerLog: PointerLog) async -> Salvage {
         let video = session.project.videoURL
         guard FileManager.default.fileExists(atPath: video.path),
               let file = await StudioWindowController.metadata(forVideoAt: video),
-              file.duration >= 0.5 else { return false }
+              file.duration >= RecordingCleanup.minimumPlayable else { return .unplayable }
         do {
             try saveProject(session, duration: file.duration, clock: session.recorder.clock, pointerLog: pointerLog)
-            return true
+            return .kept
         } catch {
-            return false
+            return .unsaved
+        }
+    }
+
+    /// A failed recording that doesn't play. With no movie at all the empty folder goes; a movie
+    /// that exists is what was recorded, so it goes to the Trash, never away for good. If even
+    /// that fails it stays, and the launch sweep trashes it a day later.
+    private static func discard(_ project: RecordingProject) {
+        let files = FileManager.default
+        if files.fileExists(atPath: project.videoURL.path) {
+            try? files.trashItem(at: project.folder, resultingItemURL: nil)
+        } else {
+            try? files.removeItem(at: project.folder)
         }
     }
 

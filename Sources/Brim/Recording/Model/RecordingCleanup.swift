@@ -2,11 +2,12 @@
 // Brim
 //
 // The end of a project folder's life. A saved recording has `project.json` and is kept until the
-// user removes it. A recording that failed or was discarded is deleted on the spot by
-// `RecordingController`. What is left are folders cut off by a crash or a forced quit: a raw
-// `recording.mov` with no `project.json`, which Studio cannot list. Those go to the Trash at
-// launch once they are old enough that nothing can still be writing them, and never while a
-// window or the recorder refers to them.
+// user removes it. What is left are folders cut off by a crash, a forced quit or a metadata write
+// that failed: a `recording.mov` with no `project.json`, which Studio cannot list. The movie is
+// written in fragments, so it usually plays up to the moment it was cut: at launch such a folder
+// gets its project rebuilt from the movie and is listed again. Only a folder whose movie does not
+// play goes, to the Trash and once it is a day old. Nothing a window or the recorder refers to is
+// touched.
 
 import Foundation
 
@@ -19,10 +20,22 @@ enum RecordingCleanup {
         let lastModified: Date
     }
 
+    struct SweepResult: Equatable {
+        /// Folders whose project was rebuilt from their movie.
+        var recovered: [URL] = []
+        /// Folders moved to the Trash because their movie does not play.
+        var trashed: [URL] = []
+    }
+
     /// A day: well past any recording in progress, and time enough to notice a missing one.
     static let minimumAge: TimeInterval = 24 * 60 * 60
+    /// Untouched this long, an unsaved folder is from an earlier run (a recording in progress
+    /// writes a fragment every few seconds), so its project can be rebuilt.
+    static let recoveryAge: TimeInterval = 60
+    /// Shorter than this, a cut-off movie is not worth keeping.
+    static let minimumPlayable: Double = 0.5
 
-    /// Folders to move to the Trash: never saved, untouched for `minimumAge`, not referenced.
+    /// Unsaved folders untouched for `minimumAge` that nothing refers to.
     static func orphans(
         in folders: [Folder], referenced: Set<URL>, now: Date, minimumAge: TimeInterval = minimumAge
     ) -> [URL] {
@@ -49,13 +62,38 @@ enum RecordingCleanup {
         }
     }
 
-    /// Moves orphaned folders to the Trash (recoverable, unlike a delete). Returns how many went.
-    @discardableResult
+    /// Rebuilds the project of every unsaved folder whose movie plays (`probe` reads it), and
+    /// moves to the Trash the old ones whose movie doesn't. A movie that plays is never trashed,
+    /// even when its project can't be written yet (a disk that is still full): the next launch
+    /// tries again.
     static func sweep(
-        root: URL = RecordingLibrary.root, referenced: Set<URL>, now: Date = Date(), files: FileManager = .default
-    ) -> Int {
-        orphans(in: scan(root, files: files), referenced: referenced, now: now).reduce(0) { moved, url in
-            (try? files.trashItem(at: url, resultingItemURL: nil)) == nil ? moved : moved + 1
+        root: URL = RecordingLibrary.root, referenced: Set<URL>, now: Date = Date(), style: RecordingStyle = .standard,
+        files: FileManager = .default, probe: (URL) async -> RecordingMetadata?,
+        trash: (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }
+    ) async -> SweepResult {
+        let folders = scan(root, files: files)
+        let unsaved = Set(orphans(in: folders, referenced: referenced, now: now, minimumAge: recoveryAge))
+        var result = SweepResult()
+        for folder in folders where unsaved.contains(folder.url) {
+            let project = RecordingProject(folder: folder.url)
+            if let movie = await probe(project.videoURL), movie.duration >= minimumPlayable {
+                if (try? recover(project, from: movie, style: style)) != nil { result.recovered.append(folder.url) }
+                continue
+            }
+            guard now.timeIntervalSince(folder.lastModified) >= minimumAge, (try? trash(folder.url)) != nil else { continue }
+            result.trashed.append(folder.url)
         }
+        return result
+    }
+
+    /// Writes the project files of a cut-off recording from what its movie says. The pointer
+    /// track is lost with the crash, so the edit starts plain.
+    static func recover(_ project: RecordingProject, from movie: RecordingMetadata, style: RecordingStyle) throws {
+        var metadata = movie
+        metadata.title = RecordingLibrary.title(for: movie.createdAt)
+        try project.save(StudioEdit.initial(duration: movie.duration, track: .empty, style: style))
+        try project.save(CursorTrack.empty)
+        // Last: `project.json` is what makes the folder a saved recording.
+        try project.save(metadata)
     }
 }
