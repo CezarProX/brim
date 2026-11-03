@@ -15,32 +15,36 @@ enum CaptureActions {
     /// Copies `image` to the general pasteboard as PNG + TIFF, flattening
     /// onto white first if the user has disabled transparency preservation.
     /// Never writes a file to disk.
-    static func copyToClipboard(_ image: NSImage) {
+    ///
+    /// The PNG is encoded once, here; the TIFF flavour is only promised and is
+    /// built if a paste actually asks for it (an eager TIFF of a 6K capture is
+    /// about 80 MB of work on the main thread).
+    ///
+    /// - Returns: the PNG when it is byte-for-byte the full-resolution,
+    ///   alpha-preserving encoding the Shelf stores, so the Shelf can reuse it.
+    @discardableResult
+    static func copyToClipboard(_ image: NSImage) -> Data? {
         do {
             let preserveTransparency = AppSettings.shared.preserveTransparency
+            let originalResolution = AppSettings.shared.copyAtOriginalResolution
             var sourceImage = preserveTransparency ? image : try ImageEncoder.flattenOntoWhite(image)
 
-            if !AppSettings.shared.copyAtOriginalResolution {
+            if !originalResolution {
                 sourceImage = try downscaledToPointSize(sourceImage, preserveTransparency: preserveTransparency)
             }
 
-            guard let cgImage = sourceImage.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
-                throw ImageEncoder.EncodingError.noBitmapSource
-            }
+            let pngData = try ImageEncoder.pngDataPreservingAlpha(from: sourceImage)
 
-            let bitmap = NSBitmapImageRep(cgImage: cgImage)
-            guard let pngData = bitmap.representation(using: .png, properties: [:]) else {
-                throw ImageEncoder.EncodingError.representationFailed
+            let item = NSPasteboardItem()
+            item.setData(pngData, forType: .png)
+            item.setData(Data(), forType: NSPasteboard.PasteboardType("io.github.cezarprox.brim.screenshot"))
+            let provider = LazyTIFFProvider(image: sourceImage)
+            if item.setDataProvider(provider, forTypes: [.tiff]) {
+                tiffProvider = provider
             }
-            let tiffData = sourceImage.tiffRepresentation
-
             let pasteboard = NSPasteboard.general
             pasteboard.clearContents()
-            pasteboard.setData(pngData, forType: .png)
-            pasteboard.setData(Data(), forType: NSPasteboard.PasteboardType("io.github.cezarprox.brim.screenshot"))
-            if let tiffData {
-                pasteboard.setData(tiffData, forType: .tiff)
-            }
+            pasteboard.writeObjects([item])
 
             if AppSettings.shared.playSound {
                 NSSound(named: "Pop")?.play()
@@ -51,10 +55,16 @@ enum CaptureActions {
                 body: "Screenshot copied to clipboard."
             )
             HistoryStore.shared.recordClipboardCapture(size: ImageEncoder.pixelSizeString(of: image))
+            return preserveTransparency && originalResolution ? pngData : nil
         } catch {
             presentErrorAlert(title: "Couldn't Copy Screenshot", message: error.localizedDescription)
+            return nil
         }
     }
+
+    /// The provider of the last copy's TIFF, kept alive until another copy replaces it or the
+    /// pasteboard is done with it.
+    fileprivate static var tiffProvider: LazyTIFFProvider?
 
     /// Downscales `image` so its pixel dimensions match its point size
     /// (i.e. rendered at 1x instead of full retina resolution). Used when
@@ -114,14 +124,24 @@ enum CaptureActions {
         forceSavePanel: Bool = false
     ) {
         if !forceSavePanel, AppSettings.shared.autoSave, let folder = AppSettings.shared.defaultSaveFolder {
-            autoSave(image, to: folder, onCompletion: onCompletion, onSuccess: onSuccess)
+            autoSave(image, to: folder, from: window, onCompletion: onCompletion, onSuccess: onSuccess)
         } else {
             presentSavePanel(for: image, from: window, onCompletion: onCompletion, onSuccess: onSuccess)
         }
     }
 
-    private static func autoSave(_ image: NSImage, to folder: URL, onCompletion: (() -> Void)?, onSuccess: (() -> Void)?) {
-        defer { onCompletion?() }
+    private static func autoSave(
+        _ image: NSImage, to folder: URL, from window: NSWindow?,
+        onCompletion: (() -> Void)?, onSuccess: (() -> Void)?
+    ) {
+        // A folder on a drive that is not mounted, or one that was renamed or deleted: ask where to
+        // save rather than fail after the overlay (and the capture with it) is gone.
+        guard SaveFolder.isAvailable(folder) else {
+            let message = L10n.tr("The auto-save folder \u{201C}%@\u{201D} isn't available. Choose where to save this screenshot.",
+                                  folder.lastPathComponent)
+            presentSavePanel(for: image, from: window, message: message, onCompletion: onCompletion, onSuccess: onSuccess)
+            return
+        }
 
         let format = currentDefaultFormat()
         let baseName = AppSettings.defaultFileName()
@@ -137,19 +157,21 @@ enum CaptureActions {
                 title: "Couldn't Save Screenshot",
                 message: "The resolved file location is outside the selected save folder."
             )
+            onCompletion?()
             return
         }
 
-        do {
-            let data = try ImageEncoder.data(
-                from: image,
-                format: format,
-                preserveTransparency: AppSettings.shared.preserveTransparency,
-                jpgQuality: AppSettings.shared.jpgQuality
-            )
-            try data.write(to: destination, options: .atomic)
+        Task {
+            do {
+                try await write(image, format: format, to: destination)
+            } catch {
+                // Still not saved: offer the panel instead of claiming success.
+                let message = L10n.tr("Couldn't save to \u{201C}%@\u{201D}. Choose where to save this screenshot.",
+                                      folder.lastPathComponent)
+                presentSavePanel(for: image, from: window, message: message, onCompletion: onCompletion, onSuccess: onSuccess)
+                return
+            }
             onSuccess?()
-
             NotificationCenterHelper.notify(
                 title: "Screenshot Saved",
                 body: destination.lastPathComponent
@@ -157,12 +179,26 @@ enum CaptureActions {
             HistoryStore.shared.add(
                 HistoryEntry(kind: .save, fileURL: destination, pixelSize: ImageEncoder.pixelSizeString(of: image))
             )
-        } catch {
-            presentErrorAlert(title: "Couldn't Save Screenshot", message: error.localizedDescription)
+            onCompletion?()
         }
     }
 
-    private static func presentSavePanel(for image: NSImage, from window: NSWindow?, onCompletion: (() -> Void)?, onSuccess: (() -> Void)?) {
+    /// Encodes and writes off the main thread, honouring the transparency and JPEG settings.
+    private static func write(_ image: NSImage, format: ImageEncoder.Format, to destination: URL) async throws {
+        guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+            throw ImageEncoder.EncodingError.noBitmapSource
+        }
+        try await ImageEncoder.write(
+            cgImage, format: format,
+            preserveTransparency: AppSettings.shared.preserveTransparency,
+            jpgQuality: AppSettings.shared.jpgQuality,
+            to: destination, options: .atomic)
+    }
+
+    private static func presentSavePanel(
+        for image: NSImage, from window: NSWindow?, message: String? = nil,
+        onCompletion: (() -> Void)?, onSuccess: (() -> Void)?
+    ) {
         let format = currentDefaultFormat()
         let baseName = AppSettings.defaultFileName()
 
@@ -170,11 +206,12 @@ enum CaptureActions {
         panel.canCreateDirectories = true
         panel.isExtensionHidden = false
         panel.nameFieldStringValue = "\(baseName).\(format.fileExtension)"
+        if let message { panel.message = message }
 
         let directory = AppSettings.shared.rememberLastSaveLocation
             ? (AppSettings.shared.lastSaveLocation ?? AppSettings.shared.defaultSaveFolder)
             : AppSettings.shared.defaultSaveFolder
-        if let directory {
+        if let directory, SaveFolder.isAvailable(directory) {
             panel.directoryURL = directory
         }
 
@@ -185,7 +222,7 @@ enum CaptureActions {
         // window that triggered this may already be tearing itself down.
         panel.begin { response in
             Task { @MainActor in
-                handleSavePanelResponse(response, panel: panel, image: image, accessory: accessory, onSuccess: onSuccess)
+                await handleSavePanelResponse(response, panel: panel, image: image, accessory: accessory, onSuccess: onSuccess)
                 onCompletion?()
             }
         }
@@ -197,17 +234,11 @@ enum CaptureActions {
         image: NSImage,
         accessory: SaveFormatAccessory,
         onSuccess: (() -> Void)?
-    ) {
+    ) async {
         guard response == .OK, let destination = panel.url else { return }
 
         do {
-            let data = try ImageEncoder.data(
-                from: image,
-                format: accessory.selectedFormat,
-                preserveTransparency: AppSettings.shared.preserveTransparency,
-                jpgQuality: AppSettings.shared.jpgQuality
-            )
-            try data.write(to: destination, options: .atomic)
+            try await write(image, format: accessory.selectedFormat, to: destination)
             onSuccess?()
 
             if AppSettings.shared.rememberLastSaveLocation {
@@ -297,7 +328,13 @@ enum CaptureActions {
 
     private static func performUpload(_ image: NSImage, retriesRemaining: Int) async -> URL? {
         do {
-            let pngData = try ImageEncoder.pngDataPreservingAlpha(from: image)
+            guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+                throw ImageEncoder.EncodingError.noBitmapSource
+            }
+            let pngData = try await Task.detached(priority: .userInitiated) {
+                try ImageEncoder.pngDataPreservingAlpha(from: cgImage)
+            }.value
+            IslandFlashCenter.shared.show(L10n.tr("Uploading screenshot\u{2026}"), symbol: "icloud.and.arrow.up", tint: .blue)
             let url = try await Uploader.upload(pngData: pngData, to: AppSettings.shared.uploadServiceURL)
 
             if AppSettings.shared.autoCopyLink {
@@ -414,5 +451,35 @@ enum CaptureActions {
         alert.informativeText = message
         alert.addButton(withTitle: L10n.tr("OK"))
         alert.runModal()
+    }
+}
+
+/// Builds the TIFF flavour of a copied capture only when a paste asks for it. Same bytes as the
+/// eager `tiffRepresentation` the clipboard used to carry.
+final class LazyTIFFProvider: NSObject, NSPasteboardItemDataProvider {
+    private let image: NSImage
+
+    init(image: NSImage) {
+        self.image = image
+    }
+
+    func pasteboard(_ pasteboard: NSPasteboard?, item: NSPasteboardItem, provideDataForType type: NSPasteboard.PasteboardType) {
+        guard type == .tiff, let tiff = image.tiffRepresentation else { return }
+        item.setData(tiff, forType: .tiff)
+    }
+
+    func pasteboardFinishedWithDataProvider(_ pasteboard: NSPasteboard) {
+        MainActor.assumeIsolated {
+            if CaptureActions.tiffProvider === self { CaptureActions.tiffProvider = nil }
+        }
+    }
+}
+
+/// Where a capture may be written without asking.
+enum SaveFolder {
+    /// The folder exists and is a directory (an unplugged drive or a deleted folder is not).
+    static func isAvailable(_ folder: URL, files: FileManager = .default) -> Bool {
+        var isDirectory: ObjCBool = false
+        return files.fileExists(atPath: folder.path, isDirectory: &isDirectory) && isDirectory.boolValue
     }
 }

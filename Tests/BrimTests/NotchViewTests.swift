@@ -59,7 +59,7 @@ struct NotchViewTests {
         if populated {
             store.add(try fixture(color: .systemIndigo), id: UUID())
             store.add(try fixture(color: .systemTeal), id: UUID())
-            store.add(try fixture(color: .systemOrange), id: UUID())
+            await store.add(try fixture(color: .systemOrange), id: UUID()).value
             #expect(store.entries.count == 3)
             #expect(store.errorMessage == nil)
         }

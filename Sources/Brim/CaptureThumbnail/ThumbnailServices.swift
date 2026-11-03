@@ -6,7 +6,7 @@ import AppKit
 protocol ThumbnailServices: AnyObject {
   func copy(_ image: NSImage)
   /// Writes the image to the configured save folder; true when a file was written.
-  func save(_ image: NSImage) -> Bool
+  func save(_ image: NSImage) async -> Bool
   func edit(_ image: NSImage)
   func recognizeText(in image: NSImage) async -> String
   func copyText(_ text: String)
@@ -22,8 +22,8 @@ final class LiveThumbnailServices: ThumbnailServices {
     CaptureActions.copyToClipboard(image)
   }
 
-  func save(_ image: NSImage) -> Bool {
-    ThumbnailSaver.save(image) != nil
+  func save(_ image: NSImage) async -> Bool {
+    await ThumbnailSaver.save(image) != nil
   }
 
   /// Same contract as editing from the island: edits come back to Captures as a new entry.

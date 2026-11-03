@@ -15,7 +15,7 @@ final class FakeThumbnailServices: ThumbnailServices {
   var recognizedText = "  Hello world \n"
 
   func copy(_ image: NSImage) { copies += 1 }
-  func save(_ image: NSImage) -> Bool { saves += 1; return saveSucceeds }
+  func save(_ image: NSImage) async -> Bool { saves += 1; return saveSucceeds }
   func edit(_ image: NSImage) { edits += 1 }
   func recognizeText(in image: NSImage) async -> String { recognizedText }
   func copyText(_ text: String) { copiedTexts.append(text) }
@@ -52,13 +52,13 @@ struct CaptureThumbnailModelTests {
     #expect(reasons().isEmpty)
   }
 
-  @Test func saveConfirmsOrReportsFailure() {
+  @Test func saveConfirmsOrReportsFailure() async {
     let (card, _) = makeCard()
-    card.perform(.save)
+    await card.perform(.save)?.value
     #expect(services.saves == 1)
     #expect(card.feedback == .saved)
     services.saveSucceeds = false
-    card.perform(.save)
+    await card.perform(.save)?.value
     #expect(card.feedback == .saveFailed)
   }
 

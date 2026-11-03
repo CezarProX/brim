@@ -8,6 +8,20 @@ struct ShelfEntry: Codable, Identifiable, Equatable {
     let pixelSize: String
 }
 
+/// Where one capture's files go.
+private struct ShelfFiles: Sendable {
+    let directory: URL
+    let image: URL
+    let thumbnail: URL
+}
+
+/// What the background step of `ShelfStore.add` wrote, and what it replaced.
+private struct ShelfWrite: Sendable {
+    let preview: Data
+    let oldPNG: Data?
+    let oldPreview: Data?
+}
+
 /// Owns only the private shelf cache. Main-actor isolation serializes mutations.
 /// Callers should vend PNG data for dragging, since cached files can be evicted.
 @MainActor
@@ -22,6 +36,10 @@ final class ShelfStore: ObservableObject {
     private let maxBytes: Int
     private let files = FileManager.default
     private var thumbnails: [UUID: NSImage] = [:]
+    /// The last `add`, which the next one waits for.
+    private var pendingAdd: Task<Void, Never>?
+    /// Ids with an `add` in flight, so a cleanup meanwhile leaves their new files alone.
+    private var writing: [UUID: Int] = [:]
     private var metadataURL: URL { directory.appendingPathComponent("entries.json") }
 
     init(directory: URL? = nil, maxCount: Int = 20, maxBytes: Int = 150 * 1024 * 1024) {
@@ -62,32 +80,82 @@ final class ShelfStore: ObservableObject {
         return Array(recovered.sorted { $0.date > $1.date }.prefix(maxCount))
     }
 
-    func add(_ image: NSImage, id: UUID) {
+    /// Stores a capture. The PNG encode, thumbnail and file writes run off the main thread; the
+    /// entry is published when they finish. Adds run one after another in call order, so adding
+    /// the same id again (an edit, Return then Cmd+C) still replaces the earlier image.
+    ///
+    /// - Parameter png: the capture's alpha-preserving PNG when the caller already has it (the
+    ///   clipboard copy), so it is not encoded twice.
+    @discardableResult
+    func add(_ image: NSImage, id: UUID, png: Data? = nil) -> Task<Void, Never> {
         errorMessage = nil
         let entry = ShelfEntry(id: id, date: Date(), pixelSize: ImageEncoder.pixelSizeString(of: image))
+        let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil)
+        let target = ShelfFiles(directory: directory, image: fileURL(for: entry), thumbnail: thumbnailURL(entry))
+        let maxBytes = maxBytes
+        let previous = pendingAdd
+        writing[id, default: 0] += 1
+        let task = Task { [weak self] in
+            await previous?.value
+            let written = await Task.detached(priority: .userInitiated) {
+                Result { try Self.writeFiles(png: png, cgImage: cgImage, to: target, maxBytes: maxBytes) }
+            }.value
+            self?.publish(entry, written: written)
+        }
+        pendingAdd = task
+        return task
+    }
+
+    /// Main-actor half of `add`: index the files the background step wrote.
+    private func publish(_ entry: ShelfEntry, written: Result<ShelfWrite, Error>) {
+        defer {
+            writing[entry.id, default: 1] -= 1
+            if writing[entry.id] == 0 { writing[entry.id] = nil }
+        }
         do {
-            let png = try ImageEncoder.pngDataPreservingAlpha(from: image)
-            let preview = try Self.thumbnailData(png)
-            guard png.count + preview.count <= maxBytes else { throw StoreError.tooLarge }
-            try prepareDirectory()
-            let oldPNG = try readIfPresent(fileURL(for: entry))
-            let oldPreview = try readIfPresent(thumbnailURL(entry))
+            let files = try written.get()
             do {
-                try writePrivate(png, to: fileURL(for: entry))
-                try writePrivate(preview, to: thumbnailURL(entry))
-                let updated = try bounded([entry] + entries.filter { $0.id != id })
+                let updated = try bounded([entry] + entries.filter { $0.id != entry.id })
                 try persist(updated)
-                thumbnails[id] = NSImage(data: preview)
+                thumbnails[entry.id] = NSImage(data: files.preview)
                 entries = updated
             } catch {
-                try restore(oldPNG, to: fileURL(for: entry))
-                try restore(oldPreview, to: thumbnailURL(entry))
+                try restore(files.oldPNG, to: fileURL(for: entry))
+                try restore(files.oldPreview, to: thumbnailURL(entry))
                 throw error
             }
             try cleanUnusedFiles()
         } catch {
             report(error)
         }
+    }
+
+    /// Encodes and writes one capture. Runs off the main actor; touches nothing but `target`.
+    nonisolated private static func writeFiles(png: Data?, cgImage: CGImage?, to target: ShelfFiles, maxBytes: Int) throws -> ShelfWrite {
+        guard let png = try png ?? cgImage.map(ImageEncoder.pngDataPreservingAlpha(from:)) else {
+            throw StoreError.missingImage
+        }
+        let preview = try thumbnailData(png)
+        guard png.count + preview.count <= maxBytes else { throw StoreError.tooLarge }
+        let files = FileManager.default
+        try files.createDirectory(at: target.directory, withIntermediateDirectories: true,
+                                  attributes: [.posixPermissions: 0o700])
+        let oldPNG = files.fileExists(atPath: target.image.path) ? try Data(contentsOf: target.image) : nil
+        let oldPreview = files.fileExists(atPath: target.thumbnail.path) ? try Data(contentsOf: target.thumbnail) : nil
+        do {
+            try writePrivateFile(png, to: target.image)
+            try writePrivateFile(preview, to: target.thumbnail)
+        } catch {
+            try? restoreFile(oldPNG, to: target.image)
+            try? restoreFile(oldPreview, to: target.thumbnail)
+            throw error
+        }
+        return ShelfWrite(preview: preview, oldPNG: oldPNG, oldPreview: oldPreview)
+    }
+
+    /// Waits for every `add` made so far to be published.
+    func waitForPendingAdds() async {
+        await pendingAdd?.value
     }
 
     func remove(_ entry: ShelfEntry) {
@@ -142,21 +210,25 @@ final class ShelfStore: ObservableObject {
     }
 
     private func writePrivate(_ data: Data, to url: URL) throws {
+        try Self.writePrivateFile(data, to: url)
+    }
+
+    nonisolated private static func writePrivateFile(_ data: Data, to url: URL) throws {
         try data.write(to: url, options: .atomic)
-        try files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+    }
+
+    nonisolated private static func restoreFile(_ data: Data?, to url: URL) throws {
+        if let data { try writePrivateFile(data, to: url) }
+        else if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
     }
 
     private func persist(_ updated: [ShelfEntry]) throws {
         try writePrivate(JSONEncoder().encode(updated), to: metadataURL)
     }
 
-    private func readIfPresent(_ url: URL) throws -> Data? {
-        files.fileExists(atPath: url.path) ? try Data(contentsOf: url) : nil
-    }
-
     private func restore(_ data: Data?, to url: URL) throws {
-        if let data { try writePrivate(data, to: url) }
-        else if files.fileExists(atPath: url.path) { try files.removeItem(at: url) }
+        try Self.restoreFile(data, to: url)
     }
 
     private func bounded(_ candidates: [ShelfEntry]) throws -> [ShelfEntry] {
@@ -184,12 +256,13 @@ final class ShelfStore: ObservableObject {
             guard url.pathExtension == "png" else { continue }
             let name = url.deletingPathExtension().lastPathComponent
             let identifier = name.hasSuffix("-thumb") ? String(name.dropLast(6)) : name
-            guard let id = UUID(uuidString: identifier), !retained.contains(id) else { continue }
+            // A capture still being written in the background is not on the index yet.
+            guard let id = UUID(uuidString: identifier), !retained.contains(id), writing[id] == nil else { continue }
             try files.removeItem(at: url)
         }
     }
 
-    private static func thumbnailData(_ png: Data) throws -> Data {
+    nonisolated private static func thumbnailData(_ png: Data) throws -> Data {
         guard let source = CGImageSourceCreateWithData(png as CFData, nil),
               let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                 kCGImageSourceCreateThumbnailFromImageAlways: true,

@@ -232,11 +232,11 @@ struct CaptureThumbnailSaverTests {
     #expect(ThumbnailSaver.uniqueURL(in: folder, baseName: "Shot", ext: "png").lastPathComponent == "Shot 2.png")
   }
 
-  @Test func saveWritesIntoTheFolderAndRecordsHistory() throws {
+  @Test func saveWritesIntoTheFolderAndRecordsHistory() async throws {
     let folder = try tempFolder()
     defer { try? FileManager.default.removeItem(at: folder) }
     var recorded: [HistoryEntry] = []
-    let url = try #require(ThumbnailSaver.save(ThumbnailFixtures.image(), to: folder, record: { recorded.append($0) }))
+    let url = try #require(await ThumbnailSaver.save(ThumbnailFixtures.image(), to: folder, record: { recorded.append($0) }))
     #expect(url.deletingLastPathComponent().standardizedFileURL == folder.standardizedFileURL)
     #expect(FileManager.default.fileExists(atPath: url.path))
     #expect(recorded.count == 1)
@@ -252,8 +252,12 @@ struct CaptureThumbnailSaverTests {
   @Test func saveFolderFallsBackToTheDesktop() {
     let settings = AppSettings(defaults: UserDefaults(suiteName: "QS-ThumbFolder-\(UUID().uuidString)")!)
     #expect(ThumbnailSaver.saveFolder(settings: settings).lastPathComponent == "Desktop")
-    let chosen = URL(fileURLWithPath: "/tmp/QS-Chosen", isDirectory: true)
+    let chosen = FileManager.default.temporaryDirectory.appendingPathComponent("QS-Chosen-\(UUID().uuidString)", isDirectory: true)
     settings.defaultSaveFolder = chosen
+    // Gone (deleted, or on a drive that is not plugged in): the Desktop rather than a failed save.
+    #expect(ThumbnailSaver.saveFolder(settings: settings).lastPathComponent == "Desktop")
+    try? FileManager.default.createDirectory(at: chosen, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: chosen) }
     #expect(ThumbnailSaver.saveFolder(settings: settings).standardizedFileURL.path == chosen.standardizedFileURL.path)
   }
 }
