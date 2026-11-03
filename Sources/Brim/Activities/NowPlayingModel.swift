@@ -310,6 +310,8 @@ final class NowPlayingModel: ObservableObject {
     /// Keeps the song for Recently Played. Position is tracked privately and published only when the
     /// song changes or its player goes away, so steady polling never re-renders the notch.
     private func remember(_ snapshot: NowPlayingSnapshot) {
+        // A song from a private browser window (or one its check hasn't cleared yet) is never written to disk.
+        guard MediaVisibility.shared.allowsExternally(NowPlayingTrack(snapshot: snapshot, artwork: nil)) else { return }
         var next = NowPlayingResume.LastPlayed(
             source: snapshot.source, title: snapshot.title, artist: snapshot.artist, album: snapshot.album,
             duration: snapshot.duration, position: snapshot.position, pageURL: snapshot.pageURL,

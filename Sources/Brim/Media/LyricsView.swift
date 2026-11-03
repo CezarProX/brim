@@ -38,7 +38,7 @@ struct LyricsView: View {
 
   private var unavailable: some View {
     VStack(spacing: 14) {
-      placeholder("Couldn't reach lyrics", symbol: "wifi.exclamationmark").fixedSize()
+      placeholder("Couldn’t reach lyrics", symbol: "wifi.exclamationmark").fixedSize()
       Button("Retry") { model.retry() }
         .buttonStyle(.plain)
         .font(.system(size: 18, weight: .semibold))
