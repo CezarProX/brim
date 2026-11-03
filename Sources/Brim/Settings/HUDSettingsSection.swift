@@ -18,6 +18,7 @@ struct HUDSettingsSection: View {
   @State private var fullBattery = AppSettings.shared.hudFullBattery
   @State private var hotspot = AppSettings.shared.hudHotspot
   @State private var privacyIndicator = AppSettings.shared.hudPrivacyIndicator
+  @State private var privacyLedger = AppSettings.shared.hudPrivacyLedger
   @State private var updateNotice = AppSettings.shared.hudUpdate
   @State private var placement = AppSettings.shared.hudPlacement
   @State private var volumeTint = AppSettings.shared.hudVolumeTintHex
@@ -74,6 +75,12 @@ struct HUDSettingsSection: View {
           symbol: "personalhotspot", tint: .green, isOn: $hotspot) { AppSettings.shared.hudHotspot = $0 }
         toggleRow("The camera or microphone is in use", "A small indicator for as long as an app is using either.",
           symbol: "video.fill", tint: .green, isOn: $privacyIndicator) { AppSettings.shared.hudPrivacyIndicator = $0 }
+        toggleRow("Remember today’s camera and microphone use", "Which apps used them and for how long, shown when you open the indicator. Kept only on this Mac and cleared at midnight.",
+          symbol: "list.bullet.rectangle.fill", tint: .orange, isOn: $privacyLedger) {
+            AppSettings.shared.hudPrivacyLedger = $0
+            PrivacyLedgerModel.shared.setRemembers($0)
+          }
+          .disabled(!privacyIndicator)
         toggleRow("A new version is available", "From the update feed in Settings > About.",
           symbol: "arrow.down.circle.fill", tint: .blue, isOn: $updateNotice) { AppSettings.shared.hudUpdate = $0 }
       }

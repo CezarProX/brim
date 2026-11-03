@@ -4,12 +4,17 @@ import Testing
 
 @testable import Brim
 
+/// Serialized: the tests drive the shared camera/microphone signals and privacy ledger.
 @MainActor
+@Suite(.serialized)
 struct PassiveStatusHomeTests {
     @Test func compactOnlyStatusesDoNotClaimAnEmptyExpandedPage() {
-        for activity in [IslandActivity.privacy, .dnd, .hotspot] {
+        for activity in [IslandActivity.dnd, .hotspot] {
             #expect(NotchShelfView.showsShelf(homeTapped: false, editing: false, primary: activity))
         }
+        // The camera and microphone indicator opens onto who is using them (Privacy Ledger).
+        #expect(!NotchShelfView.showsShelf(homeTapped: false, editing: false, primary: .privacy))
+        #expect(NotchShelfView.showsShelf(homeTapped: true, editing: false, primary: .privacy))
     }
 
     @Test func realActivityCardsKeepTheirExistingPriority() {
@@ -24,7 +29,7 @@ struct PassiveStatusHomeTests {
 
     @Test func selectingAQuietIndicatorFallsBackToHomeInsteadOfEmptyView() throws {
         try withView { view, presentation, widgets in
-            for activity in [IslandActivity.privacy, .dnd, .hotspot] {
+            for activity in [IslandActivity.dnd, .hotspot] {
                 presentation.selectedActivity = activity
                 #expect(view.isShelfHome)
                 #expect(view.utilityContentHeight == widgets.shelfHeight)
@@ -32,27 +37,42 @@ struct PassiveStatusHomeTests {
         }
     }
 
-    @Test func microphoneCameraAndCombinedIndicatorsRemainVisibleWhileHomeHasContent() throws {
+    @Test func microphoneCameraAndCombinedIndicatorsOpenOntoAFittedPrivacyCard() throws {
         let signals = SystemSignalsMonitor.shared
         let previous = (signals.cameraInUse, signals.microphoneInUse)
         defer { signals.preview(camera: previous.0, microphone: previous.1) }
         for state in [(false, true), (true, false), (true, true)] {
             signals.preview(camera: state.0, microphone: state.1)
-            try withView { view, _, widgets in
+            try withView { view, presentation, _ in
                 #expect(view.activities.primary == .privacy)
                 #expect(view.layoutGeometry.route == .activity(.privacy))
-                #expect(view.isShelfHome)
-                #expect(view.utilityContentHeight == widgets.shelfHeight)
-                #expect(view.preferredWidth == widgets.shelfWidth + 2 * view.shoulderInset)
+                #expect(!view.isShelfHome)
+                let rows = (state.0 ? 1 : 0) + (state.1 ? 1 : 0)
+                let insets = view.contentInsets(presentation.geometry)
+                let band = max(presentation.geometry.notchHeight, 12)
+                let fitted = PrivacyActivityCard.contentHeight(rows: rows, earlier: 0) + insets.top + insets.bottom - band
+                #expect(view.utilityContentHeight == fitted)
+                #expect(fitted < 250, "Shorter than a full activity page: no empty black space")
             }
         }
     }
 
-    @Test func micHoverRendersPopulatedHome() async throws {
+    @Test func micHoverShowsWhoIsUsingTheMicrophone() async throws {
         let signals = SystemSignalsMonitor.shared
         let previous = (signals.cameraInUse, signals.microphoneInUse)
         signals.preview(camera: false, microphone: true)
         defer { signals.preview(camera: previous.0, microphone: previous.1) }
+        let ledger = PrivacyLedgerModel.shared
+        let previousLedger = ledger.ledger
+        defer { ledger.preview(previousLedger) }
+        let now = Date.now
+        ledger.preview(PrivacyLedger(sessions: [
+            PrivacySession(PrivacyClient(device: .microphone, bundleID: "com.apple.Safari", name: "Safari"),
+                           start: now.addingTimeInterval(-3_000), end: now.addingTimeInterval(-2_790)),
+            PrivacySession(.camera, start: now.addingTimeInterval(-2_000), end: now.addingTimeInterval(-1_400)),
+            PrivacySession(PrivacyClient(device: .microphone, bundleID: "com.apple.FaceTime", name: "FaceTime"),
+                           start: now.addingTimeInterval(-300)),
+        ]))
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("privacy-render-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }
         let center = ActivityCenter(calendar: CalendarActivityModel(), downloads: DownloadProgressModel(folder: { nil }))
@@ -100,7 +120,7 @@ struct PassiveStatusHomeTests {
                    color.redComponent > 0.7, color.greenComponent > 0.7, color.blueComponent > 0.7 { bright += 1 }
             }
         }
-        #expect(bright > 200, "Mic hover must show the clock/capture content, not an empty black activity")
+        #expect(bright > 200, "Mic hover must name the app and today's use, not an empty black activity")
     }
 
     private func withView(_ body: (NotchShelfView, NotchPresentation, HomeWidgetStore) throws -> Void) throws {

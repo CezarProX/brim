@@ -90,6 +90,13 @@ extension NotchShelfView {
         // contentInsets for an activity page: 10 under the band (18 when floating), 22 at the bottom.
         return AgentsHubHeightKey.pageHeight(content: agentsHubHeight, chrome: 36, cap: 250)
       }
+      if selectedActivity == .privacy {
+        // Fitted to its rows, so a single "in use" line never sits in an empty black page.
+        let insets = contentInsets(presentation.geometry)
+        let band = max(presentation.geometry.notchHeight, 12)
+        return PrivacyActivityCard.contentHeight(ledger: extensions.privacyLedger, signals: extensions.signals)
+          + insets.top + insets.bottom - band
+      }
       return selectedActivity == .call ? 232 : 250
     }
   }

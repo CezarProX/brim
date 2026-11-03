@@ -2790,3 +2790,19 @@
 "This note changed in Obsidian. The newer version is shown; your last edit here wasn’t saved." = "Notița s-a schimbat în Obsidian. Se vede versiunea nouă; ultima ta modificare de aici nu a fost salvată.";
 "Open Things to see today’s to-dos." = "Deschide Things ca să vezi sarcinile de azi.";
 "Open Notes to sync with Apple Notes." = "Deschide Note ca să sincronizezi cu Notele Apple.";
+
+/* Privacy Ledger and Charge Glance */
+"Plugged in" = "Conectat la priză";
+"Calculating…" = "Se calculează…";
+"%@ until full" = "Plin în %@";
+"%lld W" = "%lld W";
+"%@ adapter" = "Adaptor de %@";
+"Charging slowly · %lld W is low for this Mac" = "Încărcare lentă · %lld W e puțin pentru acest Mac";
+"%lld hr" = "%lld h";
+"%lld hr %lld min" = "%lld h %lld min";
+"Microphone" = "Microfon";
+"In use" = "În uz";
+"since %@" = "de la %@";
+"Earlier today" = "Mai devreme azi";
+"Remember today’s camera and microphone use" = "Ține minte folosirea camerei și a microfonului azi";
+"Which apps used them and for how long, shown when you open the indicator. Kept only on this Mac and cleared at midnight." = "Ce aplicații le-au folosit și cât timp, afișat când deschizi indicatorul. Păstrat doar pe acest Mac și șters la miezul nopții.";

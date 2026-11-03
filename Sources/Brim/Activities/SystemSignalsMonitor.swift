@@ -149,7 +149,11 @@ final class SystemSignalsMonitor: ObservableObject {
         "Full Battery", symbol: "battery.100percent.bolt", tint: .green, duration: 5, detail: "Your Mac is fully charged.",
         shortTitle: "Full", autoOpenCard: 4, hero: true)
     case .charging(let percent):
-      flashes.show("Charging", symbol: "bolt.fill", tint: .green, value: Double(percent) / 100, duration: 2.6)
+      // Charge Glance: the card under the flash shows time to full, the adapter's watts and a slow hint.
+      let charge = ChargeStatusModel.shared.snapshotForFlash()
+      flashes.show(
+        "Charging", symbol: "bolt.fill", tint: .green, value: Double(percent) / 100,
+        duration: ChargeStatusModel.shared.flashDuration(for: charge), charge: charge)
     case .unplugged(let percent):
       flashes.show("On battery", symbol: "battery.75percent", tint: .white, value: Double(percent) / 100)
     case .low(let percent):
