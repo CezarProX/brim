@@ -99,7 +99,7 @@ enum EmojiInserter {
       return .copiedOnly
     }
     let saved = TransientPasteboard.snapshot(pasteboard)
-    let written = TransientPasteboard.writeTemporary(character, to: pasteboard)
+    let written = TransientPasteboard.writeTemporary(character, to: pasteboard, saving: saved)
     target?.activate()
     Task { @MainActor in
       try? await Task.sleep(for: .milliseconds(120))

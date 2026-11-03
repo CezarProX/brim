@@ -98,7 +98,7 @@ final class ThunderstormController: NSObject, NSWindowDelegate {
       return
     }
     let saved = TransientPasteboard.snapshot(pasteboard)
-    let written = TransientPasteboard.writeTemporary(text, to: pasteboard)
+    let written = TransientPasteboard.writeTemporary(text, to: pasteboard, saving: saved)
     target?.activate()
     Task { @MainActor in
       try? await Task.sleep(for: .milliseconds(120))

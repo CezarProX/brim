@@ -108,6 +108,20 @@ struct TransientPasteboardTests {
     #expect(policy.shouldSkip(types: types(board), frontmost: nil))
   }
 
+  @Test func twoQuickPastesStillPutTheUsersCopyBack() {
+    let board = board()
+    board.clearContents()
+    board.setString("my copy", forType: .string)
+    let first = TransientPasteboard.snapshot(board)
+    let firstWritten = TransientPasteboard.writeTemporary("😀", to: board, saving: first)
+    // A second paste starts before the first one restored: it must save the user's copy, not 😀.
+    let second = TransientPasteboard.snapshot(board)
+    let secondWritten = TransientPasteboard.writeTemporary("🎉", to: board, saving: second)
+    #expect(!TransientPasteboard.restore(first, to: board, ifUnchangedSince: firstWritten))
+    #expect(TransientPasteboard.restore(second, to: board, ifUnchangedSince: secondWritten))
+    #expect(board.string(forType: .string) == "my copy")
+  }
+
   @Test func aCopyMadeDuringThePasteIsNotOverwritten() {
     let board = board()
     board.clearContents()
