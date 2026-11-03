@@ -63,6 +63,18 @@ import Testing
     #expect(!found.contains { $0.url.path.contains("/Documents/") || $0.url.path.contains("/other/") })
   }
 
+  @Test func dataOfAnotherInstalledAppWithALongerIDIsLeftAlone() throws {
+    let (root, home) = try makeHome()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let prefs = home.appendingPathComponent("Library/Preferences")
+    try Data().write(to: prefs.appendingPathComponent("com.foo.bar.ce.plist"))
+    try FileManager.default.createDirectory(
+      at: home.appendingPathComponent("Library/Caches/com.foo.bar.ce"), withIntermediateDirectories: true)
+    let found = CleanerMatcher.find(appName: "Foobar", bundleID: "com.foo.bar", home: home, otherBundleIDs: ["com.foo.bar.ce"])
+    #expect(!found.contains { $0.url.lastPathComponent.hasPrefix("com.foo.bar.ce") })
+    #expect(found.contains { $0.url.lastPathComponent == "com.foo.bar.plist" })
+  }
+
   @Test func nameOnlyMatchesAreNotBundleConfident() throws {
     let (root, home) = try makeHome()
     defer { try? FileManager.default.removeItem(at: root) }

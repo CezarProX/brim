@@ -83,7 +83,7 @@ final class TeleprompterModel: ObservableObject {
     settings.teleprompterFontSize = fontSize
   }
 
-  /// Loads a plain-text or Markdown script. Large files are refused rather than truncated silently.
+  /// Loads a plain-text, Markdown or RTF script. Large files are refused rather than truncated silently.
   func load(from url: URL) {
     loadError = nil
     do {
@@ -92,7 +92,11 @@ final class TeleprompterModel: ObservableObject {
         loadError = "That file is too large for a script."
         return
       }
-      guard let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) else {
+      // RTF is offered in the file picker, so read its text instead of its control words.
+      let rtf = url.pathExtension.lowercased() == "rtf"
+        ? (try? NSAttributedString(data: data, options: [.documentType: NSAttributedString.DocumentType.rtf], documentAttributes: nil))?.string
+        : nil
+      guard let text = rtf ?? String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) else {
         loadError = "That file isn’t text."
         return
       }

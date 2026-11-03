@@ -21,7 +21,10 @@ struct LocalSendSettingsSection: View {
             .onSubmit { AppSettings.shared.localSendAlias = alias; Task { model.stop(); await model.start() } }
         }
         Toggle("Receive files (asks before accepting, saves to Downloads)", isOn: $receive)
-          .onChange(of: receive) { _, value in AppSettings.shared.localSendReceiveEnabled = value }
+          .onChange(of: receive) { _, value in
+            AppSettings.shared.localSendReceiveEnabled = value
+            if !value { model.stopReceiving() }
+          }
         if let error = model.errorMessage { Text(error).font(.caption).foregroundStyle(.orange) }
         else if model.isRunning { Text("Listening. \(model.peers.count) device\(model.peers.count == 1 ? "" : "s") found.").font(.footnote).foregroundStyle(.secondary) }
       }

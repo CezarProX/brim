@@ -127,7 +127,7 @@ enum ShellSnippetRunner {
   static let maxOutput = 64 * 1024
 
   /// The text is never interpolated into the command line, so it can't inject shell syntax.
-  static func run(_ snippet: String, text: String, title: String) async -> DropClipOutcome {
+  static func run(_ snippet: String, text: String, title: String, timeout: TimeInterval = timeout) async -> DropClipOutcome {
     await Task.detached(priority: .userInitiated) {
       let process = Process()
       process.executableURL = URL(fileURLWithPath: "/bin/zsh")
@@ -142,19 +142,52 @@ enum ShellSnippetRunner {
       do { try process.run() } catch {
         return DropClipOutcome(title: "Couldn’t run “\(title)”", body: error.localizedDescription, copyable: nil, symbol: "exclamationmark.triangle", isError: true)
       }
-      input.fileHandleForWriting.write(Data(text.utf8.prefix(100_000)))
-      try? input.fileHandleForWriting.close()
+      // Armed before anything that can block, so every action ends.
       let killer = DispatchWorkItem { if process.isRunning { process.terminate() } }
       DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: killer)
-      let data = output.fileHandleForReading.readData(ofLength: maxOutput)
+      let collected = ShellOutputCollector(limit: maxOutput)
+      output.fileHandleForReading.readabilityHandler = { collected.take(from: $0) }
+      // Fed from another thread: a snippet that never reads a large selection must not block this one.
+      let writer = input.fileHandleForWriting
+      _ = fcntl(writer.fileDescriptor, F_SETNOSIGPIPE, 1)
+      let payload = Data(text.utf8.prefix(100_000))
+      DispatchQueue.global().async {
+        try? writer.write(contentsOf: payload)
+        try? writer.close()
+      }
       process.waitUntilExit()
       killer.cancel()
-      let result = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+      // A background job (`... &`) can keep the output open after the shell is gone; take what came.
+      _ = collected.ended.wait(timeout: .now() + 0.3)
+      output.fileHandleForReading.readabilityHandler = nil
+      let result = String(decoding: collected.data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
       let ok = process.terminationStatus == 0
       return DropClipOutcome(
         title: ok ? "\(title) · done" : "\(title) · exit \(process.terminationStatus)",
         body: result.isEmpty ? nil : result, copyable: result.isEmpty ? nil : result,
         symbol: ok ? "checkmark" : "exclamationmark.triangle", isError: !ok)
     }.value
+  }
+}
+
+/// Gathers a snippet's output as it arrives (up to `limit` bytes) and signals at end of file.
+private final class ShellOutputCollector: @unchecked Sendable {
+  let ended = DispatchSemaphore(value: 0)
+  private let limit: Int
+  private var buffer = Data()
+  private let lock = NSLock()
+
+  init(limit: Int) { self.limit = limit }
+
+  var data: Data { lock.withLock { buffer } }
+
+  func take(from handle: FileHandle) {
+    let chunk = handle.availableData
+    guard !chunk.isEmpty else {
+      handle.readabilityHandler = nil
+      ended.signal()
+      return
+    }
+    lock.withLock { buffer.append(chunk.prefix(max(0, limit - buffer.count))) }
   }
 }

@@ -90,13 +90,15 @@ final class ThunderstormController: NSObject, NSWindowDelegate {
   /// Pastes `text` into `target` (clipboard restored afterwards); copy-only without Accessibility.
   static func paste(_ text: String, into target: NSRunningApplication?) {
     let pasteboard = NSPasteboard.general
-    let saved = EmojiPasteboard.snapshot(pasteboard)
-    pasteboard.clearContents()
-    pasteboard.setString(text, forType: .string)
     guard AXIsProcessTrusted() else {
+      // Copy only: the user pastes it by hand, so it is a real copy and stays.
+      pasteboard.clearContents()
+      pasteboard.setString(text, forType: .string)
       IslandFlashCenter.shared.show("Copied snippet", symbol: "doc.on.clipboard", tint: .orange, detail: "Allow Accessibility to paste automatically")
       return
     }
+    let saved = TransientPasteboard.snapshot(pasteboard)
+    let written = TransientPasteboard.writeTemporary(text, to: pasteboard)
     target?.activate()
     Task { @MainActor in
       try? await Task.sleep(for: .milliseconds(120))
@@ -106,7 +108,7 @@ final class ThunderstormController: NSObject, NSWindowDelegate {
         event?.post(tap: .cghidEventTap)
       }
       try? await Task.sleep(for: .milliseconds(450))
-      EmojiPasteboard.restore(saved, to: pasteboard)
+      TransientPasteboard.restore(saved, to: pasteboard, ifUnchangedSince: written)
     }
   }
 }

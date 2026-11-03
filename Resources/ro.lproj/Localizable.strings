@@ -2806,3 +2806,8 @@
 "Earlier today" = "Mai devreme azi";
 "Remember today’s camera and microphone use" = "Ține minte folosirea camerei și a microfonului azi";
 "Which apps used them and for how long, shown when you open the indicator. Kept only on this Mac and cleared at midnight." = "Ce aplicații le-au folosit și cât timp, afișat când deschizi indicatorul. Păstrat doar pe acest Mac și șters la miezul nopții.";
+
+/* Droplets: launcher, Text Capture */
+"Couldn’t run the command." = "Comanda nu a putut fi rulată.";
+"Allow Screen Recording for Text Capture" = "Permite Înregistrarea ecranului pentru Captură text";
+"System Settings > Privacy & Security > Screen Recording" = "Setări de sistem > Confidențialitate și securitate > Înregistrare ecran";

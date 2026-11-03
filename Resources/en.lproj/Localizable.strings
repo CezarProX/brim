@@ -2806,3 +2806,8 @@
 "Earlier today" = "Earlier today";
 "Remember today’s camera and microphone use" = "Remember today’s camera and microphone use";
 "Which apps used them and for how long, shown when you open the indicator. Kept only on this Mac and cleared at midnight." = "Which apps used them and for how long, shown when you open the indicator. Kept only on this Mac and cleared at midnight.";
+
+/* Droplets: launcher, Text Capture */
+"Couldn’t run the command." = "Couldn’t run the command.";
+"Allow Screen Recording for Text Capture" = "Allow Screen Recording for Text Capture";
+"System Settings > Privacy & Security > Screen Recording" = "System Settings > Privacy & Security > Screen Recording";

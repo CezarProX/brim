@@ -28,34 +28,74 @@ final class LocalSendModel: ObservableObject {
   private var server: LocalSendServer?
   private var identity: LocalSendDevice?
   private var session: LocalSendReceiveSession?
-  private let settings = AppSettings.shared
+  private let settings: AppSettings
+  private let ask: @MainActor (LocalSendDevice, [LocalSendFileMeta]) async -> Bool
+  /// The start in progress; a second `start()` waits for it instead of starting another server.
+  private var starting: Task<Void, Never>?
+  /// Bumped by `stop()`, so a start or an alert that was in flight knows it is out of date.
+  private var generation = 0
+  private var isPrompting = false
+  private var promptLimiter = LocalSendPromptLimiter()
+  var clock: () -> Date = { .now }
+  /// An accepted transfer with nothing uploading for this long is dropped (the sender left).
+  static let sessionIdleLimit: TimeInterval = 120
+
+  /// `confirm` replaces the Accept/Decline alert (tests).
+  init(
+    settings: AppSettings = .shared,
+    confirm: (@MainActor (LocalSendDevice, [LocalSendFileMeta]) async -> Bool)? = nil
+  ) {
+    self.settings = settings
+    self.ask = confirm ?? { await LocalSendModel.confirm(sender: $0, files: $1) }
+  }
+
+  var acceptsFiles: Bool { settings.localSendReceiveEnabled }
 
   /// Starts discovery and the receive server when LocalSend is enabled in settings.
   func start() async {
     guard settings.localSendEnabled, !isRunning else { return }
+    if let starting { return await starting.value }
+    let ticket = generation
+    let task = Task { await launch(ticket) }
+    starting = task
+    await task.value
+  }
+
+  private func launch(_ ticket: Int) async {
+    defer { if ticket == generation { starting = nil } }
     errorMessage = nil
     do {
       let material = try await LocalSendIdentity.load()
-      let handlers = makeHandlers()
-      let server = LocalSendServer(handlers: handlers)
+      guard isCurrent(ticket) else { return }
+      let server = LocalSendServer(handlers: makeHandlers())
       let port = try await server.start(identity: material.identity)
+      // Turned off (or restarted) while the certificate or the listener was getting ready.
+      guard isCurrent(ticket) else { return server.stop() }
+      self.server = server
       let device = Self.makeDevice(alias: settings.localSendAlias, fingerprint: material.fingerprint, port: Int(port))
       let discovery = LocalSendDiscovery(identity: device)
       try discovery.start { [weak self] peer, host in
         Task { @MainActor in self?.sawPeer(peer, host: host) }
       }
-      self.server = server
       self.identity = device
       self.discovery = discovery
       isRunning = true
       discovery.announce()
     } catch {
+      guard isCurrent(ticket) else { return }
       errorMessage = error.localizedDescription
       stop()
     }
   }
 
+  private func isCurrent(_ ticket: Int) -> Bool { ticket == generation && settings.localSendEnabled }
+
+  /// "Receive files" was switched off: forget any accepted transfer so its tokens stop working.
+  func stopReceiving() { session = nil }
+
   func stop() {
+    generation += 1
+    starting = nil
     discovery?.stop()
     server?.stop()
     discovery = nil
@@ -104,9 +144,14 @@ final class LocalSendModel: ObservableObject {
     let client = LocalSendClient(device: peer.device, host: peer.host, sender: identity)
     Task {
       do {
-        update(id) { $0.phase = .sending }
+        // Stays "waiting" until the other side accepts and the first bytes go out.
         try await client.send(files: files) { [weak self] value in
-          Task { @MainActor in self?.update(id) { $0.progress = value } }
+          Task { @MainActor in
+            self?.update(id) {
+              if $0.phase == .waiting { $0.phase = .sending }
+              if $0.phase == .sending { $0.progress = value }
+            }
+          }
         }
         update(id) { $0.phase = .done; $0.progress = 1 }
         IslandFlashCenter.shared.show("Sent to \(peer.device.alias)", symbol: "paperplane.fill", tint: .green)
@@ -136,21 +181,35 @@ final class LocalSendModel: ObservableObject {
     LocalSendServerHandlers(
       info: { [weak self] in await self?.identity ?? Self.makeDevice(alias: "Brim", fingerprint: "", port: 0) },
       peerSeen: { [weak self] device, host in await self?.sawPeer(device, host: host) },
-      prepare: { [weak self] request in await self?.prepare(request) ?? .failure(.forbidden) },
+      prepare: { [weak self] request, address in await self?.prepare(request, from: address) ?? .failure(.forbidden) },
       destination: { [weak self] session, file, token in await self?.destination(session, file, token) ?? .failure(.notFound) },
       fileFinished: { [weak self] session, file, ok in await self?.finished(session, file, ok) },
-      cancel: { [weak self] id in await self?.cancelSession(id) })
+      cancel: { [weak self] id in await self?.cancelSession(id) },
+      receiving: { [weak self] in await self?.acceptsFiles ?? false })
   }
 
-  private func prepare(_ request: LocalSendPrepareRequest) async -> Result<LocalSendPrepareResponse, LocalSendStatus> {
+  /// One sender at a time: while the alert is up or a transfer is accepted, others get 409. A
+  /// declined (or unanswered) address gets 429 for a while instead of a new alert.
+  func prepare(_ request: LocalSendPrepareRequest, from address: String) async -> Result<LocalSendPrepareResponse, LocalSendStatus> {
     guard settings.localSendReceiveEnabled else { return .failure(.forbidden) }
-    guard session == nil else { return .failure(.conflict) }
+    if let current = session, current.isStale(now: clock(), limit: Self.sessionIdleLimit) { session = nil }
+    guard session == nil, !isPrompting else { return .failure(.conflict) }
+    guard promptLimiter.allows(address, now: clock()) else { return .failure(.tooMany) }
     guard let folder = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first else {
       return .failure(.forbidden)
     }
     let metas = Array(request.files.values)
-    guard await confirm(sender: request.info, files: metas) else { return .failure(.forbidden) }
-    let next = LocalSendReceiveSession(sender: request.info, files: metas, folder: folder)
+    let ticket = generation
+    isPrompting = true
+    let accepted = await ask(request.info, metas)
+    isPrompting = false
+    guard ticket == generation, settings.localSendReceiveEnabled else { return .failure(.forbidden) }
+    guard accepted, !Task.isCancelled else {
+      promptLimiter.recordDecline(address, now: clock())
+      return .failure(.forbidden)
+    }
+    guard session == nil else { return .failure(.conflict) }
+    let next = LocalSendReceiveSession(sender: request.info, files: metas, folder: folder, now: clock())
     session = next
     return .success(LocalSendPrepareResponse(sessionId: next.id, files: next.tokens))
   }
@@ -158,7 +217,9 @@ final class LocalSendModel: ObservableObject {
   private func destination(_ id: String, _ file: String, _ token: String) -> Result<(URL, Int64), LocalSendStatus> {
     guard let session else { return .failure(.forbidden) }
     switch session.destination(sessionId: id, fileId: file, token: token) {
-    case .success(let url): return .success((url, session.size(of: file) ?? 0))
+    case .success(let url):
+      self.session?.beginUpload(now: clock())
+      return .success((url, session.size(of: file) ?? 0))
     case .failure(.wrongSession), .failure(.badToken): return .failure(.forbidden)
     case .failure(.unknownFile): return .failure(.notFound)
     case .failure(.alreadyReceived): return .failure(.conflict)
@@ -168,6 +229,7 @@ final class LocalSendModel: ObservableObject {
 
   private func finished(_ id: String, _ file: String, _ ok: Bool) {
     guard session?.id == id else { return }
+    session?.endUpload(now: clock())
     if ok { session?.markReceived(file) }
     guard let current = session, current.isComplete || !ok else { return }
     session = nil
@@ -179,8 +241,12 @@ final class LocalSendModel: ObservableObject {
 
   private func cancelSession(_ id: String) { if session?.id == id { session = nil } }
 
-  /// Asks before anything is written. Brim only accepts files when the user says yes here.
-  private func confirm(sender: LocalSendDevice, files: [LocalSendFileMeta]) async -> Bool {
+  /// The alert declines by itself after this long, a little before a sender would give up.
+  static let promptTimeout: TimeInterval = 110
+
+  /// Asks before anything is written. Brim only accepts files when the user says yes here. The
+  /// alert goes away (as a decline) when the sender hangs up or nobody answers in time.
+  private static func confirm(sender: LocalSendDevice, files: [LocalSendFileMeta]) async -> Bool {
     let total = files.reduce(Int64(0)) { $0 + $1.size }
     let alert = NSAlert()
     alert.messageText = "\(sender.alias) wants to send \(files.count) file\(files.count == 1 ? "" : "s")"
@@ -188,6 +254,21 @@ final class LocalSendModel: ObservableObject {
     alert.informativeText = "\(names)\(files.count > 4 ? "\n…" : "")\n\n\(ByteCountFormatter.string(fromByteCount: total, countStyle: .file)) · saved to Downloads"
     alert.addButton(withTitle: L10n.tr("Accept"))
     alert.addButton(withTitle: L10n.tr("Decline"))
+    let dismiss = { @Sendable in
+      DispatchQueue.main.async { if NSApp.modalWindow === alert.window { NSApp.abortModal() } }
+    }
+    return await withTaskCancellationHandler {
+      runPrompt(alert, dismiss: dismiss)
+    } onCancel: {
+      dismiss()
+    }
+  }
+
+  private static func runPrompt(_ alert: NSAlert, dismiss: @escaping @Sendable () -> Void) -> Bool {
+    guard !Task.isCancelled else { return false }
+    let timer = Timer(timeInterval: promptTimeout, repeats: false) { _ in dismiss() }
+    RunLoop.main.add(timer, forMode: .modalPanel)
+    defer { timer.invalidate() }
     NSApp.activate(ignoringOtherApps: true)
     return alert.runModal() == .alertFirstButtonReturn
   }

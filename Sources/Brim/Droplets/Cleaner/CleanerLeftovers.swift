@@ -74,16 +74,22 @@ enum CleanerMatcher {
   }
 
   /// Finds leftovers under `<home>/Library`. Pure over the file system passed in; never follows
-  /// anything outside Library and drops anything `CleanerSafety` refuses.
+  /// anything outside Library and drops anything `CleanerSafety` refuses. `otherBundleIDs` are
+  /// the other installed apps: a name that matches a longer one of those (`com.foo.bar.ce` while
+  /// removing `com.foo.bar`) belongs to that app and is skipped.
   static func find(
-    appName: String, bundleID: String?, home: URL, fileManager: FileManager = .default
+    appName: String, bundleID: String?, home: URL, otherBundleIDs: Set<String> = [], fileManager: FileManager = .default
   ) -> [Leftover] {
     let library = CleanerSafety.library(of: home)
+    let siblings = bundleID.map { own in
+      otherBundleIDs.filter { $0.count > own.count && matchesBundleID($0, bundleID: own) }
+    } ?? []
     var found: [Leftover] = []
     for folder in CleanerSafety.leftoverFolders {
       let directory = library.appendingPathComponent(folder, isDirectory: true)
       let names = (try? fileManager.contentsOfDirectory(atPath: directory.path)) ?? []
       for name in names where !name.hasPrefix(".") {
+        if siblings.contains(where: { matchesBundleID(name, bundleID: $0) }) { continue }
         let confidence: LeftoverConfidence?
         if let bundleID, matchesBundleID(name, bundleID: bundleID) {
           confidence = .bundleID

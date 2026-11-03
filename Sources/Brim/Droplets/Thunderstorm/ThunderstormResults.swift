@@ -52,7 +52,8 @@ enum ThunderResults {
         boost: 0)
     }
     if query.count >= 2 {
-      for entry in sources.clipboard where entry.kind != .image {
+      // Entries the user blurred are private: never shown as plain-text rows here.
+      for entry in sources.clipboard where entry.kind != .image && !entry.isBlurred {
         guard let text = entry.text, !text.isEmpty else { continue }
         let line = text.split(whereSeparator: \.isNewline).first.map(String.init) ?? text
         add(

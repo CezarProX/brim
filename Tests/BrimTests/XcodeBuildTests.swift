@@ -124,3 +124,15 @@ struct XcodeBuildDetectorTests {
     #expect(XcodeLogScanner.snapshot(root: root.appendingPathComponent("missing"), xcodebuildRunning: false) == nil)
   }
 }
+
+struct XcodeProcessCheckTests {
+  @Test func findsARunningProcessByNameWithoutSpawningPgrep() throws {
+    let sleeper = Process()
+    sleeper.executableURL = URL(fileURLWithPath: "/bin/sleep")
+    sleeper.arguments = ["5"]
+    try sleeper.run()
+    defer { sleeper.terminate() }
+    #expect(XcodeLogScanner.isProcessRunning(named: "sleep"))
+    #expect(!XcodeLogScanner.isProcessRunning(named: "qs-no-such-process"))
+  }
+}

@@ -14,7 +14,13 @@ struct LocalSendView: View {
       content
     }
     .padding(.horizontal, IslandSpace.m)
-    .task { if AppSettings.shared.localSendEnabled { await model.start() } }
+    // Opening the sheet asks again, so devices that left the network drop off the list.
+    .task {
+      if AppSettings.shared.localSendEnabled {
+        await model.start()
+        model.refresh()
+      }
+    }
     .animation(reduceMotion ? nil : .spring(duration: 0.3, bounce: 0.15), value: model.peers)
     .animation(reduceMotion ? nil : .spring(duration: 0.3, bounce: 0.15), value: model.transfers)
   }

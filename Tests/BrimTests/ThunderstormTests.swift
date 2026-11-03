@@ -185,10 +185,36 @@ import Testing
     #expect(!ThunderResults.build(query: "i", sources: s).contains { $0.kind == .clipboard })
   }
 
+  @Test func blurredClipboardEntriesStayOutOfTheLauncher() {
+    var s = sources()
+    s.clipboard = [
+      ClipboardEntry(
+        id: UUID(), date: .now, kind: .text, text: "token sk-secret-4471", fingerprint: "f", byteCount: 10, pixelSize: nil,
+        isBlurred: true)
+    ]
+    #expect(!ThunderResults.build(query: "token", sources: s).contains { $0.kind == .clipboard })
+  }
+
   @Test func quicklinksRefuseDangerousSchemes() {
     #expect(ThunderQuicklink.expand("javascript:alert({query})", query: "x") == nil)
     #expect(ThunderQuicklink.expand("file:///etc/passwd", query: "x") == nil)
     #expect(ThunderQuicklink.expand("https://example.com/?q={query}", query: "a&b=c")?.absoluteString == "https://example.com/?q=a%26b%3Dc")
+  }
+}
+
+@Suite struct InstalledAppsTests {
+  @Test func theAppListIsScannedAgainOnceItIsOld() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("qs-apps-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: root.appendingPathComponent("Old.app"), withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let apps = InstalledApps(roots: [root], maxAge: 60)
+    let start = Date()
+    #expect(await apps.all(now: start).map(\.name) == ["Old"])
+    try FileManager.default.createDirectory(at: root.appendingPathComponent("New.app"), withIntermediateDirectories: true)
+    #expect(await apps.all(now: start.addingTimeInterval(10)).map(\.name) == ["Old"])
+    #expect(await apps.all(now: start.addingTimeInterval(61)).map(\.name) == ["New", "Old"])
+    try FileManager.default.removeItem(at: root.appendingPathComponent("Old.app"))
+    #expect(await apps.all(forceRefresh: true, now: start.addingTimeInterval(62)).map(\.name) == ["New"])
   }
 }
 

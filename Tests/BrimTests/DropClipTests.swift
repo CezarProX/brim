@@ -104,4 +104,20 @@ struct ShellSnippetTests {
     let failed = await ShellSnippetRunner.run("exit 3", text: "x", title: "t")
     #expect(failed.isError && failed.title.contains("exit 3"))
   }
+
+  @Test("A background job that keeps the output open does not hold the result")
+  func backgroundJob() async {
+    let started = Date()
+    let outcome = await ShellSnippetRunner.run("sleep 6 & echo hi", text: "x", title: "t")
+    #expect(outcome.body == "hi")
+    #expect(Date().timeIntervalSince(started) < 3)
+  }
+
+  @Test("A snippet that ignores a large selection still times out")
+  func largeInputTimesOut() async {
+    let started = Date()
+    let outcome = await ShellSnippetRunner.run("sleep 8", text: String(repeating: "a", count: 200_000), title: "t", timeout: 0.5)
+    #expect(outcome.isError)
+    #expect(Date().timeIntervalSince(started) < 4)
+  }
 }

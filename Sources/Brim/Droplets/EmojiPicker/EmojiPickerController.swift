@@ -89,20 +89,22 @@ enum EmojiInserter {
   @discardableResult
   static func insert(_ character: String, into target: NSRunningApplication?, trusted: Bool = AXIsProcessTrusted()) -> Outcome {
     let pasteboard = NSPasteboard.general
-    let saved = EmojiPasteboard.snapshot(pasteboard)
-    pasteboard.clearContents()
-    pasteboard.setString(character, forType: .string)
     guard trusted else {
+      // Copy only: the user pastes it by hand, so it is a real copy and stays.
+      pasteboard.clearContents()
+      pasteboard.setString(character, forType: .string)
       IslandFlashCenter.shared.show(
         "Copied \(character)", symbol: "doc.on.clipboard", tint: .orange, detail: "Allow Accessibility to paste automatically")
       return .copiedOnly
     }
+    let saved = TransientPasteboard.snapshot(pasteboard)
+    let written = TransientPasteboard.writeTemporary(character, to: pasteboard)
     target?.activate()
     Task { @MainActor in
       try? await Task.sleep(for: .milliseconds(120))
       postPaste()
       try? await Task.sleep(for: .milliseconds(450))
-      EmojiPasteboard.restore(saved, to: pasteboard)
+      TransientPasteboard.restore(saved, to: pasteboard, ifUnchangedSince: written)
     }
     return .pasted
   }
@@ -114,28 +116,6 @@ enum EmojiInserter {
       event?.flags = .maskCommand
       event?.post(tap: .cghidEventTap)
     }
-  }
-}
-
-/// Saves and restores every item on the pasteboard around a paste.
-enum EmojiPasteboard {
-  struct Snapshot { let items: [[NSPasteboard.PasteboardType: Data]] }
-
-  static func snapshot(_ pasteboard: NSPasteboard) -> Snapshot {
-    Snapshot(
-      items: (pasteboard.pasteboardItems ?? []).map { item in
-        Dictionary(uniqueKeysWithValues: item.types.compactMap { type in item.data(forType: type).map { (type, $0) } })
-      })
-  }
-
-  static func restore(_ snapshot: Snapshot, to pasteboard: NSPasteboard) {
-    pasteboard.clearContents()
-    let restored = snapshot.items.map { entry -> NSPasteboardItem in
-      let item = NSPasteboardItem()
-      entry.forEach { item.setData($1, forType: $0) }
-      return item
-    }
-    if !restored.isEmpty { pasteboard.writeObjects(restored) }
   }
 }
 
