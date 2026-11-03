@@ -12,6 +12,7 @@ final class ChargeStatusModel: ObservableObject {
   let macClass: MacPowerClass
   private var source: CFRunLoopSource?
   private let readsHardware: Bool
+  private var pinned = false
 
   /// `reading` seeds previews and tests; the app uses `shared`, which reads the hardware.
   init(reading: ChargeReading? = nil, macClass: MacPowerClass? = nil) {
@@ -20,9 +21,15 @@ final class ChargeStatusModel: ObservableObject {
     self.macClass = macClass ?? Self.currentMacClass
   }
 
+  /// Shows `reading` instead of the hardware (previews and render tests); nil goes back to the hardware.
+  func preview(_ reading: ChargeReading?) {
+    pinned = reading != nil
+    self.reading = reading ?? (source == nil ? nil : Self.read())
+  }
+
   /// Registers for power-source changes once and reads the current state.
   func start() {
-    guard readsHardware, source == nil else { return }
+    guard readsHardware, !pinned, source == nil else { return }
     reading = Self.read()
     let callback: IOPowerSourceCallbackType = { _ in
       Task { @MainActor in ChargeStatusModel.shared.refresh() }
@@ -33,7 +40,7 @@ final class ChargeStatusModel: ObservableObject {
   }
 
   func refresh() {
-    guard readsHardware else { return }
+    guard readsHardware, !pinned else { return }
     let next = Self.read()
     if next != reading { reading = next }
   }

@@ -84,51 +84,65 @@ enum ChargeGlance {
 
   static func isSlow(watts: Int, mac: MacPowerClass) -> Bool { watts > 0 && watts < mac.slowBelowWatts }
 
-  static func title(_ reading: ChargeReading) -> String {
+  // The wording takes its string lookup as a parameter (L10n in the app), so tests can pin English
+  // without racing other suites that switch the shared L10n bundle.
+
+  static func title(_ reading: ChargeReading, localize: Localize = L10n.tr) -> String {
     switch ChargeState(reading) {
-    case .charging: L10n.tr("Charging")
-    case .onHold: L10n.tr("Charging on hold")
-    case .full: L10n.tr("Fully charged")
-    case .onBattery: L10n.tr("On battery")
+    case .charging: localize("Charging")
+    case .onHold: localize("Charging on hold")
+    case .full: localize("Fully charged")
+    case .onBattery: localize("On battery")
     }
   }
 
   /// "1 hr 20 min until full · 96 W". The time only while charging; the wattage whenever known.
-  static func detail(_ reading: ChargeReading) -> String {
+  static func detail(_ reading: ChargeReading, localize: Localize = L10n.tr) -> String {
     let state = ChargeState(reading)
     let lead: String? =
       switch state {
-      case .charging: timeText(minutes: reading.minutesToFull)
-      case .onHold, .full: L10n.tr("Plugged in")
+      case .charging: timeText(minutes: reading.minutesToFull, localize: localize)
+      case .onHold, .full: localize("Plugged in")
       case .onBattery: nil
       }
-    let watts = state == .onBattery ? nil : reading.adapterWatts.flatMap(wattsText)
+    let watts = state == .onBattery ? nil : reading.adapterWatts.flatMap { wattsText($0, localize: localize) }
     return [lead, watts].compactMap { $0 }.joined(separator: " · ")
   }
 
   /// "1 hr 20 min until full", or "Calculating…" until macOS has an estimate.
-  static func timeText(minutes: Int?) -> String {
-    guard let minutes, minutes > 0 else { return L10n.tr("Calculating…") }
-    return L10n.tr("%@ until full", ShortDuration.text(minutes: minutes))
+  static func timeText(minutes: Int?, localize: Localize = L10n.tr) -> String {
+    guard let minutes, minutes > 0 else { return localize("Calculating…") }
+    return fill(localize("%@ until full"), ShortDuration.text(minutes: minutes, localize: localize))
   }
 
-  static func wattsText(_ watts: Int) -> String? { watts > 0 ? L10n.tr("%lld W", watts) : nil }
+  static func wattsText(_ watts: Int, localize: Localize = L10n.tr) -> String? {
+    watts > 0 ? fill(localize("%lld W"), watts) : nil
+  }
 
   /// The gentle line under a weak adapter: "Charging slowly · 30 W is low for this Mac".
-  static func slowHint(watts: Int) -> String { L10n.tr("Charging slowly · %lld W is low for this Mac", watts) }
+  static func slowHint(watts: Int, localize: Localize = L10n.tr) -> String {
+    fill(localize("Charging slowly · %lld W is low for this Mac"), watts)
+  }
+}
+
+/// A string-table lookup: `L10n.tr` in the app, the identity (English) in tests.
+typealias Localize = (String) -> String
+
+fileprivate func fill(_ template: String, _ arguments: CVarArg...) -> String {
+  String(format: template, locale: Locale.current, arguments: arguments)
 }
 
 /// "45 s", "12 min", "1 hr 20 min": the battery menu's style, shared by Charge Glance and the privacy ledger.
 enum ShortDuration {
-  static func text(minutes: Int) -> String {
+  static func text(minutes: Int, localize: Localize = L10n.tr) -> String {
     let hours = minutes / 60, rest = minutes % 60
-    if hours == 0 { return L10n.tr("%lld min", rest) }
-    return rest == 0 ? L10n.tr("%lld hr", hours) : L10n.tr("%lld hr %lld min", hours, rest)
+    if hours == 0 { return fill(localize("%lld min"), rest) }
+    return rest == 0 ? fill(localize("%lld hr"), hours) : fill(localize("%lld hr %lld min"), hours, rest)
   }
 
   /// Seconds under a minute, then whole minutes (rounded down) and hours.
-  static func text(seconds: TimeInterval) -> String {
+  static func text(seconds: TimeInterval, localize: Localize = L10n.tr) -> String {
     let whole = max(0, Int(seconds))
-    return whole < 60 ? L10n.tr("%lld s", whole) : text(minutes: whole / 60)
+    return whole < 60 ? fill(localize("%lld s"), whole) : text(minutes: whole / 60, localize: localize)
   }
 }
