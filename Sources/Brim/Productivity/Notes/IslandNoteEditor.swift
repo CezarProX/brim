@@ -15,6 +15,7 @@ struct IslandNoteEditor: View {
           .frame(maxWidth: .infinity, maxHeight: .infinity)
           .glassCard(radius: IslandRadius.small + 2)
       }
+      .onDisappear { notes.flush() }
     }
   }
 }

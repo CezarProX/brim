@@ -297,6 +297,30 @@ struct NotesLogicTests {
     #expect(model.notes.filter { !$0.text.isEmpty }.count == NotesModel.maximumNotes - 1)
   }
 
+  @MainActor @Test func typingIsSavedAfterAPauseOrOnFlush() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("notes-debounce-\(UUID())")
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let model = NotesModel(directory: dir, saveDelay: .seconds(60))
+    let note = try #require(model.create())
+    model.update(note.id, text: "a")
+    model.update(note.id, text: "ab")
+    // The model has the text at once; the file is only written later.
+    #expect(model.selected?.text == "ab")
+    #expect(NotesModel(directory: dir).notes.first?.text == "")
+    model.flush()
+    #expect(NotesModel(directory: dir).notes.first?.text == "ab")
+  }
+
+  @MainActor @Test func pendingTypingIsWrittenOnItsOwnAfterTheDelay() async throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("notes-debounce-\(UUID())")
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let model = NotesModel(directory: dir, saveDelay: .milliseconds(50))
+    let note = try #require(model.create())
+    model.update(note.id, text: "later")
+    try await Task.sleep(for: .milliseconds(400))
+    #expect(NotesModel(directory: dir).notes.first?.text == "later")
+  }
+
   @Test func oldNotesDecodeWithoutPinField() throws {
     let json = #"[{"id":"\#(UUID().uuidString)","text":"hi","edited":0}]"#
     let notes = try JSONDecoder().decode([IslandNote].self, from: Data(json.utf8))
