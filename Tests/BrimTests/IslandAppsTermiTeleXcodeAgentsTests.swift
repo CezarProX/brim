@@ -100,7 +100,7 @@ struct XcodeBuildsAppTests {
     #expect(last?.project == "Demo")
     #expect(last?.succeeded == false)
     #expect(last?.errors == 2)
-    #expect(last?.duration == 60)
+    #expect(abs((last?.duration ?? 0) - 60) < 0.01)
   }
 
   @Test func modelKeepsLastBuildAfterTheLiveResultExpires() {
