@@ -187,12 +187,11 @@ struct LocalizationTests {
 
   @Test func lookupReturnsRomanianAndFallsBackToEnglish() throws {
     let ro = try #require(Tables.bundle("ro"))
-    let saved = L10n.bundle
-    defer { L10n.bundle = saved }
-    L10n.bundle = ro
-    #expect(L10n.tr("Cancel") == "Anulează")
-    #expect(L10n.tr("Page %lld of %lld", 2, 5) == "Pagina 2 din 5")
-    #expect(L10n.tr("A string nobody translated") == "A string nobody translated")
+    L10n.$bundle.withValue(ro) {
+      #expect(L10n.tr("Cancel") == "Anulează")
+      #expect(L10n.tr("Page %lld of %lld", 2, 5) == "Pagina 2 din 5")
+      #expect(L10n.tr("A string nobody translated") == "A string nobody translated")
+    }
   }
 
   @Test func languageChoiceMapsToAppleLanguages() {

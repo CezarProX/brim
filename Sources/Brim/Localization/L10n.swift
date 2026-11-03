@@ -7,8 +7,9 @@
 import Foundation
 
 enum L10n {
-  /// The bundle that holds the .lproj folders. Tests point this at a specific language folder.
-  nonisolated(unsafe) static var bundle: Bundle = .main
+  /// The bundle that holds the .lproj folders. Tests point this at a specific language folder with
+  /// `L10n.$bundle.withValue(...)`: task-local, so tests running in parallel keep the main bundle.
+  @TaskLocal static var bundle: Bundle = .main
 
   /// Looks `key` up in Localizable.strings; returns the key itself when there is no entry.
   static func tr(_ key: String) -> String {
