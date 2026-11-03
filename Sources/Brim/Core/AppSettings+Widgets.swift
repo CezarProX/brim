@@ -155,4 +155,13 @@ extension AppSettings {
     get { defaults.object(forKey: "pomodoroAutoStart") as? Bool ?? true }
     set { defaults.set(newValue, forKey: "pomodoroAutoStart") }
   }
+
+  /// Break reminders turned on; each has its own toggle, all off by default.
+  var pomodoroReminders: Set<PomodoroReminder> {
+    Set(PomodoroReminder.allCases.filter { defaults.bool(forKey: $0.settingsKey) })
+  }
+
+  func setPomodoroReminder(_ reminder: PomodoroReminder, enabled: Bool) {
+    defaults.set(enabled, forKey: reminder.settingsKey)
+  }
 }

@@ -6,7 +6,7 @@ final class FocusTimerModel: ObservableObject {
 
   static let shared = FocusTimerModel(
     flashes: .shared, autoStartNext: { AppSettings.shared.pomodoroAutoStart },
-    hooks: .live)
+    reminders: { AppSettings.shared.pomodoroReminders }, hooks: .live)
   /// The dial picks up to ten hours.
   static let maximumMinutes = 600
   @Published private(set) var deadline: Date?
@@ -23,6 +23,10 @@ final class FocusTimerModel: ObservableObject {
   private let flashes: IslandFlashCenter?
   /// Whether the next Pomodoro phase starts by itself; off waits, paused, for Play.
   private let autoStartNext: () -> Bool
+  /// Break reminders turned on in Settings; each break flash carries the next one in turn.
+  private let reminders: () -> Set<PomodoroReminder>
+  /// The reminder the last break showed. Kept across sessions so the turn continues.
+  private(set) var lastReminder: PomodoroReminder?
   /// Side effects of a Pomodoro: counting sessions, the end chime, ambient noise.
   struct Hooks {
     var sessionCompleted: @MainActor (Date) -> Void = { _ in }
@@ -42,10 +46,11 @@ final class FocusTimerModel: ObservableObject {
 
   init(
     flashes: IslandFlashCenter? = nil, autoStartNext: @escaping () -> Bool = { true },
-    hooks: Hooks = Hooks()
+    reminders: @escaping () -> Set<PomodoroReminder> = { [] }, hooks: Hooks = Hooks()
   ) {
     self.flashes = flashes
     self.autoStartNext = autoStartNext
+    self.reminders = reminders
     self.hooks = hooks
   }
 
@@ -127,9 +132,7 @@ final class FocusTimerModel: ObservableObject {
       // next phase, start it from now: replaying every missed phase would chime and log sessions per tick.
       begin(length, now: now.timeIntervalSince(deadline) >= length ? now : deadline)
       if !autoStartNext() { holdForPlay() }
-      flashes?.show(
-        phase == .rest ? "Break time" : "Back to focus", symbol: phase == .rest ? "cup.and.saucer.fill" : "hourglass",
-        tint: .orange)
+      announcePhase()
       return
     }
     self.deadline = nil
@@ -138,6 +141,23 @@ final class FocusTimerModel: ObservableObject {
     ticker = nil
     hooks.phaseEnded()
     flashes?.show("Timer done", symbol: "checkmark.circle.fill", tint: .orange)
+  }
+
+  /// The flash for the phase that just began. A break shows the next enabled reminder instead of
+  /// the plain "Break time", and stays up a little longer so it can be read.
+  private func announcePhase() {
+    guard phase == .rest else {
+      flashes?.show(L10n.tr("Back to focus"), symbol: "hourglass", tint: .orange)
+      return
+    }
+    guard let reminder = PomodoroReminder.next(after: lastReminder, enabled: reminders()) else {
+      flashes?.show(L10n.tr("Break time"), symbol: "cup.and.saucer.fill", tint: .orange)
+      return
+    }
+    lastReminder = reminder
+    flashes?.show(
+      L10n.tr(reminder.title), symbol: reminder.symbol, tint: .orange, duration: 5,
+      detail: L10n.tr(reminder.detail), shortTitle: L10n.tr(reminder.shortTitle))
   }
 
   /// Leaves the freshly begun phase paused at its full length until the user presses Play.

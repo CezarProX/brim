@@ -20,6 +20,7 @@ struct ProductivitySettingsSection: View {
   @State private var endSound = PomodoroEndSound.current
   @State private var ambient = AmbientSound.current
   @State private var color = SessionColor.current
+  @State private var reminders = AppSettings.shared.pomodoroReminders
 
   private static let days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
 
@@ -58,7 +59,7 @@ struct ProductivitySettingsSection: View {
       }
   }
 
-  private var pomodoroGroup: some View {
+  @ViewBuilder private var pomodoroGroup: some View {
       group("Pomodoro") {
         Picker("Session color", selection: $color) { ForEach(SessionColor.allCases) { Text($0.rawValue.capitalized).tag($0) } }
           .onChange(of: color) { _, value in AppSettings.shared.pomodoroColorName = value.rawValue }
@@ -72,6 +73,23 @@ struct ProductivitySettingsSection: View {
           .onChange(of: focusHint) { _, value in AppSettings.shared.pomodoroFocusModeHint = value }
         note("Ambient sound is generated on this Mac while a focus session runs. macOS doesn’t let apps switch Focus modes, so this only shows a reminder.")
       }
+      SettingsSection(
+        "Break reminders",
+        footer: "When a break starts, the island shows one of these, taking turns. Rest your eyes means looking 20 feet away for 20 seconds."
+      ) {
+        ForEach(PomodoroReminder.allCases) { reminder in
+          Toggle(LocalizedStringKey(reminder.title), isOn: reminderBinding(reminder))
+        }
+      }
+  }
+
+  private func reminderBinding(_ reminder: PomodoroReminder) -> Binding<Bool> {
+    Binding(
+      get: { reminders.contains(reminder) },
+      set: { enabled in
+        AppSettings.shared.setPomodoroReminder(reminder, enabled: enabled)
+        reminders = AppSettings.shared.pomodoroReminders
+      })
   }
 
   private var notesGroup: some View {
