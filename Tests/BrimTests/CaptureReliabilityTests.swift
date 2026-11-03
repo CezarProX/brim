@@ -116,4 +116,21 @@ struct CaptureReliabilityTests {
     try Data("x".utf8).write(to: file)
     #expect(!SaveFolder.isAvailable(file))
   }
+
+  /// The copied capture's TIFF is built from its PNG when a paste asks, at the capture's point
+  /// size, so a Retina copy pastes at its real size and no decoded bitmap is held meanwhile.
+  @Test func lazyTIFFKeepsPixelsAndPointSize() throws {
+    let context = try #require(CGContext(data: nil, width: 200, height: 100, bitsPerComponent: 8, bytesPerRow: 0,
+      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue))
+    context.setFillColor(CGColor(red: 0.2, green: 0.5, blue: 0.9, alpha: 1))
+    context.fill(CGRect(x: 0, y: 0, width: 200, height: 100))
+    let png = try ImageEncoder.pngDataPreservingAlpha(from: try #require(context.makeImage()))
+    let provider = LazyTIFFProvider(png: png, pointSize: NSSize(width: 100, height: 50))
+    let item = NSPasteboardItem()
+    provider.pasteboard(nil, item: item, provideDataForType: .tiff)
+    let data = try #require(item.data(forType: .tiff))
+    let tiff = try #require(NSBitmapImageRep(data: data))
+    #expect(tiff.pixelsWide == 200 && tiff.pixelsHigh == 100)
+    #expect(tiff.size == NSSize(width: 100, height: 50))
+  }
 }

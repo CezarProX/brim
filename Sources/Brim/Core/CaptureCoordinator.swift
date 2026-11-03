@@ -41,8 +41,10 @@ final class CaptureCoordinator {
     private var shelfCaptureID = UUID()
     /// The frozen-screen request in flight; a late answer to an older one is dropped.
     private var captureRequest: UUID?
-    /// Freezing the screens normally takes well under a second.
-    private static let captureTimeout: Double = 10
+    /// Freezing the screens normally takes well under a second, but ScreenCaptureKit can hold the
+    /// call while the system asks the user to confirm screen access. A minute is past any person
+    /// reading that prompt; a second press of the hotkey already restarts a capture stuck sooner.
+    private static let captureTimeout: Double = 60
 
     private init() {
         OverlayController.shared.onAction = { [weak self] action, image in

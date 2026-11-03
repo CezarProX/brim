@@ -3241,3 +3241,11 @@
 
 /* Notch and droplets, fix round 3 */
 "Couldn’t reach lyrics" = "Versurile nu pot fi încărcate";
+
+/* Capture and recording: recovery and save feedback */
+"Your save folder isn’t available, so this was saved to the Desktop" = "Dosarul de salvare nu este disponibil, așa că captura a fost salvată pe Desktop";
+"Uploaded" = "Încărcat";
+"Recovered a recording that was cut off" = "Am recuperat o înregistrare întreruptă";
+"Recovered %lld recordings that were cut off" = "Înregistrări întrerupte recuperate: %lld";
+"Couldn't finish saving the recording" = "Înregistrarea nu a putut fi salvată complet";
+"The video was kept. Brim adds it to your recordings the next time it starts." = "Videoclipul a fost păstrat. Brim îl adaugă la înregistrări la următoarea pornire.";

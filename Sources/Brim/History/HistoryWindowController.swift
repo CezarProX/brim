@@ -30,7 +30,7 @@ final class HistoryWindowController: NSWindowController, NSWindowDelegate, NSTab
             backing: .buffered,
             defer: false
         )
-        window.title = title
+        window.title = L10n.tr(title)
         window.center()
         window.isReleasedWhenClosed = false
 
@@ -87,6 +87,15 @@ final class HistoryWindowController: NSWindowController, NSWindowDelegate, NSTab
         case .upload: return "Upload History"
         case .clipboard: return "Clipboard History"
         case nil: return "History"
+        }
+    }
+
+    /// The Kind column: what happened to the capture, in the user's language.
+    private static func kindName(_ kind: HistoryEntry.Kind) -> String {
+        switch kind {
+        case .save: return L10n.tr("Saved")
+        case .upload: return L10n.tr("Uploaded")
+        case .clipboard: return L10n.tr("Copied")
         }
     }
 
@@ -172,7 +181,7 @@ final class HistoryWindowController: NSWindowController, NSWindowDelegate, NSTab
         case "date":
             text = Self.dateFormatter.string(from: entry.date)
         case "kind":
-            text = entry.kind.rawValue.capitalized
+            text = Self.kindName(entry.kind)
         case "size":
             text = entry.pixelSize
         case "location":

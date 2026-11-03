@@ -131,6 +131,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         TextCaptureController.shared.stop()
         DropClipController.shared.stop()
         Droplets.shutdown()
+        // A capture saved just before quitting is still queued for the history file.
+        HistoryStore.shared.flush()
     }
 
     /// Extra island features. Each one no-ops until its setting is on.

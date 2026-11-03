@@ -38,7 +38,7 @@ enum CaptureActions {
             let item = NSPasteboardItem()
             item.setData(pngData, forType: .png)
             item.setData(Data(), forType: NSPasteboard.PasteboardType("io.github.cezarprox.brim.screenshot"))
-            let provider = LazyTIFFProvider(image: sourceImage)
+            let provider = LazyTIFFProvider(png: pngData, pointSize: sourceImage.size)
             if item.setDataProvider(provider, forTypes: [.tiff]) {
                 tiffProvider = provider
             }
@@ -454,17 +454,21 @@ enum CaptureActions {
     }
 }
 
-/// Builds the TIFF flavour of a copied capture only when a paste asks for it. Same bytes as the
-/// eager `tiffRepresentation` the clipboard used to carry.
+/// Builds the TIFF flavour of a copied capture only when a paste asks for it, from the copy's PNG
+/// (already on the pasteboard) at the capture's point size, so no decoded bitmap waits in memory.
 final class LazyTIFFProvider: NSObject, NSPasteboardItemDataProvider {
-    private let image: NSImage
+    private let png: Data
+    private let pointSize: NSSize
 
-    init(image: NSImage) {
-        self.image = image
+    init(png: Data, pointSize: NSSize) {
+        self.png = png
+        self.pointSize = pointSize
     }
 
     func pasteboard(_ pasteboard: NSPasteboard?, item: NSPasteboardItem, provideDataForType type: NSPasteboard.PasteboardType) {
-        guard type == .tiff, let tiff = image.tiffRepresentation else { return }
+        guard type == .tiff, let bitmap = NSBitmapImageRep(data: png) else { return }
+        bitmap.size = pointSize
+        guard let tiff = bitmap.tiffRepresentation else { return }
         item.setData(tiff, forType: .tiff)
     }
 

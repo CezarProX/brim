@@ -3241,3 +3241,11 @@
 
 /* Notch and droplets, fix round 3 */
 "Couldn’t reach lyrics" = "Couldn’t reach lyrics";
+
+/* Capture and recording: recovery and save feedback */
+"Your save folder isn’t available, so this was saved to the Desktop" = "Your save folder isn’t available, so this was saved to the Desktop";
+"Uploaded" = "Uploaded";
+"Recovered a recording that was cut off" = "Recovered a recording that was cut off";
+"Recovered %lld recordings that were cut off" = "Recovered %lld recordings that were cut off";
+"Couldn't finish saving the recording" = "Couldn't finish saving the recording";
+"The video was kept. Brim adds it to your recordings the next time it starts." = "The video was kept. Brim adds it to your recordings the next time it starts.";

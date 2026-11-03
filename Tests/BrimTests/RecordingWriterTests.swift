@@ -62,6 +62,71 @@ struct RecordingWriterTests {
         #expect(metadata.duration >= RecordingWriter.fragmentInterval.seconds - 0.5)
         writer.cancel()
     }
+
+    /// What a crash or a failed write leaves on disk (the bytes as they stand, never finalized)
+    /// reads to its last frame, exports like a finished recording, and gets its project back.
+    @Test func unfinalizedRecordingPlaysToTheEndExportsAndIsRecovered() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("QS-Writer-\(UUID().uuidString)", isDirectory: true)
+        let live = url()
+        let exported = FileManager.default.temporaryDirectory.appendingPathComponent("QS-Writer-\(UUID().uuidString).mp4")
+        defer { [root, live, exported].forEach { try? FileManager.default.removeItem(at: $0) } }
+        let project = try RecordingProject.create(in: root)
+        let crashed = project.videoURL
+        let writer = try RecordingWriter(url: live, pixelSize: CGSize(width: 128, height: 128), fps: 30,
+                                         systemAudio: false, microphone: false)
+        try await record(writer, from: 3000, seconds: 12)
+        try await Task.sleep(nanoseconds: 300_000_000)
+        try FileManager.default.copyItem(at: live, to: crashed)
+        writer.cancel()
+
+        let metadata = try #require(await StudioWindowController.metadata(forVideoAt: crashed))
+        #expect(metadata.duration >= 2 * RecordingWriter.fragmentInterval.seconds - 0.5)
+        // Every frame up to the reported end decodes.
+        let asset = AVURLAsset(url: crashed)
+        let track = try #require(try await asset.loadTracks(withMediaType: .video).first)
+        let reader = try AVAssetReader(asset: asset)
+        let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
+        reader.add(output)
+        #expect(reader.startReading())
+        var frames = 0
+        var last = CMTime.zero
+        while let sample = output.copyNextSampleBuffer() {
+            frames += 1
+            last = CMSampleBufferGetPresentationTimeStamp(sample)
+        }
+        #expect(reader.status == .completed)
+        #expect(abs(last.seconds + 1.0 / 30 - metadata.duration) < 0.1)
+        #expect(abs(Double(frames) - metadata.duration * 30) <= 2)
+
+        var settings = ExportSettings()
+        settings.resolution = .p480
+        settings.fps = 30
+        let inputs = StudioRenderInputs(edit: StudioEdit(sourceDuration: metadata.duration), metadata: metadata, track: .empty)
+        try await StudioExporter().export(asset: asset, inputs: inputs, settings: settings, to: exported) { _ in }
+        #expect(abs(try await AVURLAsset(url: exported).load(.duration).seconds - metadata.duration) < 0.2)
+
+        // The next launch lists it again, as long as what plays.
+        let swept = await RecordingCleanup.sweep(root: root, referenced: [], now: Date().addingTimeInterval(120),
+                                                 probe: { await StudioWindowController.metadata(forVideoAt: $0) },
+                                                 trash: { _ in Issue.record("a playable recording was trashed") })
+        #expect(swept.recovered.map(\.lastPathComponent) == [project.folder.lastPathComponent])
+        #expect(abs(try project.loadMetadata().duration - metadata.duration) < 0.01)
+        #expect(try StudioModel(project: project).metadata.duration == project.loadMetadata().duration)
+    }
+
+    /// Cancelling a writer throws its file away: never do it to a recording that may still play.
+    @Test func cancellingDeletesTheFile() async throws {
+        let file = url()
+        defer { try? FileManager.default.removeItem(at: file) }
+        let writer = try RecordingWriter(url: file, pixelSize: CGSize(width: 128, height: 128), fps: 30,
+                                         systemAudio: false, microphone: false)
+        try await record(writer, from: 4000, seconds: 6)
+        try await Task.sleep(nanoseconds: 300_000_000)
+        #expect(FileManager.default.fileExists(atPath: file.path))
+        writer.cancel()
+        #expect(!FileManager.default.fileExists(atPath: file.path))
+    }
 }
 
 /// GIF export streams frames to disk; the file must still read as a normal looping animation.

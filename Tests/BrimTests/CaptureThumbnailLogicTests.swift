@@ -242,6 +242,30 @@ struct CaptureThumbnailSaverTests {
     #expect(recorded.count == 1)
   }
 
+  /// Two cards saved within one encode of each other pick the same name; both must still land.
+  @Test func savesStartedTogetherBothGetAFile() async throws {
+    let folder = try tempFolder()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let date = Date(timeIntervalSince1970: 1_800_000_000)
+    async let first = ThumbnailSaver.save(ThumbnailFixtures.image(), to: folder, date: date, record: { _ in })
+    async let second = ThumbnailSaver.save(ThumbnailFixtures.image(), to: folder, date: date, record: { _ in })
+    let urls = await [first, second].compactMap { $0 }
+    #expect(urls.count == 2)
+    #expect(Set(urls.map(\.lastPathComponent)).count == 2)
+  }
+
+  /// A save folder that has gone missing is named, so "Saved" doesn't send the user to the wrong place.
+  @Test func knowsWhenTheChosenFolderIsMissing() throws {
+    let settings = AppSettings(defaults: UserDefaults(suiteName: "QS-ThumbFallback-\(UUID().uuidString)")!)
+    #expect(!ThumbnailSaver.chosenFolderIsMissing(settings: settings))
+    let chosen = FileManager.default.temporaryDirectory.appendingPathComponent("QS-Gone-\(UUID().uuidString)", isDirectory: true)
+    settings.defaultSaveFolder = chosen
+    #expect(ThumbnailSaver.chosenFolderIsMissing(settings: settings))
+    try FileManager.default.createDirectory(at: chosen, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: chosen) }
+    #expect(!ThumbnailSaver.chosenFolderIsMissing(settings: settings))
+  }
+
   @Test func dragFileIsAPNGOnDisk() throws {
     let url = try #require(ThumbnailSaver.dragFile(for: ThumbnailFixtures.image()))
     defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
