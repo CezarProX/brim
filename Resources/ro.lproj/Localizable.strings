@@ -3239,3 +3239,10 @@
 "Clear this history?" = "Golești acest istoric?";
 "The list is emptied. Saved files are not deleted, and uploaded links stay online." = "Lista se golește. Fișierele salvate nu se șterg, iar linkurile încărcate rămân online.";
 "This file was moved or deleted." = "Fișierul a fost mutat sau șters.";
+/* Capture and recording: recovery and save feedback */
+"Your save folder isn’t available, so this was saved to the Desktop" = "Dosarul de salvare nu este disponibil, așa că captura a fost salvată pe Desktop";
+"Uploaded" = "Încărcat";
+"Recovered a recording that was cut off" = "Am recuperat o înregistrare întreruptă";
+"Recovered %lld recordings that were cut off" = "Înregistrări întrerupte recuperate: %lld";
+"Couldn't finish saving the recording" = "Înregistrarea nu a putut fi salvată complet";
+"The video was kept. Brim adds it to your recordings the next time it starts." = "Videoclipul a fost păstrat. Brim îl adaugă la înregistrări la următoarea pornire.";
