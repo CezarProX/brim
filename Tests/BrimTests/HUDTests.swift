@@ -316,3 +316,38 @@ struct HUDPillCardWidthTests {
     #expect(pill.cardSize(for: flash).width >= notch.cardSize(for: flash).width - 50)
   }
 }
+
+struct ExternalVolumePolicyTests {
+  private let now = Date(timeIntervalSinceReferenceDate: 1_000)
+  private let half = SystemVolumeControl.State(level: 0.5, muted: false)
+  private let loud = SystemVolumeControl.State(level: 0.8, muted: false)
+
+  @Test func anotherAppsChangeIsShown() {
+    #expect(ExternalVolumePolicy.shouldShow(state: loud, lastShown: half, lastOwnWrite: .distantPast,
+                                            deviceChanged: false, now: now))
+  }
+
+  @Test func ourOwnSliderWriteIsNotEchoedAsAHUD() {
+    #expect(!ExternalVolumePolicy.shouldShow(state: loud, lastShown: half, lastOwnWrite: now.addingTimeInterval(-0.1),
+                                             deviceChanged: false, now: now))
+    #expect(ExternalVolumePolicy.shouldShow(state: loud, lastShown: half, lastOwnWrite: now.addingTimeInterval(-1),
+                                            deviceChanged: false, now: now))
+  }
+
+  @Test func switchingOutputDeviceIsSilent() {
+    #expect(!ExternalVolumePolicy.shouldShow(state: loud, lastShown: half, lastOwnWrite: .distantPast,
+                                             deviceChanged: true, now: now))
+  }
+
+  @Test func anUnchangedLevelIsNotShownAgain() {
+    #expect(!ExternalVolumePolicy.shouldShow(state: half, lastShown: half, lastOwnWrite: .distantPast,
+                                             deviceChanged: false, now: now))
+  }
+
+  @Test func writesStampTheOwnChangeClock() {
+    let before = SystemVolumeControl.lastWrite
+    SystemVolumeControl.noteWrite(at: now)
+    #expect(SystemVolumeControl.lastWrite == now)
+    SystemVolumeControl.noteWrite(at: before)
+  }
+}

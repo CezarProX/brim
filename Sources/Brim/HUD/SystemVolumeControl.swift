@@ -11,6 +11,12 @@ enum SystemVolumeControl {
     var muted: Bool
   }
 
+  /// When Brim last changed the volume or mute itself (keys, sliders, AirPlay panel). The listener for
+  /// outside changes uses it so our own writes do not come back as a "changed elsewhere" HUD.
+  private(set) static var lastWrite = Date.distantPast
+
+  static func noteWrite(at date: Date = .now) { lastWrite = date }
+
   private static func address(_ selector: AudioObjectPropertySelector) -> AudioObjectPropertyAddress {
     AudioObjectPropertyAddress(
       mSelector: selector, mScope: kAudioDevicePropertyScopeOutput, mElement: kAudioObjectPropertyElementMain)
@@ -57,6 +63,7 @@ enum SystemVolumeControl {
       AudioObjectIsPropertySettable(device, &request, &settable) == noErr, settable.boolValue
     else { return false }
     var value = Float32(HUDLevelMath.clamp(level))
+    noteWrite()
     return AudioObjectSetPropertyData(device, &request, 0, nil, UInt32(MemoryLayout<Float32>.size), &value) == noErr
   }
 
@@ -69,6 +76,7 @@ enum SystemVolumeControl {
       AudioObjectIsPropertySettable(device, &request, &settable) == noErr, settable.boolValue
     else { return false }
     var value: UInt32 = muted ? 1 : 0
+    noteWrite()
     return AudioObjectSetPropertyData(device, &request, 0, nil, UInt32(MemoryLayout<UInt32>.size), &value) == noErr
   }
 

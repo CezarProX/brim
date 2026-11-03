@@ -168,24 +168,46 @@ final class SystemHUDController: ObservableObject {
   private func updateVolumeListener() {
     let want = settings.hudReplaceVolume && settings.hudObserveVolume
     if want, volumeListener == nil {
-      volumeListener = VolumeChangeListener { [weak self] in self?.externalVolumeChanged() }
+      volumeListener = VolumeChangeListener { [weak self] deviceChanged in
+        self?.externalVolumeChanged(deviceChanged: deviceChanged)
+      }
     } else if !want {
       volumeListener = nil
     }
   }
 
-  private func externalVolumeChanged() {
-    guard Date.now.timeIntervalSince(lastOwnVolumeChange) > 0.3, let state = SystemVolumeControl.read(),
-      state != lastVolumeShown
-    else { return }
+  private func externalVolumeChanged(deviceChanged: Bool) {
+    guard let state = SystemVolumeControl.read() else { return }
+    let ownWrite = max(lastOwnVolumeChange, SystemVolumeControl.lastWrite)
+    guard ExternalVolumePolicy.shouldShow(state: state, lastShown: lastVolumeShown, lastOwnWrite: ownWrite,
+                                          deviceChanged: deviceChanged, now: .now)
+    else {
+      // A new output device starts its own baseline, so its first real change is compared to it.
+      if deviceChanged { lastVolumeShown = state }
+      return
+    }
     showVolume(state)
   }
 }
 
+/// Whether a Core Audio volume notification should show the Volume HUD.
+enum ExternalVolumePolicy {
+  /// Our own writes echo back through the listener within a few milliseconds.
+  static let ownWriteEcho: TimeInterval = 0.3
+
+  static func shouldShow(state: SystemVolumeControl.State, lastShown: SystemVolumeControl.State?,
+                         lastOwnWrite: Date, deviceChanged: Bool, now: Date) -> Bool {
+    // Plugging in headphones or switching output is not a volume change; the device's own card covers it.
+    guard !deviceChanged else { return false }
+    guard now.timeIntervalSince(lastOwnWrite) > ownWriteEcho else { return false }
+    return state != lastShown
+  }
+}
+
 /// Calls back on the main queue when the default output device's volume or mute changes, or
-/// when the default device itself changes.
+/// when the default device itself changes (then with `true`).
 final class VolumeChangeListener {
-  private let onChange: @MainActor () -> Void
+  private let onChange: @MainActor (_ deviceChanged: Bool) -> Void
   private var device: AudioDeviceID?
   private var deviceBlock: AudioObjectPropertyListenerBlock?
   private var systemBlock: AudioObjectPropertyListenerBlock?
@@ -197,10 +219,10 @@ final class VolumeChangeListener {
     kAudioHardwareServiceDeviceProperty_VirtualMainVolume, kAudioDevicePropertyMute,
   ]
 
-  init(onChange: @escaping @MainActor () -> Void) {
+  init(onChange: @escaping @MainActor (_ deviceChanged: Bool) -> Void) {
     self.onChange = onChange
     let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
-      DispatchQueue.main.async { self?.rebind(); self?.fire() }
+      DispatchQueue.main.async { self?.rebind(); self?.fire(deviceChanged: true) }
     }
     systemBlock = block
     var address = Self.defaultDeviceAddress
@@ -216,7 +238,7 @@ final class VolumeChangeListener {
     unbind()
   }
 
-  private func fire() { MainActor.assumeIsolated { onChange() } }
+  private func fire(deviceChanged: Bool = false) { MainActor.assumeIsolated { onChange(deviceChanged) } }
 
   private func rebind() {
     guard let current = SystemVolumeControl.defaultOutputDevice(), current != device else { return }
