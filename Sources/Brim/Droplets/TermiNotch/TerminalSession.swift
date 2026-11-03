@@ -141,7 +141,16 @@ final class TerminalSession: ObservableObject, Identifiable {
 
 /// Maps AppKit key events to the bytes a terminal expects.
 enum TerminalKeyEncoder {
-  static func bytes(characters: String, charactersIgnoringModifiers: String, keyCode: UInt16, control: Bool, option: Bool) -> String? {
+  /// xterm sequences for F1 to F12, by key code.
+  private static let functionKeys: [UInt16: String] = [
+    122: "\u{1B}OP", 120: "\u{1B}OQ", 99: "\u{1B}OR", 118: "\u{1B}OS", 96: "\u{1B}[15~", 97: "\u{1B}[17~",
+    98: "\u{1B}[18~", 100: "\u{1B}[19~", 101: "\u{1B}[20~", 109: "\u{1B}[21~", 103: "\u{1B}[23~", 111: "\u{1B}[24~",
+  ]
+
+  static func bytes(
+    characters: String, charactersIgnoringModifiers: String, keyCode: UInt16, control: Bool, option: Bool, shift: Bool = false
+  ) -> String? {
+    if let function = functionKeys[keyCode] { return function }
     switch keyCode {
     case 126: return "\u{1B}[A"
     case 125: return "\u{1B}[B"
@@ -154,7 +163,7 @@ enum TerminalKeyEncoder {
     case 121: return "\u{1B}[6~"
     case 51: return option ? "\u{1B}\u{7F}" : "\u{7F}"
     case 36, 76: return "\r"
-    case 48: return "\t"  // Tab goes to the shell, which does the completing
+    case 48: return shift ? "\u{1B}[Z" : "\t"  // Tab goes to the shell, which does the completing
     case 53: return "\u{1B}"
     default: break
     }

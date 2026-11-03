@@ -154,6 +154,14 @@ struct PTYSessionTests {
     #expect(TerminalKeyEncoder.bytes(characters: "", charactersIgnoringModifiers: "", keyCode: 126, control: false, option: false) == "\u{1B}[A")
     #expect(TerminalKeyEncoder.bytes(characters: "\u{03}", charactersIgnoringModifiers: "c", keyCode: 8, control: true, option: false) == "\u{03}")
   }
+
+  @Test("Shift-Tab and function keys send their xterm sequences")
+  func shiftTabAndFunctionKeys() {
+    #expect(TerminalKeyEncoder.bytes(characters: "\u{19}", charactersIgnoringModifiers: "\t", keyCode: 48, control: false, option: false, shift: true) == "\u{1B}[Z")
+    #expect(TerminalKeyEncoder.bytes(characters: "\u{F704}", charactersIgnoringModifiers: "\u{F704}", keyCode: 122, control: false, option: false) == "\u{1B}OP")
+    #expect(TerminalKeyEncoder.bytes(characters: "\u{F708}", charactersIgnoringModifiers: "\u{F708}", keyCode: 96, control: false, option: false) == "\u{1B}[15~")
+    #expect(TerminalKeyEncoder.bytes(characters: "\u{F70F}", charactersIgnoringModifiers: "\u{F70F}", keyCode: 111, control: false, option: false) == "\u{1B}[24~")
+  }
 }
 
 final class LockedData: @unchecked Sendable {

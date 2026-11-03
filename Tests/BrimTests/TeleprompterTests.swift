@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Testing
 @testable import Brim
@@ -58,5 +59,19 @@ struct TeleprompterMathTests {
     model.pause()
     for _ in 0..<40 { model.faster() }
     #expect(model.speed == 20 && settings.teleprompterSpeed == 20)
+  }
+
+  @MainActor
+  @Test("An RTF script loads as its text, not as RTF control words")
+  func rtfScript() throws {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent("qs-tp-\(UUID().uuidString).rtf")
+    defer { try? FileManager.default.removeItem(at: url) }
+    let rich = NSAttributedString(string: "Hello camera", attributes: [.font: NSFont.boldSystemFont(ofSize: 14)])
+    let data = try rich.data(from: NSRange(location: 0, length: rich.length), documentAttributes: [.documentType: NSAttributedString.DocumentType.rtf])
+    try data.write(to: url)
+    let model = TeleprompterModel(settings: AppSettings(defaults: UserDefaults(suiteName: "qs-tp-\(UUID())")!))
+    model.load(from: url)
+    #expect(model.script.trimmingCharacters(in: .whitespacesAndNewlines) == "Hello camera")
+    #expect(model.loadError == nil)
   }
 }

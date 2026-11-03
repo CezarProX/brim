@@ -199,7 +199,8 @@ struct TerminalKeyCatcher: NSViewRepresentable {
       guard !flags.contains(.command) else { return }
       guard let bytes = TerminalKeyEncoder.bytes(
         characters: event.characters ?? "", charactersIgnoringModifiers: event.charactersIgnoringModifiers ?? "",
-        keyCode: event.keyCode, control: flags.contains(.control), option: flags.contains(.option))
+        keyCode: event.keyCode, control: flags.contains(.control), option: flags.contains(.option),
+        shift: flags.contains(.shift))
       else { return }
       onText?(bytes)
     }
