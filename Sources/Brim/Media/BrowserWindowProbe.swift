@@ -33,17 +33,20 @@ enum BrowserWindowProbe {
   }
 
   /// Only when the browser is running (the guard avoids launching it) and Automation consent exists.
+  /// A hung browser fails each Apple Event after 2 s instead of the system default of 2 minutes.
   private static func chromeWindows(bundleID: String) -> [BrowserWindowInfo]? {
     let target = NSAppleEventDescriptor(bundleIdentifier: bundleID)
     guard AEDeterminePermissionToAutomateTarget(target.aeDesc, typeWildCard, typeWildCard, false) == noErr else { return nil }
     let source = """
-      tell application id "\(bundleID)"
-        set out to ""
-        repeat with w in windows
-          set out to out & (mode of w) & (ASCII character 31) & (title of active tab of w) & (ASCII character 30)
-        end repeat
-        return out
-      end tell
+      with timeout of 2 seconds
+        tell application id "\(bundleID)"
+          set out to ""
+          repeat with w in windows
+            set out to out & (mode of w) & (ASCII character 31) & (title of active tab of w) & (ASCII character 30)
+          end repeat
+          return out
+        end tell
+      end timeout
       """
     var error: NSDictionary?
     guard let result = NSAppleScript(source: source)?.executeAndReturnError(&error).stringValue else { return nil }
