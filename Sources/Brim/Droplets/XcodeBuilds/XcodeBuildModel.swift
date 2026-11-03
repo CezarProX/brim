@@ -15,6 +15,9 @@ final class XcodeBuildModel: ObservableObject {
   @Published private(set) var foundBuildLogs = false
   private var task: Task<Void, Never>?
   private var shownAt: Date?
+  /// Whether the previous poll saw Xcode open or a build running; one more read follows the end.
+  private var wasActive = false
+  private var lastScan = Date.distantPast
 
   /// How long the previous build of the project now building took, for the progress estimate.
   var typicalDuration: TimeInterval? {
@@ -84,16 +87,30 @@ final class XcodeBuildModel: ObservableObject {
   }
 
   /// Quick while Xcode is open or a build runs; otherwise only often enough to catch a
-  /// command-line build starting, without spawning `pgrep` and walking DerivedData every 1.5 s.
+  /// command-line build starting, without walking DerivedData every 1.5 s.
   private var pollInterval: TimeInterval {
     if status.isBuilding { return 1.5 }
-    let xcodeOpen = NSWorkspace.shared.runningApplications.contains { $0.bundleIdentifier == "com.apple.dt.Xcode" }
-    return xcodeOpen ? 1.5 : 6
+    return Self.xcodeOpen ? 1.5 : 6
+  }
+
+  private static var xcodeOpen: Bool {
+    NSWorkspace.shared.runningApplications.contains { $0.bundleIdentifier == "com.apple.dt.Xcode" }
   }
 
   private func poll() async {
     let running = await XcodeLogScanner.isXcodebuildRunning()
+    // Turned off while this poll was waiting: `stop()` already cleared the state.
+    guard !Task.isCancelled else { return }
+    // With Xcode closed and no xcodebuild, nothing can be writing logs: skip the DerivedData walk
+    // (after the first read, one more right after the last activity, and once a minute for a
+    // quick command-line build that started and ended between two polls).
+    let active = running || status.isBuilding || Self.xcodeOpen
+    let shouldScan = active || wasActive || !scanned || Date().timeIntervalSince(lastScan) > 60
+    wasActive = active
+    guard shouldScan else { return expire(.now) }
+    lastScan = Date()
     let snapshot = await Task.detached(priority: .utility) { XcodeLogScanner.snapshot(xcodebuildRunning: running) }.value
+    guard !Task.isCancelled else { return }
     if let snapshot { apply(snapshot) } else {
       scanned = true
       foundBuildLogs = false
