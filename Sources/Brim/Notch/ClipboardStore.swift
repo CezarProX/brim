@@ -173,6 +173,8 @@ struct ClipboardEntry: Codable, Identifiable, Equatable {
 final class ClipboardStore: ObservableObject {
     /// History writes are coalesced for 1.5 s on the live store; quit flushes them.
     static let shared = ClipboardStore(saveDelay: 1.5)
+    /// "No limit" still stops here, so every save and search stays small.
+    static let unlimitedCount = 5_000
     @Published private(set) var entries: [ClipboardEntry] = []
     @Published private(set) var errorMessage: String?
     @Published private(set) var isMonitoring = false
@@ -190,10 +192,17 @@ final class ClipboardStore: ObservableObject {
     private let autoClear = ClipboardAutoClear()
     /// Current privacy and retention rules, read fresh from settings on every use.
     var policy: ClipboardPolicy { ClipboardPolicy(settings: settings) }
-    private var effectiveLimit: Int { min(maxCount, policy.limit ?? maxCount) }
+    private var effectiveLimit: Int { min(maxCount, policy.limit ?? Self.unlimitedCount) }
     private var timer: Timer?
+    private var retentionTimer: Timer?
     private var lastChange: Int
+    /// Bumped by `stop()` and by clearing history, so a copy still being read is dropped.
+    /// Pinning, tagging or deleting one entry leaves it alone.
     private var generation = 0
+    /// Images whose files are being written off the main thread; the orphan sweep keeps them.
+    private var preparingImages = Set<UUID>()
+    /// History and image files are written here, in order, off the main actor.
+    private let io = DispatchQueue(label: "io.github.cezarprox.brim.clipboard-history", qos: .utility)
     private var isReading = false
     private let readTimeout: TimeInterval
     private let readSnapshot: @Sendable (ClipboardPasteboardBox) -> ClipboardSnapshot?
@@ -273,12 +282,21 @@ final class ClipboardStore: ObservableObject {
         timer.tolerance = 0.15
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
+        // "Keep entries for" is honored even when nothing new is copied.
+        let retention = Timer(timeInterval: 3600, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.pruneExpired() }
+        }
+        retention.tolerance = 300
+        RunLoop.main.add(retention, forMode: .common)
+        retentionTimer = retention
     }
 
     func stop() {
         flushPendingSave()
         timer?.invalidate()
         timer = nil
+        retentionTimer?.invalidate()
+        retentionTimer = nil
         generation += 1
         isMonitoring = false
     }
@@ -308,11 +326,27 @@ final class ClipboardStore: ObservableObject {
             case .image(let data):
                 let recognizeText = recognizeText
                 let maxTextBytes = maxTextBytes
-                let prepared = try await Task.detached(priority: .utility) {
-                    try ClipboardImage.prepare(data, recognizeText: recognizeText, maxTextBytes: maxTextBytes)
-                }.value
-                guard generation == currentGeneration else { return }
-                try add(kind: .image, text: nil, image: prepared, source: source)
+                // The image files are written before the entry is published, all off the main actor.
+                let id = UUID()
+                let targets = (imageURL(id), thumbnailURL(id))
+                let io = io
+                preparingImages.insert(id)
+                defer { preparingImages.remove(id) }
+                do {
+                    let prepared = try await Task.detached(priority: .utility) {
+                        let image = try ClipboardImage.prepare(data, recognizeText: recognizeText, maxTextBytes: maxTextBytes)
+                        try await Self.perform(on: io) {
+                            try Self.writeProtected(image.png, to: targets.0)
+                            try Self.writeProtected(image.thumbnail, to: targets.1)
+                        }
+                        return image
+                    }.value
+                    guard generation == currentGeneration else { try? removeImages(id); return }
+                    try add(kind: .image, text: nil, image: prepared, imageID: id, source: source)
+                } catch {
+                    try? removeImages(id)
+                    throw error
+                }
             case .color(let hex):
                 try add(kind: .color, text: hex, image: nil, source: source)
             case .text(let text):
@@ -442,10 +476,12 @@ final class ClipboardStore: ObservableObject {
     }
 
     func remove(_ entry: ClipboardEntry) { update(entries.filter { $0.id != entry.id }) }
-    func clearUnpinned() { update(entries.filter(\.isPinned)) }
-    func clear() { update([]) }
+    func clearUnpinned() { generation += 1; update(entries.filter(\.isPinned)) }
+    func clear() { generation += 1; update([]) }
 
-    private func add(kind: ClipboardEntry.Kind, text rawText: String?, image: ClipboardImage?, source: String? = nil) throws {
+    /// `imageID` names the image files already written for `image`; a duplicate keeps the older ones.
+    private func add(kind: ClipboardEntry.Kind, text rawText: String?, image: ClipboardImage?, imageID: UUID? = nil,
+                     source: String? = nil) throws {
         let policy = policy
         let text = kind == .link && policy.cleanLinksOnCapture ? rawText.map(ClipboardLinkCleaner.clean) : rawText
         let content = image?.png ?? Data((text ?? "").utf8)
@@ -453,7 +489,7 @@ final class ClipboardStore: ObservableObject {
         let previous = policy.rejectDuplicates ? entries.first { $0.kind == kind && $0.fingerprint == fingerprint } : nil
         let count = content.count + (image?.thumbnail.count ?? 0)
         guard count <= maxBytes else { throw ClipboardError.tooLarge }
-        let entry = ClipboardEntry(id: previous?.id ?? UUID(), date: Date(), kind: kind, text: text,
+        let entry = ClipboardEntry(id: previous?.id ?? imageID ?? UUID(), date: Date(), kind: kind, text: text,
                                    fingerprint: fingerprint, byteCount: count, pixelSize: image?.pixelSize,
                                    ocrText: image?.ocrText ?? previous?.ocrText,
                                    isPinned: previous?.isPinned ?? false,
@@ -461,28 +497,19 @@ final class ClipboardStore: ObservableObject {
                                    isBlurred: previous?.isBlurred ?? false,
                                    copies: (previous?.copies ?? 0) + 1)
         let updated = bounded([entry] + entries.filter { $0.id != entry.id })
-        do {
-            if previous == nil, let image {
-                try write(image.png, to: imageURL(entry.id))
-                try write(image.thumbnail, to: thumbnailURL(entry.id))
-            }
-            try persist(updated)
-        } catch {
-            if previous == nil { try? removeImages(entry.id) }
-            throw error
-        }
+        try persist(updated)
+        if previous != nil, let imageID { try? removeImages(imageID) }
         entries = updated
         errorMessage = nil
-        try cleanUnusedFiles()
+        cleanUnusedFiles()
     }
 
     private func update(_ updated: [ClipboardEntry]) {
-        generation += 1
         do {
             try persist(updated)
             entries = updated
             errorMessage = nil
-            try cleanUnusedFiles()
+            cleanUnusedFiles()
         } catch { report(error) }
     }
 
@@ -504,7 +531,7 @@ final class ClipboardStore: ObservableObject {
         }
         entries = bounded(valid.sorted { $0.date > $1.date })
         try writeHistory(entries)
-        try cleanUnusedFiles()
+        cleanUnusedFiles()
     }
 
     private func bounded(_ candidates: [ClipboardEntry]) -> [ClipboardEntry] {
@@ -549,9 +576,14 @@ final class ClipboardStore: ObservableObject {
         try files.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
     }
-    private func write(_ data: Data, to url: URL) throws {
+    private nonisolated static func writeProtected(_ data: Data, to url: URL) throws {
         try data.write(to: url, options: .atomic)
-        try files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+    }
+    private nonisolated static func perform(on queue: DispatchQueue, _ work: @escaping @Sendable () throws -> Void) async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            queue.async { continuation.resume(with: Result { try work() }) }
+        }
     }
     /// Records the history to save. With a delay, writes within the window collapse into one.
     private func persist(_ values: [ClipboardEntry]) throws {
@@ -562,36 +594,67 @@ final class ClipboardStore: ObservableObject {
         saveTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(delay))
             guard !Task.isCancelled else { return }
-            self?.flushPendingSave()
+            self?.writePendingInBackground()
         }
     }
 
-    /// Writes any history still waiting for the debounce. Safe to call anytime; quit calls it.
+    /// The debounced save: encoding and writing happen on the I/O queue, not the main actor.
+    private func writePendingInBackground() {
+        saveTask = nil
+        guard let values = pendingSave else { return }
+        pendingSave = nil
+        saveCount += 1
+        let url = metadataURL, limit = maxMetadataBytes
+        io.async { [weak self] in
+            do { try Self.encode(values, to: url, limit: limit) } catch {
+                Task { @MainActor in self?.report(error) }
+            }
+        }
+    }
+
+    /// Writes any history still waiting for the debounce and waits for it. Safe to call anytime; quit calls it.
     func flushPendingSave() {
         saveTask?.cancel()
         saveTask = nil
-        guard let values = pendingSave else { return }
+        guard let values = pendingSave else { return io.sync {} }
         pendingSave = nil
         do { try writeHistory(values) } catch { report(error) }
     }
 
+    /// Writes now, after any background write still running, so the newest history always lands last.
     private func writeHistory(_ values: [ClipboardEntry]) throws {
         saveCount += 1
+        let url = metadataURL, limit = maxMetadataBytes
+        try io.sync { try Self.encode(values, to: url, limit: limit) }
+    }
+
+    private nonisolated static func encode(_ values: [ClipboardEntry], to url: URL, limit: Int) throws {
         let data = try JSONEncoder().encode(values)
-        guard data.count <= maxMetadataBytes else { throw ClipboardError.tooLarge }
-        try write(data, to: metadataURL)
+        guard data.count <= limit else { throw ClipboardError.tooLarge }
+        try writeProtected(data, to: url)
     }
     private func removeImages(_ id: UUID) throws {
         for url in [imageURL(id), thumbnailURL(id)] where files.fileExists(atPath: url.path) { try files.removeItem(at: url) }
     }
-    private func cleanUnusedFiles() throws {
+    /// Drops cached thumbnails at once and sweeps orphaned image files on the I/O queue. An image still
+    /// being written is safe: it is in `preparingImages`, or its write is queued after this sweep.
+    private func cleanUnusedFiles() {
         guard !keepsOrphanedImages else { return }
         let retained = Set(entries.map(\.id))
         thumbnails = thumbnails.filter { retained.contains($0.key) }
+        let kept = retained.union(preparingImages), directory = directory
+        io.async { [weak self] in
+            do { try Self.sweep(directory, keeping: kept) } catch {
+                Task { @MainActor in self?.report(error) }
+            }
+        }
+    }
+    private nonisolated static func sweep(_ directory: URL, keeping kept: Set<UUID>) throws {
+        let files = FileManager.default
         for url in try files.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) where url.pathExtension == "png" {
             let name = url.deletingPathExtension().lastPathComponent
             let raw = name.hasSuffix("-thumb") ? String(name.dropLast(6)) : name
-            if let id = UUID(uuidString: raw), !retained.contains(id) { try files.removeItem(at: url) }
+            if let id = UUID(uuidString: raw), !kept.contains(id) { try files.removeItem(at: url) }
         }
     }
     private func report(_ error: Error) { errorMessage = "Couldn’t update clipboard history. \(error.localizedDescription)" }

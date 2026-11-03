@@ -61,4 +61,38 @@ struct CalendarAgendaTests {
     #expect(CalendarQuickAdd.parse("buy milk") == nil)
     #expect(CalendarQuickAdd.parse("   ") == nil)
   }
+
+  private struct Block { let name: String; let start: Date; let end: Date }
+
+  @Test func aLongRunningBlockDoesNotHideTheNextMeeting() {
+    let now = date(2026, 9, 24, 10, 50)
+    let focus = Block(name: "Focus time", start: date(2026, 9, 24, 9), end: date(2026, 9, 24, 17))
+    let standup = Block(name: "Standup", start: date(2026, 9, 24, 11), end: date(2026, 9, 24, 11, 15))
+    let pick = { (blocks: [Block]) in CalendarNextMeeting.pick(blocks, now: now, start: \.start, end: \.end)?.name }
+    #expect(pick([focus, standup]) == "Standup")
+    // With nothing else today the long block is still shown.
+    #expect(pick([focus]) == "Focus time")
+    // A short meeting already running stays ahead of the next one.
+    let call = Block(name: "Call", start: date(2026, 9, 24, 10, 30), end: date(2026, 9, 24, 11, 30))
+    #expect(pick([focus, call, standup]) == "Call")
+  }
+
+  @Test func aMovedPinnedEventTakesItsNewTime() {
+    let pin = PinnedCountdown(eventID: "e", title: "Old", start: date(2026, 9, 25, 9), end: date(2026, 9, 25, 10))
+    func item(_ title: String, _ start: Date) -> CalendarAgendaItem {
+      CalendarAgendaItem(id: "e", kind: .event, title: title, start: start, end: start.addingTimeInterval(1800),
+                         isAllDay: false, color: .red, joinURL: nil)
+    }
+    // Two occurrences of a repeating event share the id; the one nearest the pin wins.
+    let moved = pin.reconciled(with: [item("Weekly", date(2026, 9, 18, 9)), item("Renamed", date(2026, 9, 25, 11))])
+    #expect(moved == PinnedCountdown(eventID: "e", title: "Renamed", start: date(2026, 9, 25, 11),
+                                     end: date(2026, 9, 25, 11, 30)))
+    #expect(pin.reconciled(with: []) == pin)
+  }
+
+  @Test func agendaKeepsTheEarliestEventsWhenItHasToCut() {
+    let starts = (0..<5).reversed().map { date(2026, 9, 24, 9 + $0) }
+    #expect(CalendarAgendaBuilder.earliest(starts, limit: 2, start: { $0 }) == [date(2026, 9, 24, 9), date(2026, 9, 24, 10)])
+  }
 }
+

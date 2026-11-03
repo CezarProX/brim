@@ -47,19 +47,27 @@ extension CalendarActivityModel {
     pinned?.eventID == (item.id.components(separatedBy: "#").first ?? item.id)
   }
 
-  /// Replaces `meeting` with the pinned event, or forgets the pin once it has passed.
-  func applyPinned(now: Date) {
-    guard let pin = pinned else { return }
-    guard CountdownPolicy.isVisible(pin, now: now) else {
+  /// The pinned event, which replaces the automatic next meeting. The pin follows the event when it
+  /// is moved or renamed, and is forgotten once it has passed or the event was deleted.
+  func pinnedMeeting(now: Date) -> CalendarMeeting? {
+    guard let stored = pinned else { return nil }
+    let matches = agendaEvents.filter { ($0.id.components(separatedBy: "#").first ?? $0.id) == stored.eventID }
+    // Not in the agenda (it is capped) is not the same as deleted: ask the store before dropping the pin.
+    let deleted = matches.isEmpty && eventStore.event(withIdentifier: stored.eventID) == nil
+    let pin = stored.reconciled(with: matches)
+    guard !deleted, CountdownPolicy.isVisible(pin, now: now) else {
       pinned = nil
       PinnedCountdownStore.save(nil)
-      return
+      return nil
     }
-    let match = agendaEvents.first { $0.id == pin.eventID }
-    setMeeting(
-      CalendarMeeting(
-        id: pin.eventID, title: pin.title, startsAt: pin.start, endsAt: pin.end,
-        calendar: match?.calendarName ?? "Calendar", joinURL: match?.joinURL))
+    if pin != stored {
+      pinned = pin
+      PinnedCountdownStore.save(pin)
+    }
+    let match = matches.first { $0.start == pin.start } ?? matches.first
+    return CalendarMeeting(
+      id: pin.eventID, title: pin.title, startsAt: pin.start, endsAt: pin.end,
+      calendar: match?.calendarName ?? "Calendar", joinURL: match?.joinURL)
   }
 
   // MARK: Destinations and quick add

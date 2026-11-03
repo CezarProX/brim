@@ -37,6 +37,7 @@ final class NotesWindowController: NSObject, NSWindowDelegate {
 
   /// Hands the note back to the island, opened on the Notes widget.
   func sendToNotch(_ id: UUID) {
+    notes.flush()
     notes.selectedID = id
     window?.close()
     NotchShelfController.shared.presentWidget(.notes)
@@ -69,6 +70,7 @@ final class NotesWindowController: NSObject, NSWindowDelegate {
   }
 
   func windowWillClose(_ notification: Notification) {
+    notes.flush()
     window?.saveFrame(usingName: Self.frameName)
   }
 }

@@ -6,6 +6,14 @@ struct PinnedCountdown: Codable, Equatable {
   let title: String
   let start: Date
   let end: Date
+
+  /// Takes the time and title of the live event. Occurrences of a repeating event share an id,
+  /// so the one starting nearest the pinned time is used.
+  func reconciled(with matches: [CalendarAgendaItem]) -> PinnedCountdown {
+    guard let live = matches.min(by: { abs($0.start.timeIntervalSince(start)) < abs($1.start.timeIntervalSince(start)) })
+    else { return self }
+    return PinnedCountdown(eventID: eventID, title: live.title, start: live.start, end: live.end ?? end)
+  }
 }
 
 /// How a countdown reads and when it is shown in the compact island.

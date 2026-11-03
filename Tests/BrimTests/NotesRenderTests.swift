@@ -73,6 +73,7 @@ struct NotesRenderTests {
     // Both surfaces bind to the same model; an edit made through one is the text the other reads.
     NotesBinding.markdown(for: id, in: notes).wrappedValue = "# Edited in the window"
     #expect(notes.selected?.text == "# Edited in the window")
+    notes.flush()
     let reopened = NotesModel(directory: dir)
     #expect(reopened.notes.first { $0.id == id }?.text == "# Edited in the window")
   }

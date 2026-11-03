@@ -20,6 +20,18 @@ enum MeetingLink {
   }
 }
 
+/// Which event the island treats as "the next meeting".
+enum CalendarNextMeeting {
+  /// A block that has run this long already ("Focus time", "Working hours") steps aside for real meetings.
+  static let longBlock: TimeInterval = 4 * 3600
+
+  /// The earliest event that has not ended, skipping long blocks already in progress unless nothing else is left.
+  static func pick<Event>(_ events: [Event], now: Date, start: (Event) -> Date, end: (Event) -> Date) -> Event? {
+    let open = events.filter { end($0) > now }.sorted { start($0) < start($1) }
+    return open.first { start($0) > now || end($0).timeIntervalSince(start($0)) < longBlock } ?? open.first
+  }
+}
+
 struct CalendarMeeting: Identifiable, Equatable {
   let id: String
   let title: String
@@ -33,7 +45,7 @@ struct CalendarMeeting: Identifiable, Equatable {
 final class CalendarActivityModel: ObservableObject {
   static let shared = CalendarActivityModel()
   @Published private(set) var meeting: CalendarMeeting?
-  func setMeeting(_ value: CalendarMeeting?) { meeting = value }
+  func setMeeting(_ value: CalendarMeeting?) { if meeting != value { meeting = value } }
   @Published var status = "Connect Calendar to see your next meeting."
   @Published private(set) var isWorking = false
   /// The next two weeks of events and due reminders, grouped by day.
@@ -46,6 +58,10 @@ final class CalendarActivityModel: ObservableObject {
   private var store: EKEventStore { eventStore }
   private var timer: Timer?
   private var observer: NSObjectProtocol?
+  /// A sync posts store changes in bursts; they are folded into one refresh.
+  private var pendingStoreRefresh: Task<Void, Never>?
+  /// Join links found in event text, by event id and modification date, so a refresh doesn't rescan every note.
+  private var joinLinks: [String: (modified: Date?, url: URL?)] = [:]
   var enabled: Bool { AppSettings.shared.calendarActivityEnabled }
 
   func start() {
@@ -57,13 +73,34 @@ final class CalendarActivityModel: ObservableObject {
     observer = NotificationCenter.default.addObserver(
       forName: .EKEventStoreChanged, object: nil, queue: .main
     ) { [weak self] _ in
-      Task { @MainActor in self?.refresh() }
+      Task { @MainActor in self?.storeChanged() }
     }
+  }
+
+  private func storeChanged() {
+    pendingStoreRefresh?.cancel()
+    pendingStoreRefresh = Task { @MainActor [weak self] in
+      try? await Task.sleep(for: .seconds(1))
+      guard !Task.isCancelled else { return }
+      self?.refresh()
+    }
+  }
+
+  /// The meeting link in an event's URL, location or notes.
+  func joinURL(for event: EKEvent) -> URL? {
+    let key = event.eventIdentifier ?? event.calendarItemIdentifier
+    if let cached = joinLinks[key], cached.modified == event.lastModifiedDate { return cached.url }
+    let url = MeetingLink.find(in: [event.url?.absoluteString, event.location, event.notes].compactMap { $0 }.joined(separator: "\n"))
+    if joinLinks.count > 1000 { joinLinks = [:] }
+    joinLinks[key] = (event.lastModifiedDate, url)
+    return url
   }
 
   func stop() {
     timer?.invalidate()
     timer = nil
+    pendingStoreRefresh?.cancel()
+    pendingStoreRefresh = nil
     if let observer { NotificationCenter.default.removeObserver(observer) }
     observer = nil
   }
@@ -102,23 +139,25 @@ final class CalendarActivityModel: ObservableObject {
     let predicate = store.predicateForEvents(
       withStart: now.addingTimeInterval(-3600),
       end: now.addingTimeInterval(86_400), calendars: nil)
-    let next = store.events(matching: predicate).filter {
+    // The agenda first: the pinned countdown is checked against it below.
+    refreshAgenda(now: now)
+    let candidates = store.events(matching: predicate).filter {
       !$0.isAllDay && $0.endDate > now && $0.status != .canceled
         && !($0.attendees?.contains { $0.isCurrentUser && $0.participantStatus == .declined }
           ?? false)
-    }.sorted { $0.startDate < $1.startDate }.first
-    meeting = next.map {
+    }
+    let next = CalendarNextMeeting.pick(candidates, now: now, start: \.startDate, end: \.endDate)
+    let found = next.map {
       CalendarMeeting(
         id: $0.eventIdentifier ?? $0.calendarItemIdentifier,
         title: String(($0.title ?? "Meeting").prefix(200)),
         startsAt: $0.startDate, endsAt: $0.endDate, calendar: $0.calendar.title,
-        joinURL: MeetingLink.find(
-          in: [$0.url?.absoluteString, $0.location, $0.notes].compactMap { $0 }.joined(
-            separator: "\n")))
+        joinURL: joinURL(for: $0))
     }
-    applyPinned(now: now)
-    status = meeting == nil ? "No upcoming events in the next 24 hours." : "Calendar connected"
-    refreshAgenda(now: now)
+    // Assigned only on a change, so the 30 s pass doesn't redraw everything that watches the meeting.
+    setMeeting(pinnedMeeting(now: now) ?? found)
+    let message = meeting == nil ? "No upcoming events in the next 24 hours." : "Calendar connected"
+    if status != message { status = message }
   }
 
   /// The island shows a meeting from 10 minutes before it starts until it ends.

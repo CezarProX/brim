@@ -48,8 +48,12 @@ final class NotesModel: ObservableObject {
   @Published var selectedID: UUID?
   @Published private(set) var errorMessage: String?
   private let url: URL
+  /// Typing is written this long after the last keystroke; everything else is written at once.
+  private let saveDelay: Duration
+  private var pendingSave: Task<Void, Never>?
 
-  init(directory: URL? = nil) {
+  init(directory: URL? = nil, saveDelay: Duration = .milliseconds(500)) {
+    self.saveDelay = saveDelay
     let folder =
       directory
       ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -63,6 +67,10 @@ final class NotesModel: ObservableObject {
       }
     }
     selectedID = notes.first?.id
+    // Typing still waiting for its pause is written before the app quits.
+    _ = NotificationCenter.default.addObserver(
+      forName: NSApplication.willTerminateNotification, object: nil, queue: .main
+    ) { [weak self] _ in MainActor.assumeIsolated { self?.flush() } }
   }
 
   /// An unreadable notes file is moved aside, so the next save can't replace the only copy.
@@ -106,10 +114,11 @@ final class NotesModel: ObservableObject {
     next[index] = note
     // The note being edited floats to the top of its group, like the Notes app.
     next.remove(at: index)
-    save(Self.ordered([note] + next))
-    if text.count > Self.maximumLength {
-      errorMessage = "A note can hold up to \(Self.maximumLength.formatted()) characters. The text after that wasn’t saved."
-    }
+    notes = Self.ordered([note] + next)
+    guard text.count > Self.maximumLength else { return scheduleSave() }
+    // Written at once so the warning below isn't cleared by the delayed save.
+    save(notes)
+    errorMessage = "A note can hold up to \(Self.maximumLength.formatted()) characters. The text after that wasn’t saved."
   }
 
   func togglePin(_ id: UUID) {
@@ -151,8 +160,25 @@ final class NotesModel: ObservableObject {
     if selectedID == id { selectedID = notes.first?.id }
   }
 
+  /// Writes typing that is still waiting for its pause. Call when an editor closes.
+  func flush() {
+    guard pendingSave != nil else { return }
+    save(notes)
+  }
+
+  private func scheduleSave() {
+    pendingSave?.cancel()
+    pendingSave = Task { @MainActor [weak self, saveDelay] in
+      try? await Task.sleep(for: saveDelay)
+      guard !Task.isCancelled else { return }
+      self?.flush()
+    }
+  }
+
   private func save(_ next: [IslandNote]) {
     notes = next
+    pendingSave?.cancel()
+    pendingSave = nil
     do {
       try FileManager.default.createDirectory(
         at: url.deletingLastPathComponent(), withIntermediateDirectories: true)

@@ -46,6 +46,8 @@ struct CodingAgentSession: Equatable {
   var contextFraction: Double?
   /// The running tool is an edit, which finishes instantly: if it stalls it is waiting on a permission prompt.
   var approvalCandidate = false
+  /// Claude Code's own session file says the process is alive and busy: a long tool run, not a stale transcript.
+  var processBusy = false
 
   /// Turns a stalled edit into `needsInput`. Idempotent and time-dependent, so apply it to cached sessions too.
   func promotingStalledApproval(now: Date) -> CodingAgentSession {
@@ -99,7 +101,8 @@ struct CodingAgentSession: Equatable {
   func isLive(now: Date = .now) -> Bool {
     switch state {
     case .done, .waiting: now.timeIntervalSince(updated) < 60
-    default: now.timeIntervalSince(updated) < 300
+    // A busy process is trusted for an hour of silence; a reused pid can't keep a session up forever.
+    default: now.timeIntervalSince(updated) < (processBusy ? 3600 : 300)
     }
   }
 }
@@ -131,6 +134,7 @@ enum CodingAgentParser {
     var added = 0
     var removed = 0
     var currentFile: String?
+    var interrupted = false
     for line in lines {
       guard let object = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
         let type = object["type"] as? String, type == "user" || type == "assistant",
@@ -140,7 +144,9 @@ enum CodingAgentParser {
       let content = message["content"]
       if type == "user" {
         let isToolResult = (content as? [[String: Any]])?.contains { $0["type"] as? String == "tool_result" } ?? false
-        if !isToolResult { turns += 1 }
+        // Esc writes "[Request interrupted by user]" (or "... for tool use]"): the turn is over, not thinking.
+        interrupted = isInterruption(content)
+        if !isToolResult, !interrupted { turns += 1 }
         pendingTool = nil
         pendingName = nil
         lastRole = "user"
@@ -182,7 +188,7 @@ enum CodingAgentParser {
       state = .running(pendingTool)
       editCandidate = AgentLineCounter.needsApprovalWhenStalled(pendingName)
     } else if lastRole == "user" {
-      state = .thinking
+      state = interrupted ? .waiting : .thinking
     } else if lastStop == "end_turn" {
       state = .waiting
     } else {
@@ -194,6 +200,14 @@ enum CodingAgentParser {
       started: started, updated: modified, linesAdded: added, linesRemoved: removed, currentFile: currentFile)
     session.approvalCandidate = editCandidate
     return session.promotingStalledApproval(now: now)
+  }
+
+  private static func isInterruption(_ content: Any?) -> Bool {
+    let marker = "[Request interrupted by user"
+    if let text = content as? String { return text.hasPrefix(marker) }
+    return (content as? [[String: Any]])?.contains {
+      $0["type"] as? String == "text" && ($0["text"] as? String)?.hasPrefix(marker) == true
+    } ?? false
   }
 
   /// Seconds an unanswered edit tool must sit before it is treated as waiting for permission.
@@ -247,9 +261,11 @@ enum CodingAgentParser {
         let info = payload["info"] as? [String: Any]
         let usage = info?["total_token_usage"] as? [String: Any]
         total = usage?["total_tokens"] as? Int ?? total
-      case "task_complete":
+      case "task_complete", "turn_aborted":
+        // An interrupted turn never writes task_complete.
         complete = true
         pending = nil
+        approval = nil
       default: break
       }
     }
@@ -358,6 +374,8 @@ final class CodingAgentModel: ObservableObject {
   /// Parsed transcripts by path, reused until the file changes. Only touched on `queue`.
   private let cache = TranscriptCache()
   private var reading = false
+  /// Bumped by `stop()`, so a read still in flight can't bring the sessions back.
+  private var generation = 0
 
   var enabled: Bool { AppSettings.shared.codingAgentSkinEnabled }
 
@@ -373,6 +391,8 @@ final class CodingAgentModel: ObservableObject {
   func stop() {
     timer?.invalidate()
     timer = nil
+    generation += 1
+    reading = false
     sessions = []
     pinnedID = nil
     AgentUsageStore.shared.stop()
@@ -418,10 +438,11 @@ final class CodingAgentModel: ObservableObject {
     guard !reading else { return }
     reading = true
     let cache = cache
+    let generation = generation
     queue.async { [weak self] in
       let next = Self.readAll(cache: cache)
       Task { @MainActor in
-        guard let self else { return }
+        guard let self, self.generation == generation else { return }
         self.reading = false
         if self.sessions != next {
           let fresh = Self.newlyNeedingAttention(previous: self.sessions, next: next)
@@ -438,13 +459,38 @@ final class CodingAgentModel: ObservableObject {
   nonisolated static func readAll(now: Date = .now, cache: TranscriptCache = TranscriptCache()) -> [CodingAgentSession] {
     let home = FileManager.default.homeDirectoryForCurrentUser
     let settings = AppSettings.shared
-    let candidates =
-      (settings.agentEnabled("claude")
-        ? recentFiles(in: home.appendingPathComponent(".claude/projects"), depth: 2).map { ($0, CodingAgentSession.Tool.claude) } : [])
-      + (settings.agentEnabled("codex")
-        ? recentFiles(in: home.appendingPathComponent(".codex/sessions"), depth: 4).map { ($0, CodingAgentSession.Tool.codex) } : [])
+    let others = AgentSources.readAll(now: now, home: home, settings: settings)
+    let roots: [(URL, Int, CodingAgentSession.Tool)] =
+      (settings.agentEnabled("claude") ? [(home.appendingPathComponent(".claude/projects"), 2, .claude)] : [])
+      + (settings.agentEnabled("codex") ? [(home.appendingPathComponent(".codex/sessions"), 4, .codex)] : [])
+    let processes = settings.agentEnabled("claude") ? CodingAgentLocator.processes() : [:]
+    let busy = Set(processes.filter { $0.value.alive && $0.value.busy }.keys)
+    let keep = { (url: URL, modified: Date, tool: CodingAgentSession.Tool) in
+      now.timeIntervalSince(modified) < 300
+        || (tool == .claude && busy.contains(url.deletingPathExtension().lastPathComponent))
+    }
+    // The whole tree is walked only when a folder changed (a new transcript) or every 30 s; in between,
+    // only the transcripts the last walk found are checked again.
+    let since = cache.lastWalk ?? .distantPast
+    let walk = shouldWalk(
+      sinceLastWalk: now.timeIntervalSince(since),
+      treeChanged: roots.contains { treeChanged(in: $0.0, depth: $0.1, since: since) })
+    let candidates: [(Recent, CodingAgentSession.Tool)]
+    if walk {
+      cache.lastWalk = now
+      candidates = roots.flatMap { root, depth, tool in
+        recentTranscripts(in: root, depth: depth, now: now) { keep($0, $1, tool) }.map { ($0, tool) }
+      }
+      cache.watched = candidates.map { ($0.0.url, $0.1) }
+    } else {
+      candidates = cache.watched.compactMap { url, tool in
+        guard let modified = try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
+          keep(url, modified, tool)
+        else { return nil }
+        return (Recent(url: url, modified: modified), tool)
+      }
+    }
     let recent = candidates
-      .filter { now.timeIntervalSince($0.0.modified) < 300 }
       .sorted { $0.0.modified > $1.0.modified }
       .prefix(maxSessions * 2)
     let paths = Set(recent.map(\.0.url.path))
@@ -460,17 +506,52 @@ final class CodingAgentModel: ObservableObject {
         cache.entries[file.url.path] = (file.modified, session)
         return session
       }
+    let live = applyingProcesses(transcripts, processes: processes, tracked: cache.tracked)
       .filter { $0.isLive(now: now) }
-    return (transcripts + AgentSources.readAll(now: now, home: home, settings: settings))
+    cache.tracked = cache.tracked.union(processes.keys).intersection(Set(transcripts.map(\.sessionID)))
+    return finish(live + others, now: now)
+  }
+
+  nonisolated private static func finish(_ sessions: [CodingAgentSession], now: Date) -> [CodingAgentSession] {
+    sessions
       .filter { $0.isLive(now: now) }
       .sorted { $0.updated > $1.updated }
       .prefix(maxSessions)
       .map { $0 }
   }
 
+  /// Seconds between full walks of the transcript trees. A resumed old transcript is found within this.
+  nonisolated static let walkInterval: TimeInterval = 30
+
+  nonisolated static func shouldWalk(sinceLastWalk: TimeInterval, treeChanged: Bool) -> Bool {
+    treeChanged || sinceLastWalk >= walkInterval
+  }
+
+  /// Claude Code sessions checked against their process. A busy process keeps a quiet transcript live
+  /// (a long build); a dead one, or one whose session file went away, ends the session at once.
+  nonisolated static func applyingProcesses(
+    _ sessions: [CodingAgentSession], processes: [String: CodingAgentProcess], tracked: Set<String>
+  ) -> [CodingAgentSession] {
+    sessions.compactMap { session in
+      guard session.tool == .claude else { return session }
+      guard let process = processes[session.sessionID] else {
+        return tracked.contains(session.sessionID) ? nil : session
+      }
+      guard process.alive else { return nil }
+      var copy = session
+      copy.processBusy = process.busy
+      return copy
+    }
+  }
+
   /// Transcripts parsed on the reading queue, so an unchanged file isn't re-read every poll.
   final class TranscriptCache: @unchecked Sendable {
     var entries: [String: (modified: Date, session: CodingAgentSession?)] = [:]
+    /// When the transcript trees were last walked, and the transcripts that walk found.
+    var lastWalk: Date?
+    var watched: [(URL, CodingAgentSession.Tool)] = []
+    /// Sessions seen with a process file; when the file disappears the process has exited.
+    var tracked: Set<String> = []
   }
 
   nonisolated private static func parse(_ file: Recent, tool: CodingAgentSession.Tool) -> CodingAgentSession? {
@@ -486,25 +567,47 @@ final class CodingAgentModel: ObservableObject {
     return session
   }
 
-  private struct Recent { let url: URL; let modified: Date }
+  struct Recent { let url: URL; let modified: Date }
 
-  nonisolated private static func recentFiles(in root: URL, depth: Int) -> [Recent] {
+  /// `.jsonl` transcripts down to `depth` that `keep` accepts. Folders at `depth` (a session's subagent and
+  /// tool output) are not entered, so a long history doesn't make every poll stat thousands of files.
+  nonisolated static func recentTranscripts(
+    in root: URL, depth: Int, now: Date, keep: (URL, Date) -> Bool
+  ) -> [Recent] {
     guard
       let enumerator = FileManager.default.enumerator(
-        at: root, includingPropertiesForKeys: [.contentModificationDateKey],
+        at: root, includingPropertiesForKeys: [.contentModificationDateKey, .isDirectoryKey],
         options: [.skipsHiddenFiles, .skipsPackageDescendants])
     else { return [] }
     var result: [Recent] = []
-    let cutoff = Date().addingTimeInterval(-300)
     for case let url as URL in enumerator {
-      if enumerator.level > depth { enumerator.skipDescendants(); continue }
-      guard url.pathExtension == "jsonl",
-        let modified = try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
-        modified > cutoff
+      let values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .isDirectoryKey])
+      if values?.isDirectory == true {
+        if enumerator.level >= depth { enumerator.skipDescendants() }
+        continue
+      }
+      guard url.pathExtension == "jsonl", let modified = values?.contentModificationDate, keep(url, modified)
       else { continue }
       result.append(Recent(url: url, modified: modified))
     }
     return result
+  }
+
+  /// Whether a folder above the transcripts changed after `since`. Creating a transcript touches its folder,
+  /// appending to one doesn't, so this spots new sessions only; the periodic walk finds resumed ones.
+  nonisolated static func treeChanged(in root: URL, depth: Int, since: Date) -> Bool {
+    let keys: [URLResourceKey] = [.contentModificationDateKey, .isDirectoryKey]
+    if let modified = try? root.resourceValues(forKeys: Set(keys)).contentModificationDate, modified > since { return true }
+    guard
+      let enumerator = FileManager.default.enumerator(
+        at: root, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles, .skipsPackageDescendants])
+    else { return false }
+    for case let url as URL in enumerator {
+      guard let values = try? url.resourceValues(forKeys: Set(keys)), values.isDirectory == true else { continue }
+      if enumerator.level >= depth - 1 { enumerator.skipDescendants() }
+      if let modified = values.contentModificationDate, modified > since { return true }
+    }
+    return false
   }
 
   /// Reads only the start of a transcript, dropping the last partial line.
@@ -531,6 +634,14 @@ final class CodingAgentModel: ObservableObject {
   }
 }
 
+/// What Claude Code's session file says about the process behind a session.
+struct CodingAgentProcess: Equatable {
+  let pid: Int32
+  /// The file's `status` is "busy" while the agent works; "idle" when it waits for the user.
+  let busy: Bool
+  let alive: Bool
+}
+
 /// Finds the app a Claude Code session runs in (Antigravity, VS Code, Terminal, Claude), to bring it forward.
 enum CodingAgentLocator {
   static let sessionsFolder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/sessions")
@@ -546,6 +657,22 @@ enum CodingAgentLocator {
       return Int32(pid)
     }
     return nil
+  }
+
+  /// Every `~/.claude/sessions/<pid>.json`, by session ID: whether that process still runs and is busy.
+  static func processes(in folder: URL = sessionsFolder) -> [String: CodingAgentProcess] {
+    let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+    var result: [String: CodingAgentProcess] = [:]
+    for file in files where file.pathExtension == "json" {
+      guard let data = try? Data(contentsOf: file), data.count < 65_536,
+        let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+        let session = object["sessionId"] as? String, let pid = object["pid"] as? Int, pid > 1, pid <= Int(Int32.max)
+      else { continue }
+      // kill(pid, 0) only checks that the process exists; EPERM means it exists under another user.
+      let alive = kill(Int32(pid), 0) == 0 || errno == EPERM
+      result[session] = CodingAgentProcess(pid: Int32(pid), busy: object["status"] as? String == "busy", alive: alive)
+    }
+    return result
   }
 
   /// The nearest ancestor process that is a regular app.

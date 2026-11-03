@@ -97,6 +97,70 @@ struct CodingAgentParserTests {
     #expect(CodingAgentModel.pick(sessions, pinned: nil)?.id == "a")
   }
 
+  @Test func claudeInterruptedByTheUserIsWaitingNotThinking() throws {
+    for marker in ["[Request interrupted by user]", "[Request interrupted by user for tool use]"] {
+      let lines = [
+        line(["type": "user", "message": ["role": "user", "content": "build it"]]),
+        line(["type": "assistant", "message": [
+          "role": "assistant", "stop_reason": "tool_use",
+          "content": [["type": "tool_use", "name": "Bash", "input": ["command": "swift build"]]],
+        ]]),
+        line(["type": "user", "message": ["role": "user", "content": [["type": "text", "text": marker]]]]),
+      ]
+      let session = try #require(CodingAgentParser.claude(lines: lines, modified: .now))
+      #expect(session.state == .waiting)
+      #expect(session.turns == 1)
+    }
+  }
+
+  @Test func codexAbortedTurnIsWaiting() throws {
+    let lines = [
+      line(["payload": ["type": "user_message", "message": "go"]]),
+      line(["payload": ["type": "function_call", "name": "shell"]]),
+      line(["payload": ["type": "turn_aborted", "reason": "interrupted"]]),
+    ]
+    let session = try #require(CodingAgentParser.codex(lines: lines, modified: .now))
+    #expect(session.state == .waiting)
+  }
+
+  @Test func theSessionProcessDecidesLiveness() {
+    let long = session("/p/long.jsonl", ago: 900, state: .running("Running swift test"))
+    let quit = session("/p/quit.jsonl", ago: 5)
+    let exited = session("/p/exited.jsonl", ago: 5)
+    let plain = session("/p/plain.jsonl", ago: 5)
+    let processes = [
+      "long": CodingAgentProcess(pid: 1, busy: true, alive: true),
+      "quit": CodingAgentProcess(pid: 2, busy: true, alive: false),
+    ]
+    let result = CodingAgentModel.applyingProcesses(
+      [long, quit, exited, plain], processes: processes, tracked: ["long", "quit", "exited"])
+    // A long tool run stays while its process is busy; a dead or vanished process ends the session.
+    #expect(result.map(\.id) == ["/p/long.jsonl", "/p/plain.jsonl"])
+    #expect(result[0].isLive())
+    #expect(!long.isLive())
+  }
+
+  @Test func theTreeIsWalkedOnlyWhenAFolderChangedOrEvery30Seconds() {
+    #expect(!CodingAgentModel.shouldWalk(sinceLastWalk: 3, treeChanged: false))
+    #expect(CodingAgentModel.shouldWalk(sinceLastWalk: 3, treeChanged: true))
+    #expect(CodingAgentModel.shouldWalk(sinceLastWalk: 31, treeChanged: false))
+  }
+
+  @Test func recentFilesSkipsWhatIsBelowTheDepth() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("agents-\(UUID())")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let project = root.appendingPathComponent("proj")
+    let nested = project.appendingPathComponent("session/subagents")
+    try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
+    try Data("{}".utf8).write(to: project.appendingPathComponent("session.jsonl"))
+    try Data("{}".utf8).write(to: nested.appendingPathComponent("agent.jsonl"))
+    let found = CodingAgentModel.recentTranscripts(in: root, depth: 2, now: .now) { _, _ in true }
+    #expect(found.map(\.url.lastPathComponent) == ["session.jsonl"])
+    // A tree whose folders haven't changed since the last walk is reported as unchanged.
+    #expect(CodingAgentModel.treeChanged(in: root, depth: 2, since: .now.addingTimeInterval(60)) == false)
+    #expect(CodingAgentModel.treeChanged(in: root, depth: 2, since: .now.addingTimeInterval(-60)))
+  }
+
   @Test func pinFallsBackWhenItsSessionEnds() {
     let sessions = [session("a", ago: 1), session("b", ago: 90, state: .waiting)]
     #expect(CodingAgentModel.pick(sessions, pinned: "b")?.id == "a")

@@ -40,7 +40,11 @@ enum MessagesReply {
     lines.flatMap { ["-e", $0] } + ["--", recipient, text]
   }
 
-  enum Failure: Error, Equatable { case empty, scriptFailed(String) }
+  enum Failure: Error, Equatable { case empty, scriptFailed(String), timedOut }
+
+  /// A send that takes longer is stopped: an unresponsive Messages or a hidden Automation prompt
+  /// would otherwise keep the reply bar busy until Brim is relaunched.
+  static let timeout: TimeInterval = 20
 
   /// Runs on a background queue; completion is delivered on the main queue.
   static func send(_ text: String, to recipient: String, completion: @escaping (Result<Void, Failure>) -> Void) {
@@ -60,7 +64,7 @@ enum MessagesReply {
   }
 
   /// Returns stdout. Exposed so tests can verify argument passing with a harmless script.
-  static func runCapturing(arguments: [String]) -> Result<String, Failure> {
+  static func runCapturing(arguments: [String], timeout: TimeInterval = timeout) -> Result<String, Failure> {
     let process = Process()
     process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
     process.arguments = arguments
@@ -68,7 +72,11 @@ enum MessagesReply {
     process.standardOutput = out
     process.standardError = err
     do { try process.run() } catch { return .failure(.scriptFailed(error.localizedDescription)) }
+    let killer = DispatchWorkItem { if process.isRunning { process.terminate() } }
+    DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: killer)
     process.waitUntilExit()
+    killer.cancel()
+    if process.terminationReason == .uncaughtSignal { return .failure(.timedOut) }
     let stdout = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
     guard process.terminationStatus == 0 else {
       let message = String(decoding: err.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)

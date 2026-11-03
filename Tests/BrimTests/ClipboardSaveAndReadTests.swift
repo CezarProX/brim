@@ -42,6 +42,9 @@ struct ClipboardSaveAndReadTests {
         #expect(store.saveCount == baseline)
         try await Task.sleep(for: .milliseconds(600))
         #expect(store.saveCount == baseline + 1)
+        // The delayed write runs on the I/O queue; flushing with nothing pending waits for it.
+        store.flushPendingSave()
+        #expect(store.saveCount == baseline + 1)
         #expect(ClipboardStore(directory: root, pasteboard: pasteboard).entries.count == 2)
     }
 
@@ -84,5 +87,39 @@ struct ClipboardSaveAndReadTests {
         copy("this is far too long", to: pasteboard)
         let big = await ClipboardSnapshotReader.run(timeout: 2) { reader.read(box) }
         #expect(big == nil)
+    }
+
+    @Test func pinningWhileACopyIsReadKeepsTheCopy() async throws {
+        let root = directory(), pasteboard = board()
+        defer { try? FileManager.default.removeItem(at: root); pasteboard.releaseGlobally() }
+        let reader = ClipboardSnapshotReader(maxImageBytes: 1024, maxTextBytes: 1024)
+        let store = ClipboardStore(
+            directory: root, pasteboard: pasteboard,
+            readSnapshot: { box in Thread.sleep(forTimeInterval: 0.3); return reader.read(box) })
+        store.start()
+        defer { store.stop() }
+        copy("first", to: pasteboard)
+        await store.captureChange()
+        let first = try #require(store.entries.first)
+        copy("second", to: pasteboard)
+        let capture = Task { await store.captureChange() }
+        try await Task.sleep(for: .milliseconds(80))
+        #expect(store.setPinned(first, true))
+        await capture.value
+        #expect(store.entries.compactMap(\.text).contains("second"))
+    }
+
+    @Test func noLimitStillCapsTheEntryCount() throws {
+        let root = directory(), pasteboard = board()
+        defer { try? FileManager.default.removeItem(at: root); pasteboard.releaseGlobally() }
+        let settings = DropletRender.isolatedSettings()
+        settings.clipboardHistoryLimit = 0
+        let store = ClipboardStore(directory: root, pasteboard: pasteboard, settings: settings)
+        let items = (0...ClipboardStore.unlimitedCount).map {
+            ClipboardImportItem(text: "item \($0)", date: Date(timeIntervalSince1970: TimeInterval($0)),
+                                copies: 1, isPinned: false, sourceApp: nil)
+        }
+        store.importItems(items)
+        #expect(store.entries.count == ClipboardStore.unlimitedCount)
     }
 }

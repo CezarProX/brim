@@ -2784,3 +2784,9 @@
 /* Media, HUD and lock screen */
 "Couldn't reach lyrics" = "Versurile nu pot fi încărcate";
 "Music could not list your playlists." = "Music nu a putut afișa playlisturile.";
+
+/* Productivity, clipboard, agents */
+"No limit (up to 5,000 entries and 100 MB)" = "Fără limită (până la 5.000 de intrări și 100 MB)";
+"This note changed in Obsidian. The newer version is shown; your last edit here wasn’t saved." = "Notița s-a schimbat în Obsidian. Se vede versiunea nouă; ultima ta modificare de aici nu a fost salvată.";
+"Open Things to see today’s to-dos." = "Deschide Things ca să vezi sarcinile de azi.";
+"Open Notes to sync with Apple Notes." = "Deschide Note ca să sincronizezi cu Notele Apple.";
