@@ -23,6 +23,9 @@ final class LiquidPlayerController: NSObject, ObservableObject {
     private var isDropDown = false
     private var hideTimer: Timer?
     private var gestureVelocity: CGFloat = 0
+    /// Off while the card is being pulled out of the notch: those moves are not a place the user chose.
+    private var remembersMoves = true
+    private var originSave: Timer?
     private let model: NowPlayingModel
 
     override init() {
@@ -59,6 +62,12 @@ final class LiquidPlayerController: NSObject, ObservableObject {
         hideTimer?.invalidate()
         if let scrollMonitor { NSEvent.removeMonitor(scrollMonitor) }
         scrollMonitor = nil
+        if let window {
+            NotificationCenter.default.removeObserver(self, name: NSWindow.didMoveNotification, object: window)
+            if originSave != nil { saveOrigin() }
+        }
+        originSave?.invalidate()
+        originSave = nil
         window?.orderOut(nil)
         window = nil
         let wasVisible = isVisible
@@ -72,6 +81,7 @@ final class LiquidPlayerController: NSObject, ObservableObject {
         height = LiquidPlayerPolicy.size(for: kind).height
         panel = .cover
         isDropDown = dropDown
+        remembersMoves = true
         let window = LiquidPlayerWindow()
         window.level = AppSettings.shared.liquidPlayerFloatsOverApps
             ? .floating : NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)) + 1)
@@ -97,8 +107,20 @@ final class LiquidPlayerController: NSObject, ObservableObject {
         return LiquidPlayerPolicy.frame(topLeft: topLeft, size: size, in: screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1440, height: 900))
     }
 
+    /// Every frame of a drag or a settle posts a move; the origin is written once the window rests,
+    /// so UserDefaults (and everything observing it) is not hit at mouse rate.
     @objc private func windowMoved() {
-        guard let window, !isDropDown else { return }
+        guard window != nil, !isDropDown, remembersMoves else { return }
+        originSave?.invalidate()
+        originSave = Timer.scheduledTimer(withTimeInterval: 0.3, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.saveOrigin() }
+        }
+    }
+
+    private func saveOrigin() {
+        originSave?.invalidate()
+        originSave = nil
+        guard let window, !isDropDown, remembersMoves else { return }
         AppSettings.shared.liquidPlayerOrigin = CGPoint(x: window.frame.minX, y: window.frame.maxY)
     }
 
@@ -123,6 +145,7 @@ final class LiquidPlayerController: NSObject, ObservableObject {
         present(kind: .player, topLeft: LiquidPopOutDrag.topLeft(pointer: pointer, width: LiquidPlayerPolicy.size(for: .player).width),
                 dropDown: false)
         dragProgress = 0
+        remembersMoves = false
         window?.level = .popUpMenu
         window?.ignoresMouseEvents = true
         popDrag = PopDrag(start: start, last: pointer, lastTime: ProcessInfo.processInfo.systemUptime)
@@ -178,6 +201,9 @@ final class LiquidPlayerController: NSObject, ObservableObject {
         }
         window.level = AppSettings.shared.liquidPlayerFloatsOverApps
             ? .floating : NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)) + 1)
+        // Kept: where the card was dropped is where it lives now.
+        remembersMoves = true
+        saveOrigin()
         withAnimation(reduce ? nil : .spring(response: 0.38, dampingFraction: 0.78)) { dragProgress = 1 }
         settle(on: LiquidPopOutDrag.settledSize(height: height, velocity: drag.velocity))
     }
