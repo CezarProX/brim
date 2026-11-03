@@ -40,6 +40,9 @@ final class CleanerModel: ObservableObject {
   let home: URL
   private let trasher: (URL) throws -> Void
   private var scanTask: Task<Void, Never>?
+  /// `isRunning` is read live, so redraw when any app launches or quits (quitting the chosen
+  /// app unblocks "Move to Trash" right away).
+  private let appWatcher = CleanerAppWatcher()
 
   init(
     home: URL = FileManager.default.homeDirectoryForCurrentUser, apps: [InstalledApp]? = nil,
@@ -47,6 +50,7 @@ final class CleanerModel: ObservableObject {
   ) {
     self.home = home
     self.trasher = trasher
+    appWatcher.onChange = { [weak self] in self?.objectWillChange.send() }
     if let apps {
       self.apps = apps
       appsLoaded = true
@@ -107,9 +111,10 @@ final class CleanerModel: ObservableObject {
     scanTask?.cancel()
     isScanning = true
     let home = self.home
+    let others = Set(apps.filter { $0.url != app.url }.compactMap(\.bundleID))
     scanTask = Task {
       let (found, appBytes) = await Task.detached(priority: .userInitiated) {
-        let leftovers = CleanerMatcher.find(appName: app.name, bundleID: app.bundleID, home: home)
+        let leftovers = CleanerMatcher.find(appName: app.name, bundleID: app.bundleID, home: home, otherBundleIDs: others)
         let sized = leftovers.map { CleanerItem(leftover: $0, size: CleanerScanner.size(of: $0.url)) }
         return (sized, CleanerScanner.size(of: app.url))
       }.value
@@ -235,4 +240,21 @@ final class CleanerModel: ObservableObject {
       includeApp = false
     }
   }
+}
+
+/// Calls `onChange` on the main thread whenever an app launches or quits.
+private final class CleanerAppWatcher {
+  var onChange: @MainActor () -> Void = {}
+  private var tokens: [NSObjectProtocol] = []
+
+  init() {
+    let center = NSWorkspace.shared.notificationCenter
+    tokens = [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification].map {
+      center.addObserver(forName: $0, object: nil, queue: .main) { [weak self] _ in
+        MainActor.assumeIsolated { self?.onChange() }
+      }
+    }
+  }
+
+  deinit { tokens.forEach(NSWorkspace.shared.notificationCenter.removeObserver) }
 }
