@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Testing
 
@@ -73,5 +74,49 @@ struct EmojiPickerTests {
     #expect(model.selection == 0)
     model.move(dx: 0, dy: 1)
     #expect(model.selection == model.columns)
+  }
+}
+
+/// The short-lived pasteboard writes behind emoji and snippet pastes must stay out of history.
+@MainActor
+struct TransientPasteboardTests {
+  private func board() -> NSPasteboard { NSPasteboard(name: .init("qs-transient-\(UUID().uuidString)")) }
+
+  private func types(_ board: NSPasteboard) -> [String] {
+    ((board.types ?? []) + (board.pasteboardItems ?? []).flatMap(\.types)).map(\.rawValue)
+  }
+
+  @Test func theTemporaryItemIsSkippedByHistoryEvenWithPrivacyFiltersOff() {
+    let board = board()
+    TransientPasteboard.writeTemporary("😀", to: board)
+    var policy = ClipboardPolicy()
+    policy.skipSensitive = false
+    #expect(board.string(forType: .string) == "😀")
+    #expect(policy.shouldSkip(types: types(board), frontmost: nil))
+  }
+
+  @Test func theRestoredClipboardIsTheUsersAndIsNotRecordedAgain() {
+    let board = board()
+    board.clearContents()
+    board.setString("my copy", forType: .string)
+    let saved = TransientPasteboard.snapshot(board)
+    let written = TransientPasteboard.writeTemporary("snippet", to: board)
+    #expect(TransientPasteboard.restore(saved, to: board, ifUnchangedSince: written))
+    #expect(board.string(forType: .string) == "my copy")
+    var policy = ClipboardPolicy()
+    policy.skipSensitive = false
+    #expect(policy.shouldSkip(types: types(board), frontmost: nil))
+  }
+
+  @Test func aCopyMadeDuringThePasteIsNotOverwritten() {
+    let board = board()
+    board.clearContents()
+    board.setString("old", forType: .string)
+    let saved = TransientPasteboard.snapshot(board)
+    let written = TransientPasteboard.writeTemporary("😀", to: board)
+    board.clearContents()
+    board.setString("new copy", forType: .string)
+    #expect(!TransientPasteboard.restore(saved, to: board, ifUnchangedSince: written))
+    #expect(board.string(forType: .string) == "new copy")
   }
 }

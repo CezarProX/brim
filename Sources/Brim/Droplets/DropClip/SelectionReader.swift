@@ -76,7 +76,7 @@ enum SelectionReader {
 
   private static func copySelection() async -> String? {
     let board = NSPasteboard.general
-    let saved = snapshot(board)
+    let saved = TransientPasteboard.snapshot(board)
     let before = board.changeCount
     postCommandC()
     var copied: String?
@@ -87,22 +87,10 @@ enum SelectionReader {
         break
       }
     }
-    if board.changeCount != before { restore(saved, to: board) }
+    let after = board.changeCount
+    // Marked as restored, so the clipboard history does not record the user's old copy again.
+    if after != before { TransientPasteboard.restore(saved, to: board, ifUnchangedSince: after) }
     return copied
-  }
-
-  private static func snapshot(_ board: NSPasteboard) -> [[(NSPasteboard.PasteboardType, Data)]] {
-    (board.pasteboardItems ?? []).map { item in item.types.compactMap { type in item.data(forType: type).map { (type, $0) } } }
-  }
-
-  private static func restore(_ saved: [[(NSPasteboard.PasteboardType, Data)]], to board: NSPasteboard) {
-    board.clearContents()
-    let items = saved.map { entries -> NSPasteboardItem in
-      let item = NSPasteboardItem()
-      for (type, data) in entries { item.setData(data, forType: type) }
-      return item
-    }
-    if !items.isEmpty { board.writeObjects(items) }
   }
 
   private static func postCommandC() {
