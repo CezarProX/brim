@@ -2,7 +2,8 @@ import AppKit
 import Foundation
 
 /// Installed applications for the launcher and for Cleaner. Scanning is cheap (two directory
-/// levels) and runs off the main thread; the list is cached until `refresh()`.
+/// levels) and runs off the main thread; the list is reused for `maxAge` seconds, so apps
+/// installed or removed while Brim runs show up the next time the launcher opens.
 struct InstalledApp: Identifiable, Hashable, Sendable {
   let name: String
   let url: URL
@@ -12,7 +13,14 @@ struct InstalledApp: Identifiable, Hashable, Sendable {
 
 actor InstalledApps {
   static let shared = InstalledApps()
-  private var cache: [InstalledApp]?
+  private var cache: (apps: [InstalledApp], at: Date)?
+  private let roots: [URL]
+  private let maxAge: TimeInterval
+
+  init(roots: [URL] = InstalledApps.roots(), maxAge: TimeInterval = 60) {
+    self.roots = roots
+    self.maxAge = maxAge
+  }
 
   static func roots(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> [URL] {
     [
@@ -22,10 +30,10 @@ actor InstalledApps {
     ]
   }
 
-  func all(forceRefresh: Bool = false) -> [InstalledApp] {
-    if let cache, !forceRefresh { return cache }
-    let found = Self.scan(roots: Self.roots())
-    cache = found
+  func all(forceRefresh: Bool = false, now: Date = .now) -> [InstalledApp] {
+    if let cache, !forceRefresh, now.timeIntervalSince(cache.at) < maxAge { return cache.apps }
+    let found = Self.scan(roots: roots)
+    cache = (found, now)
     return found
   }
 
@@ -112,13 +120,13 @@ final class ThunderFileSearch {
 enum ThunderSystemRunner {
   /// Runs a system command; returns an error text to show, or nil on success.
   @MainActor
-  static func run(_ command: ThunderSystemCommand) -> String? {
+  static func run(_ command: ThunderSystemCommand) async -> String? {
     switch command {
     case .sleepDisplay: return runProcess("/usr/bin/pmset", ["displaysleepnow"])
     case .lockScreen: return lockScreen()
-    case .emptyTrash: return script("tell application \"Finder\" to empty the trash")
+    case .emptyTrash: return await script("tell application \"Finder\" to empty the trash", timeout: 120)
     case .toggleDarkMode:
-      return script(
+      return await script(
         "tell application \"System Events\" to tell appearance preferences to set dark mode to not dark mode")
     }
   }
@@ -135,10 +143,15 @@ enum ThunderSystemRunner {
     }
   }
 
-  private static func script(_ source: String) -> String? {
-    var error: NSDictionary?
-    NSAppleScript(source: source)?.executeAndReturnError(&error)
-    return (error?[NSAppleScript.errorMessage] as? String)
+  /// Through `osascript`, off the main thread: emptying a big Trash or the first Automation
+  /// prompt would otherwise freeze the island until it returns.
+  private static func script(_ source: String, timeout: TimeInterval = 30) async -> String? {
+    guard let result = await DropletProcess.run("/usr/bin/osascript", ["-e", source], timeout: timeout) else {
+      return L10n.tr("Couldn’t run the command.")
+    }
+    guard result.status != 0 else { return nil }
+    let message = result.output.trimmingCharacters(in: .whitespacesAndNewlines)
+    return message.isEmpty ? L10n.tr("Couldn’t run the command.") : message
   }
 
   /// `SACLockScreenImmediate` from the login framework, loaded at runtime; falls back to ⌃⌘Q.

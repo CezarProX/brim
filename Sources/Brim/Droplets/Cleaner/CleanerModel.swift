@@ -92,7 +92,8 @@ final class CleanerModel: ObservableObject {
   }
 
   func loadApps() async {
-    apps = await InstalledApps.shared.all()
+    // Always a fresh scan: Cleaner must not list an app that was already removed.
+    apps = await InstalledApps.shared.all(forceRefresh: true)
     appsLoaded = true
   }
 

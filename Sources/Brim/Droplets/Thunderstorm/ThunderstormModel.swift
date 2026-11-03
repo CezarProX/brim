@@ -108,10 +108,12 @@ final class ThunderstormModel: ObservableObject {
       if let entry = store.entries.first(where: { $0.id == id }) { _ = store.copy(entry) }
       onDismiss()
     case .system(let command):
-      if let error = ThunderSystemRunner.run(command) {
-        notice = error
-      } else {
-        onDismiss()
+      Task { [weak self] in
+        if let error = await ThunderSystemRunner.run(command) {
+          self?.notice = error
+        } else {
+          self?.onDismiss()
+        }
       }
     }
   }
