@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import Foundation
 import Testing
 
@@ -56,6 +57,32 @@ struct FileTrayStoreTests {
     try FileManager.default.moveItem(at: moved, to: back)
     store.add([try file("b.txt")])
     #expect(store.displayURL(for: item).lastPathComponent == "back.txt")
+  }
+
+  @Test func refreshingLocationsRedrawsTheTray() throws {
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = FileTrayStore(directory: storage, flashes: nil)
+    store.add([try file("a.txt")])
+    let item = try #require(store.items.first)
+    _ = store.displayURL(for: item)
+    var changes = 0
+    let watch = store.objectWillChange.sink { changes += 1 }
+    defer { watch.cancel() }
+    // Called when the tray appears, after its first draw read the remembered locations.
+    store.refreshLocations()
+    #expect(changes == 1)
+  }
+
+  @Test func droppedCopiesInUseIncludeClipboardHistoryFiles() {
+    let tray = FileTrayItem(id: UUID(), addedAt: .now, bookmark: Data(), path: "/d/1/tray.png")
+    let basket = URL(fileURLWithPath: "/d/2/basket.png")
+    func entry(_ kind: ClipboardEntry.Kind, _ text: String) -> ClipboardEntry {
+      ClipboardEntry(id: UUID(), date: .now, kind: kind, text: text, fingerprint: text, byteCount: 0, pixelSize: nil)
+    }
+    let copied = entry(.file, "/d/3/copied.png\n/d/4/other.png")
+    let text = entry(.text, "/d/5/not-a-file.png")
+    let kept = FileTrayStore.droppedPathsInUse(tray: [tray], baskets: [basket], clipboard: [copied, text])
+    #expect(kept == ["/d/1/tray.png", "/d/2/basket.png", "/d/3/copied.png", "/d/4/other.png"])
   }
 
   @Test func addsExistingFilesOnceAndPersists() throws {

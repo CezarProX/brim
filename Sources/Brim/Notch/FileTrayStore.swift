@@ -129,7 +129,7 @@ final class FileTrayStore: ObservableObject {
     }
   }
 
-  /// Copies of dropped files (DroppedFileKeeper) that neither the tray nor a basket uses any more
+  /// Copies of dropped files (DroppedFileKeeper) that neither the tray, a basket nor the clipboard history uses any more
   /// are deleted, at launch and then once a day. Only the app-wide tray owns that folder, and the
   /// filmed demo, which swaps the real tray out meanwhile, never sweeps.
   private func sweepDroppedCopies(now: Date = .now) {
@@ -138,8 +138,15 @@ final class FileTrayStore: ObservableObject {
       lastDroppedSweep.map({ now.timeIntervalSince($0) >= DroppedFileKeeper.gracePeriod }) ?? true
     else { return }
     lastDroppedSweep = now
-    let keeping = Set(items.map(\.path) + FloatingBasketController.shared.heldURLs.map(\.path))
+    let keeping = Self.droppedPathsInUse(
+      tray: items, baskets: FloatingBasketController.shared.heldURLs, clipboard: ClipboardStore.shared.entries)
     Task.detached(priority: .utility) { DroppedFileKeeper.sweep(keeping: keeping, now: now) }
+  }
+
+  /// Paths the sweep must keep: tray items, files held in a basket, and files the clipboard
+  /// history (pinned entries included) still points to.
+  static func droppedPathsInUse(tray: [FileTrayItem], baskets: [URL], clipboard: [ClipboardEntry]) -> Set<String> {
+    Set(tray.map(\.path) + baskets.map(\.path) + clipboard.flatMap(\.fileURLs).map(\.path))
   }
 
   // MARK: Items
@@ -163,8 +170,12 @@ final class FileTrayStore: ObservableObject {
     return url
   }
 
-  /// Forgets the remembered locations, so files moved since show where they are now.
-  func refreshLocations() { resolved = [:] }
+  /// Forgets the remembered locations, so files moved since show where they are now. The tray
+  /// calls it once it appears, after its first draw read the old ones, so it is drawn again.
+  func refreshLocations() {
+    resolved = [:]
+    objectWillChange.send()
+  }
 
   func exists(_ item: FileTrayItem) -> Bool { files.fileExists(atPath: displayURL(for: item).path) }
 
