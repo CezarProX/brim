@@ -1937,7 +1937,6 @@
 "Switches" = "Comutatoare";
 "Symbols" = "Simboluri";
 "Sync with Apple Notes (“Brim” folder)" = "Sincronizează cu Notele Apple (folderul „Brim”)";
-"Sync with Apple Notes (“Brim” folder)" = "Sincronizează cu Notele Apple (folderul „Brim”)";
 "Synced lyrics above the player" = "Versuri sincronizate deasupra playerului";
 "Synced with Apple Notes" = "Sincronizat cu Notele Apple";
 "System" = "Sistem";
@@ -3215,8 +3214,6 @@
 "%lld W" = "%lld W";
 "%@ adapter" = "Adaptor de %@";
 "Charging slowly · %lld W is low for this Mac" = "Încărcare lentă · %lld W e puțin pentru acest Mac";
-"%lld hr" = "%lld h";
-"%lld hr %lld min" = "%lld h %lld min";
 "Microphone" = "Microfon";
 "In use" = "În uz";
 "since %@" = "de la %@";

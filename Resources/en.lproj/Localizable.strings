@@ -1937,7 +1937,6 @@
 "Switches" = "Switches";
 "Symbols" = "Symbols";
 "Sync with Apple Notes (“Brim” folder)" = "Sync with Apple Notes (“Brim” folder)";
-"Sync with Apple Notes (“Brim” folder)" = "Sync with Apple Notes (“Brim” folder)";
 "Synced lyrics above the player" = "Synced lyrics above the player";
 "Synced with Apple Notes" = "Synced with Apple Notes";
 "System" = "System";
@@ -3215,8 +3214,6 @@
 "%lld W" = "%lld W";
 "%@ adapter" = "%@ adapter";
 "Charging slowly · %lld W is low for this Mac" = "Charging slowly · %lld W is low for this Mac";
-"%lld hr" = "%lld hr";
-"%lld hr %lld min" = "%lld hr %lld min";
 "Microphone" = "Microphone";
 "In use" = "In use";
 "since %@" = "since %@";
