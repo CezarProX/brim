@@ -192,8 +192,19 @@ struct LocalSendConnectionHandler {
     switch await handlers.destination(session, file, token) {
     case .failure(let status): await send(status.code)
     case .success(let (url, declared)):
-      guard head.contentLength >= 0, Int64(head.contentLength) <= declared else { return await send(413) }
+      guard head.contentLength >= 0, Int64(head.contentLength) <= declared else {
+        // The destination already counted this upload as running; end it, or the session stays busy.
+        await handlers.fileFinished(session, file, false)
+        return await send(413)
+      }
       let stored = await stream(to: url, length: head.contentLength, leftover: leftover)
+      // "Receive files" went off while the body streamed: the file is not kept.
+      let receiving = await handlers.receiving()
+      guard !stored || receiving else {
+        try? FileManager.default.removeItem(at: url)
+        await handlers.fileFinished(session, file, false)
+        return await send(403)
+      }
       await handlers.fileFinished(session, file, stored)
       await send(stored ? 200 : 500)
     }
@@ -262,14 +273,21 @@ struct LocalSendConnectionHandler {
   private static func read(_ connection: NWConnection, timeout: TimeInterval?) async -> Data? {
     await withCheckedContinuation { continuation in
       let finished = Locked(false)
-      if let timeout {
-        DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
+      // Cancelled as soon as the read completes, so a fast upload does not leave one pending
+      // timer (holding the connection) per chunk.
+      let timer = timeout.map { timeout -> DispatchSourceTimer in
+        let timer = DispatchSource.makeTimerSource(queue: .global())
+        timer.schedule(deadline: .now() + timeout)
+        timer.setEventHandler {
           guard finished.setTrue() else { return }
           connection.cancel()
           continuation.resume(returning: nil)
         }
+        timer.resume()
+        return timer
       }
       connection.receive(minimumIncompleteLength: 1, maximumLength: 256 * 1024) { data, _, _, error in
+        timer?.cancel()
         guard finished.setTrue() else { return }
         continuation.resume(returning: error == nil && !(data?.isEmpty ?? true) ? data : nil)
       }

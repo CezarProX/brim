@@ -231,6 +231,96 @@ struct LocalSendLoopbackTests {
     #expect(closed)
   }
 
+  /// Upload calls the server saw: destinations handed out and files reported finished.
+  private final class UploadLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var began = 0
+    private var finished: [Bool] = []
+    var receiving = true
+    func begin() { lock.withLock { began += 1 } }
+    func finish(_ ok: Bool) { lock.withLock { finished.append(ok) } }
+    var snapshot: (began: Int, finished: [Bool]) { lock.withLock { (began, finished) } }
+  }
+
+  /// Sends one raw HTTPS request on loopback and returns the response text (nil after 5 s).
+  private static func rawRequest(port: UInt16, _ request: Data) async throws -> String? {
+    let queue = DispatchQueue(label: "qs-ls-raw")
+    let tls = NWProtocolTLS.Options()
+    sec_protocol_options_set_verify_block(tls.securityProtocolOptions, { _, _, complete in complete(true) }, queue)
+    let connection = NWConnection(
+      host: "127.0.0.1", port: try #require(NWEndpoint.Port(rawValue: port)), using: NWParameters(tls: tls))
+    defer { connection.cancel() }
+    connection.start(queue: queue)
+    connection.send(content: request, completion: .contentProcessed { _ in })
+    return await withCheckedContinuation { (continuation: CheckedContinuation<String?, Never>) in
+      let finished = Locked(false)
+      connection.receive(minimumIncompleteLength: 1, maximumLength: 4096) { data, _, _, _ in
+        if finished.setTrue() { continuation.resume(returning: data.map { String(decoding: $0, as: UTF8.self) }) }
+      }
+      queue.asyncAfter(deadline: .now() + 5) { if finished.setTrue() { continuation.resume(returning: nil) } }
+    }
+  }
+
+  private static func uploadHandlers(me: LocalSendDevice, to url: URL, declared: Int64, log: UploadLog) -> LocalSendServerHandlers {
+    var handlers = Self.handlers(me: me, inbox: url.deletingLastPathComponent())
+    handlers.destination = { _, _, _ in
+      log.begin()
+      return .success((url, declared))
+    }
+    handlers.fileFinished = { _, _, ok in log.finish(ok) }
+    handlers.receiving = { log.receiving }
+    return handlers
+  }
+
+  private static func uploadRequest(length: Int, body: String = "") -> Data {
+    let path = LocalSendCodec.uploadPath(sessionId: "s", fileId: "f", token: "t")
+    return Data("POST \(path) HTTP/1.1\r\nHost: x\r\nContent-Length: \(length)\r\n\r\n\(body)".utf8)
+  }
+
+  @Test func anOversizedUploadStillEndsTheUploadItBegan() async throws {
+    let material = try await LocalSendIdentity.load()
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("qs-ls-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let me = LocalSendModel.makeDevice(alias: "Test Receiver", fingerprint: material.fingerprint, port: 0)
+    let log = UploadLog()
+    let target = folder.appendingPathComponent("big.bin")
+    let server = LocalSendServer(handlers: Self.uploadHandlers(me: me, to: target, declared: 1, log: log))
+    let port = try await server.start(identity: material.identity)
+    defer { server.stop() }
+
+    let response = try await Self.rawRequest(port: port, Self.uploadRequest(length: 10))
+    #expect(response?.hasPrefix("HTTP/1.1 413") == true)
+    // The refused upload is reported, so the session is not left "uploading" (busy) forever.
+    let seen = log.snapshot
+    #expect(seen.began == 1 && seen.finished == [false])
+    #expect(!FileManager.default.fileExists(atPath: target.path))
+  }
+
+  @Test func switchingReceiveOffDuringAnUploadDoesNotKeepTheFile() async throws {
+    let material = try await LocalSendIdentity.load()
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("qs-ls-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let me = LocalSendModel.makeDevice(alias: "Test Receiver", fingerprint: material.fingerprint, port: 0)
+    let log = UploadLog()
+    let target = folder.appendingPathComponent("late.txt")
+    var handlers = Self.uploadHandlers(me: me, to: target, declared: 5, log: log)
+    // "Receive files" goes off once the upload has started.
+    handlers.destination = { _, _, _ in
+      log.begin()
+      log.receiving = false
+      return .success((target, 5))
+    }
+    let server = LocalSendServer(handlers: handlers)
+    let port = try await server.start(identity: material.identity)
+    defer { server.stop() }
+
+    let response = try await Self.rawRequest(port: port, Self.uploadRequest(length: 5, body: "hello"))
+    #expect(response?.hasPrefix("HTTP/1.1 200") == false)
+    #expect(!FileManager.default.fileExists(atPath: target.path))
+  }
+
   private static func handlers(me: LocalSendDevice, inbox: URL) -> LocalSendServerHandlers {
     let box = Box()
     return LocalSendServerHandlers(
@@ -277,6 +367,16 @@ struct LocalSendLimitsTests {
     #expect(!limiter.allows("10.0.0.2", now: now.addingTimeInterval(10)))
     #expect(limiter.allows("10.0.0.3", now: now.addingTimeInterval(10)))
     #expect(limiter.allows("10.0.0.2", now: now.addingTimeInterval(31)))
+  }
+
+  @Test func aSenderHangingUpOnceCanAskAgainButNotOverAndOver() {
+    let now = Date(timeIntervalSince1970: 1_000)
+    var limiter = LocalSendPromptLimiter(cooldown: 30)
+    limiter.recordWithdrawal("10.0.0.2", now: now)
+    #expect(limiter.allows("10.0.0.2", now: now.addingTimeInterval(1)))
+    limiter.recordWithdrawal("10.0.0.2", now: now.addingTimeInterval(2))
+    #expect(!limiter.allows("10.0.0.2", now: now.addingTimeInterval(3)))
+    #expect(limiter.allows("10.0.0.2", now: now.addingTimeInterval(33)))
   }
 
   @Test func connectionGateCapsConcurrentConnections() {
@@ -365,6 +465,26 @@ struct LocalSendModelTests {
     #expect(await model.prepare(request, from: "10.0.0.2") == .failure(.forbidden))
     #expect(await model.prepare(request, from: "10.0.0.2") == .failure(.tooMany))
     #expect(asked == 1)
+  }
+
+  @Test func aSenderThatCancelledCanResendAtOnce() async {
+    var asked = 0
+    let model = LocalSendModel(settings: settings()) { _, _ in
+      asked += 1
+      try? await Task.sleep(for: .seconds(5))
+      return false
+    }
+    // The phone cancels while the alert is up (the server cancels the prepare task).
+    let first = Task { await model.prepare(request, from: "10.0.0.2") }
+    try? await Task.sleep(for: .milliseconds(50))
+    first.cancel()
+    #expect(await first.value == .failure(.forbidden))
+    // Its immediate re-send asks again instead of getting "too many requests".
+    let second = Task { await model.prepare(request, from: "10.0.0.2") }
+    try? await Task.sleep(for: .milliseconds(50))
+    second.cancel()
+    _ = await second.value
+    #expect(asked == 2)
   }
 
   @Test func receiveOffRefusesWithoutAsking() async {

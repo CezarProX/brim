@@ -5,6 +5,7 @@ import Foundation
 struct LocalSendPromptLimiter {
   var cooldown: TimeInterval = 30
   private var declinedAt: [String: Date] = [:]
+  private var withdrawnAt: [String: Date] = [:]
 
   init(cooldown: TimeInterval = 30) { self.cooldown = cooldown }
 
@@ -16,6 +17,18 @@ struct LocalSendPromptLimiter {
   mutating func recordDecline(_ address: String, now: Date) {
     declinedAt = declinedAt.filter { now.timeIntervalSince($0.value) < cooldown }
     declinedAt[address] = now
+  }
+
+  /// The sender hung up while the alert was up (the user cancelled on the phone). The first time
+  /// costs nothing, so an immediate re-send asks again; a second one within `cooldown` counts as
+  /// a decline, so a device cannot flash alerts by asking and hanging up over and over.
+  mutating func recordWithdrawal(_ address: String, now: Date) {
+    withdrawnAt = withdrawnAt.filter { now.timeIntervalSince($0.value) < cooldown }
+    guard withdrawnAt[address] == nil else {
+      withdrawnAt[address] = nil
+      return recordDecline(address, now: now)
+    }
+    withdrawnAt[address] = now
   }
 }
 

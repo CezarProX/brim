@@ -205,7 +205,12 @@ final class LocalSendModel: ObservableObject {
     isPrompting = false
     guard ticket == generation, settings.localSendReceiveEnabled else { return .failure(.forbidden) }
     guard accepted, !Task.isCancelled else {
-      promptLimiter.recordDecline(address, now: clock())
+      // Hanging up is not a "no": a phone that cancelled and re-sends at once gets a new alert.
+      if Task.isCancelled {
+        promptLimiter.recordWithdrawal(address, now: clock())
+      } else {
+        promptLimiter.recordDecline(address, now: clock())
+      }
       return .failure(.forbidden)
     }
     guard session == nil else { return .failure(.conflict) }
@@ -245,7 +250,7 @@ final class LocalSendModel: ObservableObject {
   static let promptTimeout: TimeInterval = 110
 
   /// Asks before anything is written. Brim only accepts files when the user says yes here. The
-  /// alert goes away (as a decline) when the sender hangs up or nobody answers in time.
+  /// alert goes away when the sender hangs up, and as a decline when nobody answers in time.
   private static func confirm(sender: LocalSendDevice, files: [LocalSendFileMeta]) async -> Bool {
     let total = files.reduce(Int64(0)) { $0 + $1.size }
     let alert = NSAlert()
