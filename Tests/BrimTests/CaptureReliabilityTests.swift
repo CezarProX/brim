@@ -13,8 +13,8 @@ struct CaptureReliabilityTests {
     let started = Date()
     await #expect(throws: AsyncDeadline.TimedOut.self) {
       try await AsyncDeadline.run(seconds: 0.1) { () async throws -> Int in
-        let end = Date().addingTimeInterval(2)
-        while Date() < end { try? await Task.sleep(nanoseconds: 20_000_000) }
+        // A detached sleep is not cancelled with the caller: this answers after 2 s regardless.
+        await Task.detached { try? await Task.sleep(nanoseconds: 2_000_000_000) }.value
         return 1
       }
     }
@@ -70,6 +70,14 @@ struct CaptureReliabilityTests {
     let past = try #require(ImageCropper.crop(frozen, toPointsRect: CGRect(x: 80, y: 10, width: 60, height: 20)))
     #expect(past.size == CGSize(width: 20, height: 20))
     #expect(ImageEncoder.pixelSize(of: past) == CGSize(width: 40, height: 40))
+  }
+
+  /// Switching PNG/JPEG in the Save panel swaps the extension and keeps a typed name.
+  @Test func formatSwitchKeepsTheTypedName() {
+    #expect(SaveFormatAccessory.fileName("Invoice bug.png", baseName: "Shot", format: .jpg) == "Invoice bug.jpg")
+    #expect(SaveFormatAccessory.fileName("Invoice bug.JPEG", baseName: "Shot", format: .png) == "Invoice bug.png")
+    #expect(SaveFormatAccessory.fileName("v1.2 notes", baseName: "Shot", format: .png) == "v1.2 notes.png")
+    #expect(SaveFormatAccessory.fileName(" ", baseName: "Shot", format: .jpg) == "Shot.jpg")
   }
 
   @Test func saveFolderMustExist() throws {
