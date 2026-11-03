@@ -49,6 +49,43 @@ struct MediaVisibilityRulesTests {
   }
 }
 
+@MainActor
+struct MediaVisibilityTests {
+  private func tab(_ title: String) -> NowPlayingTrack {
+    NowPlayingTrack(snapshot: NowPlayingSnapshot(source: .youtubeChrome, title: title, artist: "Artist", album: "",
+                                                 duration: 200, position: 10, isPlaying: true), artwork: nil)
+  }
+
+  private func settle(_ visibility: MediaVisibility) async throws {
+    for _ in 0..<200 where visibility.isChecking { try await Task.sleep(for: .milliseconds(10)) }
+  }
+
+  /// Lyrics, Discord and the menu bar take the track as soon as it changes: a browser song stays hidden
+  /// until the private-window check has an answer, so an Incognito tab never leaks before it.
+  @Test func aBrowserSongIsHiddenUntilItsPrivateCheckAnswers() async throws {
+    let suite = "media.visibility.\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let settings = AppSettings(defaults: defaults)
+    settings.mediaHidePrivateBrowsing = true
+    let incognito = MediaVisibility(settings: settings, probe: { _ in
+      [BrowserWindowInfo(title: "Song - YouTube Music", isPrivate: true), BrowserWindowInfo(title: "Inbox", isPrivate: false)]
+    })
+    #expect(!incognito.allows(tab("Song")))
+    incognito.update(track: tab("Song"))
+    try await settle(incognito)
+    #expect(!incognito.allows(tab("Song")))
+
+    let normal = MediaVisibility(settings: settings, probe: { _ in [BrowserWindowInfo(title: "Inbox", isPrivate: false)] })
+    #expect(!normal.allows(tab("Song")))
+    normal.update(track: tab("Song"))
+    try await settle(normal)
+    #expect(normal.allows(tab("Song")))
+    // The next song in that same, normal, browser shows at once while its own check runs.
+    #expect(normal.allows(tab("Next")))
+  }
+}
+
 struct DiscordIPCProtocolTests {
   @Test func frameLayoutIsLittleEndianOpcodeLengthJSON() throws {
     let data = DiscordIPCProtocol.frame(.frame, json: Data("{}".utf8))

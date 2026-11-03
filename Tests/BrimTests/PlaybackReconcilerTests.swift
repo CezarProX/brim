@@ -105,6 +105,18 @@ struct PlaybackReconcilerTests {
         #expect(overlay.isEmpty)
     }
 
+    /// A press can wait behind a slow read before it reaches the player: its grace counts from then.
+    @Test func graceCountsFromWhenTheCommandWasSent() {
+        var overlay = OptimisticPlayback()
+        overlay.togglePlayPause(displayed: snap(), position: 40, now: t0)
+        overlay.commandSent(at: t0.addingTimeInterval(2))
+        overlay.reconcile(observed: snap(), position: 40, now: t0.addingTimeInterval(2.5))
+        #expect(overlay.play != nil)
+        #expect(overlay.nextDeadline == t0.addingTimeInterval(3.5))
+        overlay.reconcile(observed: snap(), position: 40, now: t0.addingTimeInterval(3.6))
+        #expect(overlay.play == nil)
+    }
+
     @Test func nextDeadlineIsTheOldestIntentPlusGrace() {
         var overlay = OptimisticPlayback()
         #expect(overlay.nextDeadline == nil)
@@ -501,5 +513,95 @@ struct StreamIngestTests {
         model.handleStream(.nowPlaying(.init(bundle: "company.thebrowser.Browser", title: "Video", artist: "", album: "",
             duration: 10, elapsed: 1, rate: 1, timestamp: Date(), isPlaying: true, artwork: nil)))
         #expect(model.track == nil)
+    }
+
+    /// Other Chrome web apps (a YouTube or Netflix window) publish Now Playing too; they are not YouTube Music.
+    @Test func otherChromeAppsAreNotTheYouTubeMusicApp() {
+        #expect(MediaRemoteStreamMessage.Payload.source(forBundle: "com.google.Chrome.app.agimnkijcaahngcdmfeangaknmldooml") == nil)
+        #expect(MediaRemoteStreamMessage.Payload.source(forBundle: NowPlayingSource.youtubeApp.bundleID) == .youtubeApp)
+    }
+
+    /// A poll that was already reading when the stream reported a new song must not put the old one back.
+    @Test func aPollStartedBeforeAStreamEventDoesNotOverwriteIt() async {
+        let provider = StubNowPlayingProvider()
+        let old = NowPlayingSnapshot(source: .music, title: "Old", artist: "Old Artist", album: "Album",
+                                     duration: 180, position: 170, isPlaying: true)
+        await provider.set([old])
+        let model = NowPlayingModel(provider: provider, enabledSources: [.music], artworkLoader: { _ in nil }, stream: nil)
+        await model.refreshNow()
+        await provider.suspendNext()
+        let polling = Task { await model.refreshNow() }
+        await provider.waitForSuspendedRead()
+        await provider.set([NowPlayingSnapshot(source: .music, title: "Song", artist: "Artist", album: "Album",
+                                               duration: 200, position: 1, isPlaying: true)])
+        model.handleStream(payload(playing: true, elapsed: 0, at: Date()))
+        #expect(model.track?.title == "Song")
+        await provider.resumeRead()
+        await polling.value
+        #expect(model.track?.title == "Song")
+        #expect(model.lastPlayed?.title == "Song")
+        model.stop()
+    }
+
+    /// The stream's clock is exact; a poll of the same song reads a coarse, late position. Keep the stream's
+    /// unless the poll is far off (a seek the stream missed).
+    @Test func aPollOfTheStreamedSongKeepsTheStreamsClock() async {
+        let provider = StubNowPlayingProvider()
+        let start = Date()
+        var now = start
+        let model = NowPlayingModel(provider: provider, enabledSources: [.music], artworkLoader: { _ in nil },
+                                    artworkNow: { now }, stream: nil)
+        await provider.set([NowPlayingSnapshot(source: .music, title: "Song", artist: "Artist", album: "Album",
+                                               duration: 200, position: 30, isPlaying: true, isFavorite: true)])
+        model.handleStream(payload(playing: true, elapsed: 30, at: start))
+        now = start.addingTimeInterval(1.4)
+        await model.refreshNow()
+        #expect(model.track?.snapshot.position == 30)
+        #expect(model.track?.sampledAt == start)
+        #expect(model.track?.snapshot.isFavorite == true)
+        // Far from where the stream's clock is: the poll saw a seek the stream did not report.
+        await provider.set([NowPlayingSnapshot(source: .music, title: "Song", artist: "Artist", album: "Album",
+                                               duration: 200, position: 120, isPlaying: true)])
+        await model.refreshNow()
+        #expect(model.track?.snapshot.position == 120)
+        model.stop()
+    }
+
+    /// Browser tabs are polled, never streamed: a seek there needs its own confirmation read even while
+    /// the stream lives, or the timeline snaps back until the next backstop poll.
+    @Test func aBrowserSeekIsReadBackWhileTheStreamIsAlive() async throws {
+        let provider = StubNowPlayingProvider()
+        func tab(_ position: TimeInterval) -> NowPlayingSnapshot {
+            NowPlayingSnapshot(source: .youtubeChrome, title: "Tab", artist: "Artist", album: "", duration: 200,
+                               position: position, isPlaying: true)
+        }
+        await provider.set([tab(30)])
+        let model = NowPlayingModel(provider: provider, enabledSources: [.youtubeChrome], artworkLoader: { _ in nil },
+                                    stream: nil)
+        model.handleStream(.none)
+        await model.refreshNow()
+        #expect(model.streamAlive)
+        #expect(model.track?.title == "Tab")
+        await provider.set([tab(120)])
+        let before = await provider.reads
+        await model.command(.seek(120))?.value
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(await provider.reads > before)
+        model.stop()
+    }
+
+    /// The first empty read is a second look, not the slow backstop tick: a closed tab clears within a second.
+    @Test func aSwallowedEmptyReadIsCheckedAgainSoon() async throws {
+        let provider = StubNowPlayingProvider()
+        await provider.set([NowPlayingSnapshot(source: .music, title: "Song", artist: "Artist", album: "Album",
+                                               duration: 200, position: 30, isPlaying: true)])
+        let model = NowPlayingModel(provider: provider, enabledSources: [.music], artworkLoader: { _ in nil }, stream: nil)
+        await model.refreshNow()
+        await provider.set([])
+        await model.refreshNow()
+        #expect(model.track != nil)
+        for _ in 0..<150 where model.track != nil { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(model.track == nil)
+        model.stop()
     }
 }

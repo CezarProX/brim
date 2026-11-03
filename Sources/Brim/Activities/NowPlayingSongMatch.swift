@@ -6,6 +6,9 @@ import Foundation
 enum NowPlayingSongMatch {
     /// How far apart the two lengths may be (the page rounds to whole seconds).
     static let durationTolerance: TimeInterval = 2
+    /// How far a poll's position may be from the stream's clock and still be the same moment (a poll reads
+    /// whole seconds, late); further off, the poll saw a seek the stream missed.
+    static let positionTolerance: TimeInterval = 2.5
 
     /// The poll folded into the stream's song when both describe the same one: the stream's names and
     /// cover bytes, the poll's playback state and what only the page knows (its link and cover URL).

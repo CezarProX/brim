@@ -59,6 +59,8 @@ actor StubNowPlayingProvider: NowPlayingProviding {
     func connect(_ source: NowPlayingSource) async throws { connections += 1 }
     func snapshot(_ source: NowPlayingSource) async throws -> NowPlayingSnapshot? {
         reads += 1
+        // What the player said when the read began: a suspended read returns it, like a slow poll would.
+        let value = values[source]
         if suspendNextRead {
             suspendNextRead = false
             await withCheckedContinuation { continuation in
@@ -68,7 +70,7 @@ actor StubNowPlayingProvider: NowPlayingProviding {
             }
         }
         if denied { throw NowPlayingFailure.permission(source.name) }
-        return values[source]
+        return value
     }
     func perform(_ command: NowPlayingCommand, expected: NowPlayingSnapshot, token: NowPlayingActionToken) async throws {
         guard token.isValid else { throw CancellationError() }

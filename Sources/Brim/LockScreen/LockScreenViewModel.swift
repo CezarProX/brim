@@ -49,7 +49,7 @@ final class LockScreenViewModel: ObservableObject {
 
     func refresh(now: Date = .now) {
         var next = LockCardsContent()
-        if let track = nowPlaying.track,
+        if let track = nowPlaying.visibleTrack,
            LockMediaVisibility.shouldShow(
                hasTrack: true, isPlaying: track.isPlaying,
                pausedFor: nowPlaying.pausedAt.map { now.timeIntervalSince($0) },

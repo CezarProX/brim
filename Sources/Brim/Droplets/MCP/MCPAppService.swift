@@ -69,7 +69,7 @@ final class MCPAppService {
   }
 
   private func nowPlaying() -> MCPToolOutcome {
-    guard let track = NowPlayingModel.shared.track?.snapshot else { return MCPToolOutcome(text: "Nothing is playing.") }
+    guard let track = NowPlayingModel.shared.visibleTrack?.snapshot else { return MCPToolOutcome(text: "Nothing is playing.") }
     return MCPToolOutcome(text: "\(track.isPlaying ? "Playing" : "Paused"): \(track.title) by \(track.artist) (\(track.album)) in \(track.source.rawValue)")
   }
 

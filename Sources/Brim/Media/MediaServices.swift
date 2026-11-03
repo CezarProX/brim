@@ -21,6 +21,10 @@ final class MediaServices {
       .debounce(for: .milliseconds(250), scheduler: RunLoop.main)
       .sink { [weak self] _ in self?.sync(nowPlaying) }
       .store(in: &cancellables)
+    // A private-window answer arriving after the song: take it back from lyrics and Discord.
+    MediaVisibility.shared.changes
+      .sink { [weak self] in self?.sync(nowPlaying) }
+      .store(in: &cancellables)
     sync(nowPlaying)
   }
 
@@ -36,14 +40,17 @@ final class MediaServices {
     sync(nowPlaying, track: nowPlaying.track)
   }
 
-  private func sync(_ nowPlaying: NowPlayingModel, track: NowPlayingTrack?) {
+  private func sync(_ nowPlaying: NowPlayingModel, track raw: NowPlayingTrack?) {
     let settings = AppSettings.shared
+    // The source allow-list and private browsing hide a song everywhere, not only in the island: what
+    // they hide never reaches LRCLIB, Discord or the audio tap.
+    MediaVisibility.shared.update(track: raw)
+    let track = raw.flatMap { MediaVisibility.shared.allows($0) ? $0 : nil }
     LiveAudioMonitor.shared.update(
       bundleID: track?.snapshot.source.bundleID, isPlaying: track?.isPlaying == true,
       enabled: settings.liveVisualizerEnabled)
     LyricsModel.shared.sync(track: track, enabled: settings.lyricsEnabled)
     PlayingNextModel.shared.trackChanged(track)
-    MediaVisibility.shared.update(track: track)
     AudioQualityModel.shared.sync(track: track)
     DiscordPresence.shared.sync(track: track, settings: settings)
   }
