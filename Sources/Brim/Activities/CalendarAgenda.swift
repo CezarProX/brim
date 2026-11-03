@@ -30,6 +30,11 @@ struct CalendarAgendaDay: Identifiable, Equatable {
 }
 
 enum CalendarAgendaBuilder {
+  /// The `limit` earliest items. EventKit returns events in no particular order, so sort before cutting.
+  static func earliest<Item>(_ items: [Item], limit: Int, start: (Item) -> Date) -> [Item] {
+    Array(items.sorted { start($0) < start($1) }.prefix(limit))
+  }
+
   /// Groups items by start day, sorted, dropping days with nothing on them.
   static func group(_ items: [CalendarAgendaItem], calendar: Calendar = .current)
     -> [CalendarAgendaDay]
@@ -104,18 +109,16 @@ extension CalendarActivityModel {
     let start = calendar.startOfDay(for: now)
     let end = calendar.date(byAdding: .day, value: 14, to: start) ?? start.addingTimeInterval(14 * 86_400)
     let predicate = eventStore.predicateForEvents(withStart: start, end: end, calendars: nil)
-    let events = eventStore.events(matching: predicate)
+    let open = eventStore.events(matching: predicate)
       .filter { $0.status != .canceled && ($0.endDate ?? $0.startDate) > now.addingTimeInterval(-3600) }
-      .prefix(80)
+    let events = CalendarAgendaBuilder.earliest(open, limit: 80, start: \.startDate)
       .map { event in
         CalendarAgendaItem(
           id: event.eventIdentifier ?? event.calendarItemIdentifier, kind: .event,
           title: String((event.title ?? "Event").prefix(200)), start: event.startDate,
           end: event.endDate, isAllDay: event.isAllDay,
           color: Color(nsColor: event.calendar.color ?? .systemRed),
-          joinURL: MeetingLink.find(
-            in: [event.url?.absoluteString, event.location, event.notes].compactMap { $0 }
-              .joined(separator: "\n")),
+          joinURL: joinURL(for: event),
           location: event.location.flatMap { $0.isEmpty ? nil : String($0.prefix(300)) },
           notes: event.notes.flatMap { $0.isEmpty ? nil : String($0.prefix(1000)) },
           calendarName: event.calendar.title, calendarID: event.calendar.calendarIdentifier)
