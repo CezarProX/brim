@@ -3,7 +3,7 @@
 //
 // Renders the edit to a file. Both formats read the composition through
 // AVAssetReaderVideoCompositionOutput (so every frame passes the custom compositor); MP4 writes
-// H.264/HEVC + AAC with AVAssetWriter, GIF writes frames with ImageIO.
+// H.264/HEVC + AAC with AVAssetWriter, GIF streams frames to disk with GIFStreamWriter.
 
 import AVFoundation
 import CoreImage
@@ -150,30 +150,37 @@ final class StudioExporter: @unchecked Sendable {
                           progress: @escaping Progress) async throws {
         let (reader, videoOutput, _) = try await makeReader(built, withAudio: false)
         let total = max(0.001, built.duration.seconds)
-        let estimate = Int(total * Double(fps)) + 2
-        guard let destination = CGImageDestinationCreateWithURL(url as CFURL, UTType.gif.identifier as CFString, estimate, nil) else {
+        // Frames go to disk as they are rendered; ImageIO's animated destination would hold them
+        // all until the end (see GIFStreamWriter).
+        let writer: GIFStreamWriter
+        do {
+            writer = try GIFStreamWriter(url: url, width: Int(canvas.width), height: Int(canvas.height), fps: fps)
+        } catch {
             throw StudioExportError.cannotWrite("gif")
         }
-        CGImageDestinationSetProperties(destination, [
-            kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFLoopCount: 0],
-        ] as CFDictionary)
-        let frameProperties = [kCGImagePropertyGIFDictionary: [
-            kCGImagePropertyGIFDelayTime: 1.0 / Double(fps), kCGImagePropertyGIFUnclampedDelayTime: 1.0 / Double(fps),
-        ]] as CFDictionary
-        guard reader.startReading() else { throw reader.error ?? StudioExportError.compositionFailed }
-        while !isCancelled, let sample = videoOutput.copyNextSampleBuffer() {
-            autoreleasepool {
-                guard let buffer = CMSampleBufferGetImageBuffer(sample) else { return }
-                var image: CGImage?
-                VTCreateCGImageFromCVPixelBuffer(buffer, options: nil, imageOut: &image)
-                if let image { CGImageDestinationAddImage(destination, image, frameProperties) }
-                progress(min(0.98, CMSampleBufferGetPresentationTimeStamp(sample).seconds / total))
-            }
-            await Task.yield()
+        guard reader.startReading() else {
+            writer.cancel()
+            throw reader.error ?? StudioExportError.compositionFailed
         }
-        if isCancelled { throw StudioExportError.cancelled }
-        if reader.status == .failed { throw reader.error ?? StudioExportError.compositionFailed }
-        guard CGImageDestinationFinalize(destination) else { throw StudioExportError.cannotWrite("gif") }
+        do {
+            while !isCancelled, let sample = videoOutput.copyNextSampleBuffer() {
+                try autoreleasepool {
+                    guard let buffer = CMSampleBufferGetImageBuffer(sample) else { return }
+                    var image: CGImage?
+                    VTCreateCGImageFromCVPixelBuffer(buffer, options: nil, imageOut: &image)
+                    if let image { try writer.add(image) }
+                    progress(min(0.98, CMSampleBufferGetPresentationTimeStamp(sample).seconds / total))
+                }
+                await Task.yield()
+            }
+            if isCancelled { throw StudioExportError.cancelled }
+            if reader.status == .failed { throw reader.error ?? StudioExportError.compositionFailed }
+            try writer.finish()
+        } catch {
+            writer.cancel()
+            if error is GIFStreamWriter.WriterError { throw StudioExportError.cannotWrite("gif") }
+            throw error
+        }
     }
 }
 

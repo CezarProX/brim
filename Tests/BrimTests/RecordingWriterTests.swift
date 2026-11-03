@@ -2,6 +2,7 @@ import AVFoundation
 import CoreMedia
 import CoreVideo
 import Foundation
+import ImageIO
 import Testing
 
 @testable import Brim
@@ -60,5 +61,53 @@ struct RecordingWriterTests {
         let metadata = try #require(await StudioWindowController.metadata(forVideoAt: file))
         #expect(metadata.duration >= RecordingWriter.fragmentInterval.seconds - 0.5)
         writer.cancel()
+    }
+}
+
+/// GIF export streams frames to disk; the file must still read as a normal looping animation.
+@Suite("Recording · GIF stream")
+struct GIFStreamWriterTests {
+    private func frame(red: CGFloat) throws -> CGImage {
+        let context = try #require(CGContext(data: nil, width: 64, height: 48, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue))
+        context.setFillColor(CGColor(red: red, green: 0.4, blue: 0.1, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: 64, height: 48))
+        return try #require(context.makeImage())
+    }
+
+    @Test func writesALoopingAnimationFrameByFrame() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("QS-GIF-\(UUID().uuidString).gif")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let writer = try GIFStreamWriter(url: url, width: 64, height: 48, fps: 15)
+        for index in 0..<30 { try writer.add(try frame(red: CGFloat(index) / 30)) }
+        try writer.finish()
+
+        let source = try #require(CGImageSourceCreateWithURL(url as CFURL, nil))
+        #expect(CGImageSourceGetCount(source) == 30)
+        let file = CGImageSourceCopyProperties(source, nil) as? [CFString: Any]
+        let loop = (file?[kCGImagePropertyGIFDictionary] as? [CFString: Any])?[kCGImagePropertyGIFLoopCount] as? Int
+        #expect(loop == 0)
+        let total = (0..<30).reduce(0.0) { sum, index in
+            let properties = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any]
+            let gif = properties?[kCGImagePropertyGIFDictionary] as? [CFString: Any]
+            return sum + ((gif?[kCGImagePropertyGIFUnclampedDelayTime] as? Double) ?? 0)
+        }
+        #expect(abs(total - 2) < 0.011)
+        let last = try #require(CGImageSourceCreateImageAtIndex(source, 29, nil))
+        #expect(last.width == 64 && last.height == 48)
+    }
+
+    @Test func delaysAddUpToTheFrameRate() {
+        #expect((0..<15).map { Int(GIFStreamWriter.delay(frame: $0, fps: 15)) }.reduce(0, +) == 100)
+        #expect((0..<24).map { Int(GIFStreamWriter.delay(frame: $0, fps: 24)) }.reduce(0, +) == 100)
+        #expect(GIFStreamWriter.delay(frame: 0, fps: 10) == 10)
+    }
+
+    @Test func cancelRemovesThePartialFile() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("QS-GIF-\(UUID().uuidString).gif")
+        let writer = try GIFStreamWriter(url: url, width: 64, height: 48, fps: 10)
+        try writer.add(try frame(red: 0.5))
+        writer.cancel()
+        #expect(!FileManager.default.fileExists(atPath: url.path))
     }
 }

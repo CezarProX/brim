@@ -293,3 +293,28 @@ struct RecordingCleanupTests {
 private extension RecordingWriter.WriterError {
     var isOutOfSpace: Bool { if case .outOfSpace = self { true } else { false } }
 }
+
+@Suite("Recording · Studio frame cache")
+struct StudioFrameCacheTests {
+    private func frame() throws -> CGImage {
+        let context = try #require(CGContext(data: nil, width: 100, height: 100, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        return try #require(context.makeImage())
+    }
+
+    /// Bounded by bytes, evicting the least recently used frame first.
+    @Test func evictsByBytesLeastRecentlyUsedFirst() throws {
+        let one = StudioFrameCache.size(of: try frame())
+        var cache = StudioFrameCache(budget: one * 2 + one / 2)
+        cache.insert(try frame(), for: 1)
+        cache.insert(try frame(), for: 2)
+        #expect(cache.frame(for: 1) != nil)  // 1 is now the most recent
+        cache.insert(try frame(), for: 3)
+        #expect(cache.count == 2 && cache.bytes <= cache.budget)
+        #expect(cache.frame(for: 2) == nil)
+        #expect(cache.frame(for: 1) != nil && cache.frame(for: 3) != nil)
+        var tiny = StudioFrameCache(budget: 1)
+        tiny.insert(try frame(), for: 9)
+        #expect(tiny.frame(for: 9) != nil)
+    }
+}
