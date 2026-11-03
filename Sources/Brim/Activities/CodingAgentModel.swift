@@ -101,7 +101,8 @@ struct CodingAgentSession: Equatable {
   func isLive(now: Date = .now) -> Bool {
     switch state {
     case .done, .waiting: now.timeIntervalSince(updated) < 60
-    default: processBusy || now.timeIntervalSince(updated) < 300
+    // A busy process is trusted for an hour of silence; a reused pid can't keep a session up forever.
+    default: now.timeIntervalSince(updated) < (processBusy ? 3600 : 300)
     }
   }
 }
