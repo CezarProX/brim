@@ -9,27 +9,66 @@ final class DiscordPresence {
   static let shared = DiscordPresence()
   private let queue = DispatchQueue(label: "brim.discord-ipc", qos: .utility)
   private let connection = DiscordConnection()
-  private var lastKey: String?
+  private var last: DiscordPresenceThrottle.Sent?
   private var lastSent = Date.distantPast
+  /// Flushes the newest update once the throttle window ends, so a quick skip or pause is not lost.
+  private var deferred: Timer?
 
   func sync(track: NowPlayingTrack?, settings: AppSettings) {
+    deferred?.invalidate()
+    deferred = nil
     let clientID = settings.discordClientID
     guard settings.discordPresenceEnabled, DiscordIPCProtocol.isValidClientID(clientID) else {
-      if lastKey != nil { lastKey = nil; send(.disconnect, clientID: clientID) }
+      if last != nil { last = nil; send(.disconnect, clientID: clientID) }
       return
     }
-    guard let track else { if lastKey != nil { lastKey = nil; send(.clear, clientID: clientID) }; return }
+    guard let track else { if last != nil { last = nil; send(.clear, clientID: clientID) }; return }
     let snapshot = track.snapshot
     let key = "\(snapshot.title)|\(snapshot.artist)|\(snapshot.isPlaying)"
-    guard key != lastKey, Date().timeIntervalSince(lastSent) > 2 else { return }
-    lastKey = key
-    lastSent = Date()
-    send(.update(snapshot: snapshot, elapsed: track.position(at: Date())), clientID: clientID)
+    let now = Date()
+    let elapsed = track.position(at: now)
+    switch DiscordPresenceThrottle.decide(key: key, elapsed: elapsed, last: last, lastSentAt: lastSent, now: now) {
+    case .skip: return
+    case .wait(let delay):
+      deferred = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
+        MainActor.assumeIsolated { self?.sync(track: track, settings: settings) }
+      }
+    case .send:
+      last = .init(key: key, elapsed: elapsed, isPlaying: snapshot.isPlaying, at: now)
+      lastSent = now
+      send(.update(snapshot: snapshot, elapsed: elapsed), clientID: clientID)
+    }
   }
 
   private func send(_ command: DiscordConnection.Command, clientID: String) {
     let connection = connection
     queue.async { connection.perform(command, clientID: clientID) }
+  }
+}
+
+/// When to send a presence update: on a new song or play state, or when the position jumped (a
+/// seek), at most once per `minimumGap`; a change inside the gap waits for it instead of being lost.
+enum DiscordPresenceThrottle {
+  struct Sent: Equatable {
+    let key: String
+    let elapsed: TimeInterval
+    let isPlaying: Bool
+    let at: Date
+  }
+
+  enum Decision: Equatable { case skip, send, wait(TimeInterval) }
+
+  static let minimumGap: TimeInterval = 2
+  /// Drift between the clock Discord runs and the player's position that counts as a seek.
+  static let seekTolerance: TimeInterval = 3
+
+  static func decide(key: String, elapsed: TimeInterval, last: Sent?, lastSentAt: Date, now: Date) -> Decision {
+    if let last, last.key == key {
+      let predicted = last.elapsed + (last.isPlaying ? now.timeIntervalSince(last.at) : 0)
+      guard abs(elapsed - predicted) > seekTolerance else { return .skip }
+    }
+    let since = now.timeIntervalSince(lastSentAt)
+    return since >= minimumGap ? .send : .wait(minimumGap - since)
   }
 }
 

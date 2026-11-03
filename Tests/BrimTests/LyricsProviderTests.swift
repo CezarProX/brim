@@ -35,6 +35,12 @@ struct LyricsProviderTests {
     #expect(LyricsProvider.syncedLyrics(from: Data(json.utf8), near: 200) == "[00:01.00]near")
   }
 
+  /// Without a length to compare, LRCLIB's own ranking wins, not the shortest recording.
+  @Test func searchWithoutADurationKeepsTheFirstHit() {
+    let json = #"[{"syncedLyrics":"[00:01.00]album","duration":240},{"syncedLyrics":"[00:01.00]edit","duration":150}]"#
+    #expect(LyricsProvider.syncedLyrics(from: Data(json.utf8), near: 0) == "[00:01.00]album")
+  }
+
   @Test func searchRejectsADifferentLengthRecording() {
     let json = #"[{"syncedLyrics":"[00:01.00]remix","duration":260}]"#
     #expect(LyricsProvider.syncedLyrics(from: Data(json.utf8), near: 200) == nil)
@@ -113,9 +119,85 @@ struct LyricsModelRetryTests {
                             retryDelays: [0.01])
     model.sync(track: track, enabled: true)
     for _ in 0..<100 where model.state == .loading { try await Task.sleep(for: .milliseconds(20)) }
-    #expect(model.state == .none)
+    #expect(model.state == .unavailable, "unreachable is not the same as no lyrics")
     #expect(store.load(key: LyricsStore.key(title: "Song", artist: "Artist", album: "Album", duration: 200)) == nil)
   }
+
+  @Test func theSpinnerStopsAfterTheFirstFailedRoundAndRetryFindsThem() async throws {
+    let store = LyricsStore(directory: FileManager.default.temporaryDirectory
+      .appendingPathComponent("lyrics-\(UUID().uuidString)"))
+    defer { store.clear() }
+    let online = Flag()
+    let provider = LyricsProvider { _ in
+      guard await online.value else { throw URLError(.notConnectedToInternet) }
+      return Data(#"{"syncedLyrics":"[00:01.00]online","duration":200}"#.utf8)
+    }
+    let model = LyricsModel(store: store, provider: provider, retryDelays: [60])
+    model.sync(track: track, enabled: true)
+    for _ in 0..<100 where model.state == .loading { try await Task.sleep(for: .milliseconds(20)) }
+    #expect(model.state == .unavailable, "no spinner through the long back-off")
+    await online.set(true)
+    model.retry()
+    for _ in 0..<100 where model.state.lyrics == nil { try await Task.sleep(for: .milliseconds(20)) }
+    #expect(model.state.lyrics?.lines.first?.text == "online")
+  }
+
+  @Test func theSameSongAsksAgainOnceTheFailureIsOldEnough() async throws {
+    let store = LyricsStore(directory: FileManager.default.temporaryDirectory
+      .appendingPathComponent("lyrics-\(UUID().uuidString)"))
+    defer { store.clear() }
+    let online = Flag()
+    let provider = LyricsProvider { _ in
+      guard await online.value else { throw URLError(.notConnectedToInternet) }
+      return Data(#"{"syncedLyrics":"[00:01.00]later","duration":200}"#.utf8)
+    }
+    let model = LyricsModel(store: store, provider: provider, retryDelays: [], retryAfterFailure: 0)
+    model.sync(track: track, enabled: true)
+    for _ in 0..<100 where model.state == .loading { try await Task.sleep(for: .milliseconds(20)) }
+    #expect(model.state == .unavailable)
+    await online.set(true)
+    model.sync(track: track, enabled: true)
+    for _ in 0..<100 where model.state.lyrics == nil { try await Task.sleep(for: .milliseconds(20)) }
+    #expect(model.state.lyrics?.lines.first?.text == "later")
+  }
+
+  @Test func aSlowServiceIsCappedAndStillShowsLyricsWhenTheyArrive() async throws {
+    let store = LyricsStore(directory: FileManager.default.temporaryDirectory
+      .appendingPathComponent("lyrics-\(UUID().uuidString)"))
+    defer { store.clear() }
+    let provider = LyricsProvider { _ in
+      try await Task.sleep(for: .milliseconds(400))
+      return Data(#"{"syncedLyrics":"[00:01.00]slow","duration":200}"#.utf8)
+    }
+    let model = LyricsModel(store: store, provider: provider, loadingCap: 0.05)
+    model.sync(track: track, enabled: true)
+    for _ in 0..<50 where model.state == .loading { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(model.state == .unavailable)
+    for _ in 0..<100 where model.state.lyrics == nil { try await Task.sleep(for: .milliseconds(20)) }
+    #expect(model.state.lyrics?.lines.first?.text == "slow")
+  }
+
+  @Test func lyricsFoundWithoutADurationAreNotCached() async throws {
+    let store = LyricsStore(directory: FileManager.default.temporaryDirectory
+      .appendingPathComponent("lyrics-\(UUID().uuidString)"))
+    defer { store.clear() }
+    let early = NowPlayingTrack(
+      snapshot: NowPlayingSnapshot(source: .music, title: "Song", artist: "Artist", album: "Album",
+                                   duration: 0, position: 0, isPlaying: true),
+      artwork: nil, sampledAt: Date(), stallCap: nil, isTransitioning: false)
+    let provider = LyricsProvider { _ in Data(#"[{"syncedLyrics":"[00:01.00]guess","duration":180}]"#.utf8) }
+    let model = LyricsModel(store: store, provider: provider)
+    model.sync(track: early, enabled: true)
+    for _ in 0..<100 where model.state.lyrics == nil { try await Task.sleep(for: .milliseconds(20)) }
+    #expect(model.state.lyrics != nil)
+    #expect(store.load(key: LyricsStore.key(title: "Song", artist: "Artist", album: "Album", duration: 0)) == nil,
+            "a guess made before the length is known is not remembered")
+  }
+}
+
+private actor Flag {
+  private(set) var value = false
+  func set(_ next: Bool) { value = next }
 }
 
 private actor Counter {

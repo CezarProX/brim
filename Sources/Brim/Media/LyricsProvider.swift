@@ -87,9 +87,11 @@ struct LyricsProvider: Sendable {
       guard duration > 0, let length = item.duration else { return true }
       return abs(length - duration) <= maximumDurationGap
     }
-    let best = candidates.min {
+    // With no length to compare (a browser that reports it late), LRCLIB's own ranking decides;
+    // "nearest to 0 s" would pick the shortest edit.
+    let best = duration > 0 ? candidates.min {
       abs(($0.duration ?? .infinity) - duration) < abs(($1.duration ?? .infinity) - duration)
-    }
+    } : candidates.first
     return usable(best?.syncedLyrics)
   }
 

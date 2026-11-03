@@ -86,6 +86,35 @@ struct MediaVisibilityTests {
   }
 }
 
+@MainActor
+struct MediaVisibilityThrottleTests {
+  final class Calls: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = 0
+    var count: Int { lock.withLock { value } }
+    func add() { lock.withLock { value += 1 } }
+  }
+
+  @Test func theSameSongIsNotProbedOnEveryPublish() async throws {
+    let suite = "visibility.tests.\(UUID().uuidString)"
+    let settings = AppSettings(defaults: UserDefaults(suiteName: suite)!)
+    settings.mediaHidePrivateBrowsing = true
+    let calls = Calls()
+    let visibility = MediaVisibility(settings: settings) { _ in calls.add(); return [] }
+    let track = NowPlayingTrack(
+      snapshot: NowPlayingSnapshot(source: .youtubeChrome, title: "Song", artist: "A", album: "",
+                                   duration: 100, position: 1, isPlaying: true), artwork: nil)
+    visibility.update(track: track)
+    for _ in 0..<100 where calls.count == 0 { try await Task.sleep(for: .milliseconds(10)) }
+    try await Task.sleep(for: .milliseconds(50))
+    visibility.update(track: track)
+    visibility.update(track: track)
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(calls.count == 1)
+    visibility.update(track: nil)
+  }
+}
+
 struct DiscordIPCProtocolTests {
   @Test func frameLayoutIsLittleEndianOpcodeLengthJSON() throws {
     let data = DiscordIPCProtocol.frame(.frame, json: Data("{}".utf8))
@@ -150,6 +179,60 @@ struct DiscordIPCProtocolTests {
     #expect(!DiscordIPCProtocol.isValidClientID("abc"))
     #expect(!DiscordIPCProtocol.isValidClientID("12345678901234x678"))
     #expect(!DiscordIPCProtocol.isValidClientID(""))
+  }
+}
+
+struct DiscordPresenceThrottleTests {
+  private let start = Date(timeIntervalSinceReferenceDate: 5_000)
+  private func sent(_ key: String = "A|B|true", elapsed: TimeInterval = 10, playing: Bool = true, ago: TimeInterval)
+    -> DiscordPresenceThrottle.Sent {
+    .init(key: key, elapsed: elapsed, isPlaying: playing, at: start.addingTimeInterval(-ago))
+  }
+
+  @Test func firstUpdateIsSent() {
+    #expect(DiscordPresenceThrottle.decide(key: "A|B|true", elapsed: 0, last: nil, lastSentAt: .distantPast,
+                                           now: start) == .send)
+  }
+
+  @Test func aChangeInsideTheGapIsDeferredNotDropped() {
+    let last = sent(ago: 0.5)
+    #expect(DiscordPresenceThrottle.decide(key: "C|D|true", elapsed: 0, last: last, lastSentAt: last.at, now: start)
+            == .wait(1.5))
+  }
+
+  @Test func theSameSongPlayingOnIsSkipped() {
+    let last = sent(ago: 20)
+    #expect(DiscordPresenceThrottle.decide(key: last.key, elapsed: 30, last: last, lastSentAt: last.at, now: start)
+            == .skip)
+  }
+
+  @Test func aSeekIsSent() {
+    let last = sent(ago: 20)
+    #expect(DiscordPresenceThrottle.decide(key: last.key, elapsed: 90, last: last, lastSentAt: last.at, now: start)
+            == .send)
+    let paused = sent("A|B|false", playing: false, ago: 20)
+    #expect(DiscordPresenceThrottle.decide(key: paused.key, elapsed: 10, last: paused, lastSentAt: paused.at,
+                                           now: start) == .skip, "a paused clock does not move")
+  }
+}
+
+struct LiveAudioTargetsTests {
+  @Test func appAndItsOwnHelpersMatch() {
+    #expect(LiveAudioTargets.matches(process: "com.spotify.client", player: "com.spotify.client"))
+    #expect(LiveAudioTargets.matches(process: "com.spotify.client.helper", player: "com.spotify.client"))
+    #expect(!LiveAudioTargets.matches(process: "com.apple.Music", player: "com.spotify.client"))
+  }
+
+  @Test func safariPlaysThroughWebKit() {
+    #expect(LiveAudioTargets.matches(process: "com.apple.WebKit.GPU", player: "com.apple.Safari"))
+    #expect(!LiveAudioTargets.matches(process: "com.apple.WebKit.GPU", player: "com.google.Chrome"))
+  }
+
+  @Test func theYouTubeMusicAppPlaysThroughChrome() {
+    let app = "com.google.Chrome.app.cinhimbnkkaeohfgghhklpknlkffjgod"
+    #expect(LiveAudioTargets.matches(process: "com.google.Chrome.helper", player: app))
+    #expect(LiveAudioTargets.matches(process: "com.google.Chrome", player: app))
+    #expect(!LiveAudioTargets.matches(process: "com.microsoft.edgemac.helper", player: app))
   }
 }
 

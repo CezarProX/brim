@@ -1,8 +1,15 @@
 import SwiftUI
 
 /// Everything a card needs to know to draw, as plain values so the views render without live models.
-struct LockMediaInfo {
+struct LockMediaInfo: Equatable {
     let track: NowPlayingTrack
+
+    /// Same song state and the same artwork object: nothing on the card would change.
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.track.snapshot == rhs.track.snapshot && lhs.track.artwork === rhs.track.artwork
+            && lhs.track.sampledAt == rhs.track.sampledAt && lhs.track.stallCap == rhs.track.stallCap
+            && lhs.track.isTransitioning == rhs.track.isTransitioning
+    }
 }
 
 struct LockTimerInfo: Equatable {
@@ -24,7 +31,7 @@ struct LockAwakeInfo: Equatable {
     let until: Date?
 }
 
-struct LockCardsContent {
+struct LockCardsContent: Equatable {
     var media: LockMediaInfo?
     var timer: LockTimerInfo?
     var awake: LockAwakeInfo?

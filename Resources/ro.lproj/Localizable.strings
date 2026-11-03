@@ -2780,3 +2780,7 @@
 "Look 20 feet away for 20 seconds" = "Privește la 6 metri depărtare 20 de secunde";
 "Have a glass before you go on" = "Bea un pahar înainte să continui";
 "Get up and move for a minute" = "Ridică-te și mișcă-te un minut";
+
+/* Media, HUD and lock screen */
+"Couldn't reach lyrics" = "Versurile nu pot fi încărcate";
+"Music could not list your playlists." = "Music nu a putut afișa playlisturile.";

@@ -247,6 +247,17 @@ struct AudioControlModelTests {
     return (model, engine, settings)
   }
 
+  @Test func anUnchangedPollPublishesNothing() {
+    let (model, _, _) = make([proc(7, "com.a.App")])
+    model.refresh()
+    var publishes = 0
+    let watch = model.objectWillChange.sink { publishes += 1 }
+    model.refresh()
+    model.refresh()
+    watch.cancel()
+    #expect(publishes == 0, "the panel's rows are not re-rendered every 2 s for nothing")
+  }
+
   @Test func sliderDrivesEngineGainThroughCurve() {
     let (model, engine, _) = make([proc(7, "com.a.App")])
     model.refresh()

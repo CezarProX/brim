@@ -58,9 +58,11 @@ final class LockScreenViewModel: ObservableObject {
         }
         next.timer = currentTimer()
         if keepAwake.isActive { next.awake = LockAwakeInfo(until: keepAwake.until) }
-        content = next
+        // The watchdog refreshes every 2 s; publishing only real changes spares the cards a re-render.
+        if content != next { content = next }
         let hidden = settings.lockScreenHiddenStatusItems
-        statusItems = registry.items(now: now).filter { !hidden.contains($0.id) }
+        let items = registry.items(now: now).filter { !hidden.contains($0.id) }
+        if statusItems != items { statusItems = items }
     }
 
     private func currentTimer() -> LockTimerInfo? {

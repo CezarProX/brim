@@ -41,7 +41,10 @@ final class LockScreenController {
         let bridge = bridge ?? SkyLightBridge()
         self.settings = settings
         self.bridge = bridge
-        self.effects = effects ?? LiveLockScreenEffects(bridge: bridge)
+        let live = effects == nil ? LiveLockScreenEffects(bridge: bridge) : nil
+        self.effects = effects ?? live!
+        // The cards' watchdog re-reads the session, so a missed unlock cannot leave them over the desktop.
+        live?.onWatchdog = { [weak self] in self?.verifySessionLock() }
     }
 
     var availability: LockScreenAvailability {
@@ -126,6 +129,15 @@ final class LockScreenController {
         }
     }
 
+    /// Watchdog check while the cards are up: acts only when the session and the state machine
+    /// disagree (an unlock notification that never arrived), so it is cheap to run every tick.
+    func verifySessionLock(sessionLocked: Bool? = nil) {
+        guard settings.lockScreenEnabled else { return }
+        let locked = sessionLocked ?? Self.sessionIsLocked()
+        guard locked != machine.isLocked else { return }
+        resync(sessionLocked: locked)
+    }
+
     private func stopObserving() {
         observers.forEach { $0.center.removeObserver($0.token) }
         observers.removeAll()
@@ -188,6 +200,11 @@ final class LockScreenController {
 final class LiveLockScreenEffects: LockScreenEffects {
     private let presenter: LockScreenPresenter
     private var morph: Task<Void, Never>?
+    /// Runs on every presenter watchdog tick.
+    var onWatchdog: (() -> Void)? {
+        get { presenter.onWatchdog }
+        set { presenter.onWatchdog = newValue }
+    }
 
     init(bridge: LockScreenWindowBridge) {
         self.bridge = bridge

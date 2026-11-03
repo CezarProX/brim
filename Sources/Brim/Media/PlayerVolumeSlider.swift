@@ -20,7 +20,11 @@ final class PlayerVolumeModel: ObservableObject {
         state = read()
     }
 
-    func refresh() { state = read() }
+    /// Polled every second while the row is visible; publishes only a real change.
+    func refresh() {
+        let next = read()
+        if next != state { state = next }
+    }
 
     func setLevel(_ value: Double) {
         guard value.isFinite, let before = state else { return }
