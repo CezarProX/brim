@@ -17,6 +17,7 @@ struct LyricsView: View {
       case .ready(let lyrics): synced(lyrics)
       case .loading: placeholder("Finding lyrics…", symbol: "text.quote", spinner: true)
       case .none: placeholder("No lyrics", symbol: "text.quote")
+      case .unavailable: unavailable
       case .off: placeholder("Lyrics are off", symbol: "text.quote")
       }
     }
@@ -33,6 +34,20 @@ struct LyricsView: View {
                      clock: fixedTime == nil ? track.clock : nil, fixedTime: fixedTime, paused: paused)
     }
     .id("\(lyrics.lines.first?.id ?? "")|\(lyrics.lines.count)")
+  }
+
+  private var unavailable: some View {
+    VStack(spacing: 14) {
+      placeholder("Couldn't reach lyrics", symbol: "wifi.exclamationmark").fixedSize()
+      Button("Retry") { model.retry() }
+        .buttonStyle(.plain)
+        .font(.system(size: 18, weight: .semibold))
+        .foregroundStyle(IslandInk.secondary)
+        .padding(.horizontal, 18)
+        .padding(.vertical, 8)
+        .background(IslandFill.raised, in: Capsule())
+    }
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
   }
 
   private func placeholder(_ text: String, symbol: String, spinner: Bool = false) -> some View {
