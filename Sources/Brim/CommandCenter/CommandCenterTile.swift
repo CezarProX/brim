@@ -69,6 +69,9 @@ enum TileKind: String, CaseIterable, Identifiable, Sendable {
     }
   }
 
+  /// Tiles whose switch only takes effect after Finder restarts (its windows close, copies stop).
+  var restartsFinder: Bool { self == .desktopIcons || self == .hiddenFiles }
+
   /// The label for a small tile, which only has room for one short word.
   var shortTitle: String {
     switch self {

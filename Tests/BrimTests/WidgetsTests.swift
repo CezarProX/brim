@@ -134,6 +134,18 @@ struct StatsAlertPolicyTests {
     #expect(policy.eval(sample(cpu: 0.95), enabled: all, now: t0 + 10) == [.highCPU])
   }
 
+  @Test func oneSlowCPUReadingReadAgainIsNotSustained() {
+    // Sampling every 10 s, the monitor still checks every 2 s: the same reading arrives five times.
+    let policy = Runner()
+    var high = sample(cpu: 0.95)
+    high.cpuReading = 1
+    for second in stride(from: 0, through: 10, by: 2) {
+      #expect(policy.eval(high, enabled: all, now: t0 + TimeInterval(second)).isEmpty)
+    }
+    high.cpuReading = 2
+    #expect(policy.eval(high, enabled: all, now: t0 + 12) == [.highCPU])
+  }
+
   @Test func aDipResetsTheCPUTimer() {
     let policy = Runner()
     _ = policy.eval(sample(cpu: 0.95), enabled: all, now: t0)

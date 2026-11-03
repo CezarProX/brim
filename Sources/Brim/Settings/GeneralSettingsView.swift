@@ -13,6 +13,7 @@ struct GeneralSettingsView: View {
     @State private var launchAtLogin = AppSettings.shared.launchAtLogin
     @State private var showInDock = AppSettings.shared.showInDock
     @State private var launchAtLoginErrorMessage: String?
+    @State private var needsApproval = false
     @State private var notchShelfEnabled = AppSettings.shared.notchShelfEnabled
 
     var body: some View {
@@ -45,7 +46,15 @@ struct GeneralSettingsView: View {
             } header: {
                 Text("Startup")
             } footer: {
-                if let launchAtLoginErrorMessage { SettingsFootnote(launchAtLoginErrorMessage) }
+                if let launchAtLoginErrorMessage {
+                    SettingsFootnote(launchAtLoginErrorMessage)
+                } else if needsApproval {
+                    VStack(alignment: .leading, spacing: 4) {
+                        SettingsFootnote("Allow Brim in System Settings > General > Login Items to finish turning this on.")
+                        Button("Open Login Items") { SMAppService.openSystemSettingsLoginItems() }
+                            .buttonStyle(.link)
+                    }
+                }
             }
         }
         .onAppear(perform: syncLaunchAtLoginStatus)
@@ -54,10 +63,14 @@ struct GeneralSettingsView: View {
     /// `SMAppService` is the actual source of truth for the login-item
     /// state, so reflect it rather than trusting a possibly-stale toggle.
     private func syncLaunchAtLoginStatus() {
-        launchAtLogin = SMAppService.mainApp.status == .enabled
+        let status = SMAppService.mainApp.status
+        launchAtLogin = LoginItemState.isOn(status)
+        needsApproval = LoginItemState.needsApproval(status)
     }
 
     private func setLaunchAtLogin(_ enabled: Bool) {
+        // The toggle also changes when it is synced to the system; that must not register anything.
+        guard LoginItemState.needsChange(to: enabled, from: SMAppService.mainApp.status) else { return }
         do {
             if enabled {
                 try SMAppService.mainApp.register()
@@ -69,9 +82,10 @@ struct GeneralSettingsView: View {
         } catch {
             // Registration can legitimately fail for unbundled/unsigned dev
             // builds — don't crash, just surface it and reflect reality.
-            launchAtLoginErrorMessage =
-                "Couldn't update login item (this can fail for dev builds outside /Applications): \(error.localizedDescription)"
-            launchAtLogin = SMAppService.mainApp.status == .enabled
+            launchAtLoginErrorMessage = L10n.tr(
+                "Couldn't update the login item. This can fail for builds outside the Applications folder. %@",
+                error.localizedDescription)
         }
+        syncLaunchAtLoginStatus()
     }
 }

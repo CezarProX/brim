@@ -195,6 +195,8 @@ final class SystemStatsModel: ObservableObject {
   @Published private(set) var history = StatsHistory()
   /// CPU usage needs two samples; until then `cpu` is not a real reading.
   @Published private(set) var hasCPUReading = false
+  /// Counts CPU readings, so a consumer polling faster than the sample rate can tell them apart.
+  private(set) var cpuReadingCount = 0
   @Published private(set) var gpu: Double?
   @Published private(set) var networkDown: Double = 0
   @Published private(set) var networkUp: Double = 0
@@ -245,6 +247,7 @@ final class SystemStatsModel: ObservableObject {
       if let previous {
         cpu = SystemStatsMath.usage(from: previous, to: ticks)
         hasCPUReading = true
+        cpuReadingCount += 1
         cpuHistory = Array((cpuHistory + [cpu]).suffix(40))
       }
       previous = ticks

@@ -26,7 +26,7 @@ struct UpdatesSettingsSection: View {
         .disabled(updater.isChecking)
       } label: {
         Text("Software update")
-        if let last = AppSettings.shared.updateLastCheck {
+        if let last = updater.lastCheck {
           Text("Last checked \(last.formatted(.relative(presentation: .named)))")
         }
       }

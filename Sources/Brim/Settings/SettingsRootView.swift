@@ -34,6 +34,7 @@ struct SettingsRootView: View {
           .navigationTitle(LocalizedStringKey(navigator.pane.rawValue))
           .navigationDestination(for: SettingsTool.self) { SettingsToolPage(tool: $0) }
       }
+      .id(navigator.revision)
     }
     .navigationSplitViewStyle(.balanced)
     .background { GlassWindowBackdrop().ignoresSafeArea() }

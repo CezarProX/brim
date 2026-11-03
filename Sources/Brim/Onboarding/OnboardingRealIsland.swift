@@ -72,7 +72,9 @@ final class TourIslandModels: ObservableObject {
       while !Task.isCancelled {
         try? await Task.sleep(for: .milliseconds(100))
         fraction = fraction >= 0.98 ? 0.2 : fraction + 0.01
-        self?.downloads.showPreview(Self.download(at: fraction))
+        // The tour window can close on this page without leaving it: end with the models.
+        guard let self else { return }
+        self.downloads.showPreview(Self.download(at: fraction))
       }
     }
   }

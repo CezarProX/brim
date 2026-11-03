@@ -42,6 +42,9 @@ final class SettingsNavigator: ObservableObject {
   /// The row the last deep link pointed at. It keeps an Advanced group open after the highlight
   /// fades, until the user goes to another page.
   @Published private(set) var deepLinkAnchor: String?
+  /// Bumped each time the window comes back on screen. Pages copy settings into `@State` once, so
+  /// the page is rebuilt then to show what changed elsewhere (island menus, Command Center tiles).
+  @Published private(set) var revision = 0
 
   init(_ destination: SettingsDestination = SettingsDestination(.general)) {
     pane = destination.pane
@@ -49,6 +52,8 @@ final class SettingsNavigator: ObservableObject {
     highlight = destination.anchor
     deepLinkAnchor = destination.anchor
   }
+
+  func reload() { revision += 1 }
 
   func open(_ destination: SettingsDestination) {
     pane = destination.pane

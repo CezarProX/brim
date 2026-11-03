@@ -46,17 +46,34 @@ enum SettingsUtilities {
       let data = try Data(contentsOf: url)
       let result = try SettingsTransfer.importSettings(data, into: AppSettings.shared.defaults)
       applyImported()
-      notify("Settings imported", "\(result.applied) settings applied" + (result.skipped.isEmpty ? "" : ", \(result.skipped.count) skipped"))
+      offerRelaunch(applied: result.applied, skipped: result.skipped.count)
     } catch {
       alert("Couldn’t import settings", error.localizedDescription)
     }
   }
 
-  /// Tells the running features to re-read what the import changed.
+  /// Tells the running features to re-read what the import changed. The language is mirrored to
+  /// `AppleLanguages` here because the import writes `appLanguage` directly and skips Apple keys.
   private static func applyImported() {
+    AppSettings.applyLanguageOverride(AppSettings.shared.appLanguage, to: AppSettings.shared.defaults)
     NotchShelfController.shared.settingsChanged()
     CommandCenterStore.shared.reload()
     MenuBarController.shared.refresh()
+  }
+
+  /// Shortcuts, monitors and the language are wired at launch, so an import only fully applies after
+  /// a restart: say so and offer it.
+  private static func offerRelaunch(applied: Int, skipped: Int) {
+    let alert = NSAlert()
+    alert.messageText = L10n.tr("Settings imported")
+    let counts = skipped == 0
+      ? L10n.tr("%lld settings applied.", applied)
+      : L10n.tr("%lld settings applied, %lld skipped.", applied, skipped)
+    alert.informativeText = counts + " " + L10n.tr("Restart Brim so every feature uses them.")
+    alert.addButton(withTitle: L10n.tr("Restart Now"))
+    alert.addButton(withTitle: L10n.tr("Later"))
+    log.notice("Settings imported: \(applied) applied, \(skipped) skipped")
+    if alert.runModal() == .alertFirstButtonReturn { AppRelauncher.relaunch() }
   }
 
   // MARK: Logs
@@ -144,7 +161,7 @@ enum SettingsUtilities {
   private static func alert(_ title: String, _ detail: String) {
     let alert = NSAlert()
     alert.alertStyle = .warning
-    alert.messageText = title
+    alert.messageText = L10n.tr(title)
     alert.informativeText = detail
     alert.runModal()
   }

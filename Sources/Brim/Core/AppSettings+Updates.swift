@@ -20,4 +20,10 @@ extension AppSettings {
         get { defaults.object(forKey: "updateLastCheck") as? Date }
         set { defaults.set(newValue, forKey: "updateLastCheck") }
     }
+
+    /// The last version a background check flashed in the island, so a release is announced once.
+    var updateLastAnnouncedVersion: String? {
+        get { defaults.string(forKey: "updateLastAnnouncedVersion") }
+        set { defaults.set(newValue, forKey: "updateLastAnnouncedVersion") }
+    }
 }

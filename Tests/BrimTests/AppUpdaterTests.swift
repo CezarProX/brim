@@ -29,6 +29,43 @@ struct AppUpdaterTests {
         #expect(driver.interactiveChecks == 1)
     }
 
+    @Test func theSameVersionIsAnnouncedOnlyOnce() {
+        let preferences = settings()
+        var offered: [String] = []
+        let driver = UpdateDriverStub()
+        let first = AppUpdater(settings: preferences, driver: driver, notify: { offered.append($0) })
+        first.startAutoCheck()
+        driver.onEvent?(.found(version: "1.2.0"))
+        driver.onEvent?(.finished(error: nil))
+        first.stop()
+        // A day later (or after a relaunch) the same release is found again: no second flash.
+        preferences.updateLastCheck = nil
+        let second = AppUpdater(settings: preferences, driver: driver, notify: { offered.append($0) })
+        second.startAutoCheck()
+        defer { second.stop() }
+        driver.onEvent?(.found(version: "1.2.0"))
+        driver.onEvent?(.finished(error: nil))
+        #expect(offered == ["1.2.0"])
+        #expect(second.availableVersion == "1.2.0")
+        preferences.updateLastCheck = nil
+        second.startAutoCheck()
+        driver.onEvent?(.found(version: "1.3.0"))
+        #expect(offered == ["1.2.0", "1.3.0"])
+    }
+
+    @Test func aFinishedCheckPublishesTheNewLastCheckTime() {
+        let preferences = settings()
+        let stamp = Date(timeIntervalSince1970: 1_800_000_000)
+        let driver = UpdateDriverStub()
+        let updater = AppUpdater(settings: preferences, driver: driver, now: { stamp }, notify: { _ in })
+        #expect(updater.lastCheck == nil)
+        updater.checkInteractively()
+        driver.onEvent?(.notFound)
+        driver.onEvent?(.finished(error: nil))
+        #expect(updater.lastCheck == stamp)
+        #expect(preferences.updateLastCheck == stamp)
+    }
+
     @Test func disabledBackgroundChecksStillAllowExplicitUpdates() {
         let preferences = settings()
         preferences.updateAutoCheck = false

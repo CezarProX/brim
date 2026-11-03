@@ -29,7 +29,9 @@ final class MacSwitches: ObservableObject {
       await MainActor.run {
         if let failure {
           self.darkMode = !target
-          self.lastError = "Couldn't change appearance. Allow Brim to control System Events in Privacy & Security > Automation. \(failure)"
+          self.lastError = L10n.tr(
+            "Couldn't change appearance. Allow Brim to control System Events in Privacy & Security > Automation. %@",
+            failure)
           IslandFlashCenter.shared.show(L10n.tr("Allow Automation to switch"), symbol: "exclamationmark.triangle.fill", tint: .orange)
         } else {
           self.lastError = nil
@@ -69,7 +71,7 @@ final class MacSwitches: ObservableObject {
       try process.run()
       lastError = nil
     } catch {
-      lastError = "Couldn't restart Finder: \(error.localizedDescription)"
+      lastError = L10n.tr("Couldn't restart Finder: %@", error.localizedDescription)
       IslandFlashCenter.shared.show(L10n.tr("Couldn't restart Finder"), symbol: "exclamationmark.triangle.fill", tint: .orange)
     }
   }
@@ -81,6 +83,6 @@ final class MacSwitches: ObservableObject {
 
   func toggleStayAwake() {
     let awake = KeepAwakeModel.shared
-    awake.isActive ? awake.stop() : awake.start(minutes: nil)
+    awake.isActive ? awake.stop() : awake.start(minutes: nil, keepDisplayOn: AppSettings.shared.stayAwakeKeepDisplayOn)
   }
 }

@@ -19,9 +19,12 @@ final class SettingsWindowController {
     /// Shows the preferences window, creating it on first use, and brings
     /// Brim to the foreground so the window is visible even though the
     /// app normally runs as a menu-bar-only accessory app.
-    func show() {
+    @MainActor func show() {
         if window == nil {
             window = Self.makeWindow(rootView: SettingsRootView())
+        } else if window?.isVisible == false {
+            // Coming back after being closed: rebuild the page so its toggles match the settings now.
+            SettingsNavigator.shared.reload()
         }
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
