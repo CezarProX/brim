@@ -2766,3 +2766,19 @@
 "Open current song" = "Open current song";
 
 "Open artist" = "Open artist";
+
+/* Privacy Ledger and Charge Glance */
+"Plugged in" = "Plugged in";
+"Calculating…" = "Calculating…";
+"%@ until full" = "%@ until full";
+"%lld W" = "%lld W";
+"%@ adapter" = "%@ adapter";
+"Charging slowly · %lld W is low for this Mac" = "Charging slowly · %lld W is low for this Mac";
+"%lld hr" = "%lld hr";
+"%lld hr %lld min" = "%lld hr %lld min";
+"Microphone" = "Microphone";
+"In use" = "In use";
+"since %@" = "since %@";
+"Earlier today" = "Earlier today";
+"Remember today’s camera and microphone use" = "Remember today’s camera and microphone use";
+"Which apps used them and for how long, shown when you open the indicator. Kept only on this Mac and cleared at midnight." = "Which apps used them and for how long, shown when you open the indicator. Kept only on this Mac and cleared at midnight.";

@@ -38,13 +38,15 @@ enum CompactActivityHooks {
       XcodeBuildCompactValue(model: center.builds)
     case .dictation:
       DictationCompactTrailing(model: center.dictation)
+    case .privacy:
+      PrivacyCompactTrailing(ledger: center.privacyLedger)
     default:
       EmptyView()
     }
   }
 
   static func drawsTrailing(_ activity: IslandActivity) -> Bool {
-    [.download, .build, .dictation].contains(activity)
+    [.download, .build, .dictation, .privacy].contains(activity)
   }
 }
 

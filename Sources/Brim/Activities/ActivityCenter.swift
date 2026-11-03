@@ -21,6 +21,7 @@ final class ActivityCenter: ObservableObject {
   let downloads: DownloadProgressModel
   let builds = XcodeBuildModel.shared
   let indicators = SystemStatusIndicators.shared
+  let privacyLedger = PrivacyLedgerModel.shared
   private var subscriptions = Set<AnyCancellable>()
 
   /// The first-run tour passes its own calendar and downloads, filled with samples.
@@ -33,7 +34,7 @@ final class ActivityCenter: ObservableObject {
       agent.objectWillChange, flashes.objectWillChange, recorder.objectWillChange,
       keepAwake.objectWillChange, browser.objectWillChange, coding.objectWillChange,
       signals.objectWillChange, downloads.objectWillChange, builds.objectWillChange,
-      indicators.objectWillChange,
+      indicators.objectWillChange, privacyLedger.objectWillChange,
     ]
     for change in changes {
       change.sink { [weak self] _ in
@@ -49,6 +50,7 @@ final class ActivityCenter: ObservableObject {
     agent.start()
     browser.start()
     coding.start()
+    privacyLedger.start()
   }
   func stop() {
     calendar.stop()

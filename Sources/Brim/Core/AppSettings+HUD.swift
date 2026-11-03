@@ -102,6 +102,11 @@ extension AppSettings {
     get { flag("hudPrivacyIndicator", default: true) }
     set { defaults.set(newValue, forKey: "hudPrivacyIndicator") }
   }
+  /// Keeps today's camera and microphone use (app, start, end) in a small local file, cleared at midnight.
+  var hudPrivacyLedger: Bool {
+    get { flag("hudPrivacyLedger", default: true) }
+    set { defaults.set(newValue, forKey: "hudPrivacyLedger") }
+  }
   /// A notice when a newer version appears in the update feed.
   var hudUpdate: Bool {
     get { flag("hudUpdate", default: true) }

@@ -177,6 +177,7 @@ struct ExtendedActivityView: View {
       case .stats: StatsAppView(model: .shared)
       case .camera: CameraMirrorView(model: .shared)
       case .build: XcodeBuildCard(model: center.builds)
+      case .privacy: PrivacyActivityCard(ledger: center.privacyLedger, signals: center.signals)
       case .download:
         if let snapshot = center.downloads.active { DownloadActivityCard(snapshot: snapshot) }
       case .system:
