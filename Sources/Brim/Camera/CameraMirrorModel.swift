@@ -46,6 +46,9 @@ final class CameraMirrorModel: ObservableObject {
   private var observers: [NSObjectProtocol] = []
   private var visible = false
   private var isPreview = false
+  /// Every start, stop and reconfiguration of `session` runs here, in order. Two detached tasks
+  /// could run a quick close-then-open as start-then-stop and leave a dead preview.
+  private let sessionQueue = DispatchQueue(label: "io.github.cezarprox.brim.camera-mirror", qos: .userInitiated)
 
   init(source: CameraSource = CameraSource(), defaults: UserDefaults = .standard) {
     self.source = source
@@ -88,7 +91,7 @@ final class CameraMirrorModel: ObservableObject {
     for token in observers { NotificationCenter.default.removeObserver(token) }
     observers = []
     let session = session
-    Task.detached { session.stopRunning() }
+    sessionQueue.async { session.stopRunning() }
     if state == .live || state == .busy { state = .starting }
   }
 
@@ -110,22 +113,32 @@ final class CameraMirrorModel: ObservableObject {
 
   private func start() async {
     refreshCameras()
-    guard let id = selectedID, let device = AVCaptureDevice(uniqueID: id) else { state = .noCamera; return }
+    guard let id = selectedID else { state = .noCamera; return }
     state = .starting
-    session.beginConfiguration()
-    for input in session.inputs { session.removeInput(input) }
-    session.sessionPreset = .high
-    guard let input = try? AVCaptureDeviceInput(device: device), session.canAddInput(input) else {
-      session.commitConfiguration()
-      state = .busy
-      return
-    }
-    session.addInput(input)
-    session.commitConfiguration()
     let session = session
-    await Task.detached { session.startRunning() }.value
-    guard visible else { Task.detached { session.stopRunning() }; return }
-    state = session.isRunning ? .live : .busy
+    let running: Bool? = await onSessionQueue {
+      guard let device = AVCaptureDevice(uniqueID: id) else { return nil }
+      session.beginConfiguration()
+      for input in session.inputs { session.removeInput(input) }
+      session.sessionPreset = .high
+      guard let input = try? AVCaptureDeviceInput(device: device), session.canAddInput(input) else {
+        session.commitConfiguration()
+        return false
+      }
+      session.addInput(input)
+      session.commitConfiguration()
+      session.startRunning()
+      return session.isRunning
+    }
+    guard let running else { state = .noCamera; return }
+    guard visible else { sessionQueue.async { session.stopRunning() }; return }
+    state = running ? .live : .busy
+  }
+
+  private func onSessionQueue<T>(_ work: @escaping () -> T) async -> T {
+    await withCheckedContinuation { continuation in
+      sessionQueue.async { continuation.resume(returning: work()) }
+    }
   }
 
   private func observe() {
