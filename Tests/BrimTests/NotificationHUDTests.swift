@@ -181,6 +181,21 @@ extension UsernotedParsingTests {
     try Self.insert([121], into: url)
     #expect(reader.newContent().map(\.body) == ["Dinner at 8?"])
   }
+
+  @Test func restartingSkipsWhatArrivedWhileStopped() throws {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent("qs-fixture-\(UUID().uuidString).db")
+    defer { try? FileManager.default.removeItem(at: url) }
+    try Self.insert(1...3, into: url)
+    let reader = UsernotedReader(database: url)
+    _ = reader.newContent()
+    // Banners turned off; 30 notifications arrive; banners turned back on.
+    try Self.insert(4...33, into: url)
+    reader.resetHighWater()
+    #expect(reader.newContent().isEmpty)
+    #expect(reader.lastRecID == 33)
+    try Self.insert([34], into: url)
+    #expect(reader.newContent().count == 1)
+  }
 }
 
 struct MessagesReplyEscapingTests {

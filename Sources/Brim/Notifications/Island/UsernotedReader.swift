@@ -67,6 +67,10 @@ final class UsernotedReader {
 
   private(set) var lastRecID: Int64?
 
+  /// Forgets the high-water mark, so the next read starts after the newest row again. Call on every
+  /// (re)start: what was delivered while the HUD was off must not queue up as new banners.
+  func resetHighWater() { lastRecID = nil }
+
   /// Rows added since the previous call. The first call only records the high-water mark: the newest
   /// row, not the last of the first 50, so older deliveries are never replayed as new.
   func newContent() -> [NotificationContent] {
