@@ -2766,3 +2766,8 @@
 "Open current song" = "Open current song";
 
 "Open artist" = "Open artist";
+
+/* Droplets: launcher, Text Capture */
+"Couldn’t run the command." = "Couldn’t run the command.";
+"Allow Screen Recording for Text Capture" = "Allow Screen Recording for Text Capture";
+"System Settings > Privacy & Security > Screen Recording" = "System Settings > Privacy & Security > Screen Recording";

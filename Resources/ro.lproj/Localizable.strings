@@ -2766,3 +2766,8 @@
 "Open current song" = "Deschide piesa curentă";
 
 "Open artist" = "Deschide artistul";
+
+/* Droplets: launcher, Text Capture */
+"Couldn’t run the command." = "Comanda nu a putut fi rulată.";
+"Allow Screen Recording for Text Capture" = "Permite Înregistrarea ecranului pentru Captură text";
+"System Settings > Privacy & Security > Screen Recording" = "Setări de sistem > Confidențialitate și securitate > Înregistrare ecran";
