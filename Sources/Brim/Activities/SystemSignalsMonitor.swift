@@ -150,10 +150,13 @@ final class SystemSignalsMonitor: ObservableObject {
         shortTitle: "Full", autoOpenCard: 4, hero: true)
     case .charging(let percent):
       // Charge Glance: the card under the flash shows time to full, the adapter's watts and a slow hint.
-      let charge = ChargeStatusModel.shared.snapshotForFlash()
-      flashes.show(
-        "Charging", symbol: "bolt.fill", tint: .green, value: Double(percent) / 100,
-        duration: ChargeStatusModel.shared.flashDuration(for: charge), charge: charge)
+      // The adapter details are read off the main thread before the flash shows.
+      Task {
+        let charge = await ChargeStatusModel.shared.snapshotForFlash()
+        flashes.show(
+          "Charging", symbol: "bolt.fill", tint: .green, value: Double(percent) / 100,
+          duration: ChargeStatusModel.shared.flashDuration(for: charge), charge: charge)
+      }
     case .unplugged(let percent):
       flashes.show("On battery", symbol: "battery.75percent", tint: .white, value: Double(percent) / 100)
     case .low(let percent):

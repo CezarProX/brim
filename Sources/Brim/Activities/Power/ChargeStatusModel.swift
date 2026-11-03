@@ -30,7 +30,12 @@ final class ChargeStatusModel: ObservableObject {
   /// Registers for power-source changes once and reads the current state.
   func start() {
     guard readsHardware, !pinned, source == nil else { return }
-    reading = Self.read()
+    register()
+    refresh()
+  }
+
+  private func register() {
+    guard readsHardware, source == nil else { return }
     let callback: IOPowerSourceCallbackType = { _ in
       Task { @MainActor in ChargeStatusModel.shared.refresh() }
     }
@@ -39,18 +44,35 @@ final class ChargeStatusModel: ObservableObject {
     CFRunLoopAddSource(CFRunLoopGetMain(), made, .defaultMode)
   }
 
+  private var refreshing = false
+  private var refreshAgain = false
+
+  /// Reads off the main thread: IOKit asks powerd, which is slowest while an adapter is negotiating.
+  /// A change that arrives during a read is read once more after it.
   func refresh() {
     guard readsHardware, !pinned else { return }
-    let next = Self.read()
-    if next != reading { reading = next }
+    guard !refreshing else { refreshAgain = true; return }
+    refreshing = true
+    Task {
+      let next = await Self.readOffMain()
+      refreshing = false
+      if !pinned, next != reading { reading = next }
+      if refreshAgain {
+        refreshAgain = false
+        refresh()
+      }
+    }
   }
 
   var isSlow: Bool { reading.map { ChargeGlance.isSlow($0, mac: macClass) } ?? false }
 
-  /// A fresh reading for the charging flash's card, and the live model behind it from here on.
-  func snapshotForFlash() -> ChargeReading? {
-    start()
-    refresh()
+  /// A fresh reading (read off the main thread) for the charging flash's card, and the live model
+  /// behind it from here on.
+  func snapshotForFlash() async -> ChargeReading? {
+    guard readsHardware, !pinned else { return reading }
+    register()
+    let next = await Self.readOffMain()
+    if !pinned, next != reading { reading = next }
     return reading
   }
 
@@ -87,6 +109,10 @@ final class ChargeStatusModel: ObservableObject {
         adapterWatts: external ? adapterWatts() : nil)
     }
     return nil
+  }
+
+  nonisolated static func readOffMain() async -> ChargeReading? {
+    await Task.detached(priority: .utility) { read() }.value
   }
 
   nonisolated static func adapterWatts() -> Int? {
