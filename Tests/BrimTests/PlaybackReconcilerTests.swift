@@ -585,7 +585,7 @@ struct StreamIngestTests {
         await provider.set([tab(120)])
         let before = await provider.reads
         await model.command(.seek(120))?.value
-        try await Task.sleep(for: .milliseconds(500))
+        for _ in 0..<200 where await provider.reads <= before { try await Task.sleep(for: .milliseconds(10)) }
         #expect(await provider.reads > before)
         model.stop()
     }
