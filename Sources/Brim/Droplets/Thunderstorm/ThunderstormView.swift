@@ -113,7 +113,7 @@ struct ThunderRow: View {
     HStack(spacing: 12) {
       icon.frame(width: 30, height: 30)
       VStack(alignment: .leading, spacing: 1) {
-        Text(confirming ? "Press Return again to \(result.title.lowercased())" : result.title)
+        Text(confirming ? L10n.tr("Press Return again to %@", L10n.tr(result.title).lowercased()) : result.title)
           .font(result.kind == .calculator || result.kind == .conversion ? .system(size: 18, weight: .semibold, design: .rounded) : .system(size: 14, weight: .medium))
           .foregroundStyle(confirming ? Color.orange : IslandInk.primary).lineLimit(1)
         if !result.subtitle.isEmpty {

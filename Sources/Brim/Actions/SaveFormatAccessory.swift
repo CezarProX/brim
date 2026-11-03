@@ -26,7 +26,7 @@ final class SaveFormatAccessory: NSObject {
         self.baseName = baseName
         self.selectedFormat = initialFormat
 
-        let label = NSTextField(labelWithString: "Format:")
+        let label = NSTextField(labelWithString: L10n.tr("Format:"))
         let container = NSView(frame: NSRect(x: 0, y: 0, width: 220, height: 32))
         container.addSubview(label)
         container.addSubview(popUpButton)

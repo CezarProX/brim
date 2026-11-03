@@ -26,7 +26,7 @@ struct LocalSendSettingsSection: View {
             if !value { model.stopReceiving() }
           }
         if let error = model.errorMessage { Text(error).font(.caption).foregroundStyle(.orange) }
-        else if model.isRunning { Text("Listening. \(model.peers.count) device\(model.peers.count == 1 ? "" : "s") found.").font(.footnote).foregroundStyle(.secondary) }
+        else if model.isRunning { Text(model.peers.count == 1 ? L10n.tr("Listening. 1 device found.") : L10n.tr("Listening. %lld devices found.", model.peers.count)).font(.footnote).foregroundStyle(.secondary) }
       }
       Text("Uses the open LocalSend protocol over your local network only: multicast discovery, then an encrypted connection straight to the other device. macOS asks for Local Network access the first time. Nothing goes through the internet.")
         .font(.footnote).foregroundStyle(.secondary)

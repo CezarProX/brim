@@ -72,7 +72,7 @@ final class NetworkHUDMonitor {
       guard settings.hudVPN else { return }
       flashes.show(
         name, symbol: "lock.open.fill", tint: .white, duration: 2.8, kind: .vpn,
-        detail: elapsed.map { "VPN disconnected · \($0)" } ?? "VPN disconnected", shortTitle: "VPN off")
+        detail: elapsed.map { L10n.tr("VPN disconnected · %@", $0) } ?? "VPN disconnected", shortTitle: "VPN off")
     }
   }
 

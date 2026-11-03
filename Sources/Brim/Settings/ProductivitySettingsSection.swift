@@ -114,8 +114,8 @@ struct ProductivitySettingsSection: View {
   }
 
   private var obsidianStatus: String {
-    guard let vault = obsidian.vault else { return "No Obsidian vault found" }
-    return obsidian.followsObsidian ? "Obsidian vault: \(vault.name) (linked to Obsidian)" : "Obsidian vault: \(vault.name)"
+    guard let vault = obsidian.vault else { return L10n.tr("No Obsidian vault found") }
+    return L10n.tr(obsidian.followsObsidian ? "Obsidian vault: %@ (linked to Obsidian)" : "Obsidian vault: %@", vault.name)
   }
 
   private func group<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {

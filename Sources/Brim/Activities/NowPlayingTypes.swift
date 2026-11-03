@@ -48,10 +48,12 @@ enum NowPlayingFailure: Error, LocalizedError, Sendable {
     case notRunning(String), permission(String), accessibility, unavailable(String), timeout
     var errorDescription: String? {
         switch self {
-        case .notRunning(let name): return "Open \(name) and start a song, then connect."
-        case .permission(let name): return "Allow Brim to control \(name) in System Settings → Privacy & Security → Automation."
-        case .accessibility: return "Allow Brim in System Settings → Privacy & Security → Accessibility to show YouTube Music automatically."
-        case .unavailable(let message): return message
+        case .notRunning(let name): return L10n.tr("Open %@ and start a song, then connect.", name)
+        case .permission(let name):
+            return L10n.tr("Allow Brim to control %@ in System Settings → Privacy & Security → Automation.", name)
+        case .accessibility:
+            return L10n.tr("Allow Brim in System Settings → Privacy & Security → Accessibility to show YouTube Music automatically.")
+        case .unavailable(let message): return L10n.tr(message)
         case .timeout: return "The player did not respond. Try again in a moment."
         }
     }

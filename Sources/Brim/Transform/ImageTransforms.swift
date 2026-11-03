@@ -81,7 +81,7 @@ enum ImageTransforms {
 
   static func write(_ data: Data, to url: URL) throws {
     do { try data.write(to: url, options: .atomic) } catch {
-      throw TransformError.failed("Couldn’t save \(url.lastPathComponent).")
+      throw TransformError.failed(L10n.tr("Couldn’t save %@.", url.lastPathComponent))
     }
   }
 
@@ -197,7 +197,7 @@ enum ImageTransforms {
     let image = try decode(source)
     let (width, height) = targetSize(width: image.width, height: image.height, options: options)
     guard let resized = redrawn(image, width: width, height: height) else {
-      throw TransformError.failed("Couldn’t resize \(source.lastPathComponent).")
+      throw TransformError.failed(L10n.tr("Couldn’t resize %@.", source.lastPathComponent))
     }
     var type = sourceType(source) ?? .png
     if !TransformImageFormat.writable().compactMap(\.type).contains(type) { type = .png }
@@ -227,7 +227,7 @@ enum ImageTransforms {
     guard let rotated = redrawn(
       image, width: swap ? image.height : image.width, height: swap ? image.width : image.height,
       rotate: degrees)
-    else { throw TransformError.failed("Couldn’t rotate \(source.lastPathComponent).") }
+    else { throw TransformError.failed(L10n.tr("Couldn’t rotate %@.", source.lastPathComponent)) }
     let type = sourceType(source) ?? .png
     let data = try encode(rotated, as: type, quality: 0.92, metadata: options.stripMetadata ? [:] : carriedMetadata(of: source))
     let output = context.output(for: source, suffix: "rotated", fileExtension: fileExtension(for: type))

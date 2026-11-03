@@ -72,7 +72,7 @@ enum CommandCenterActions {
     let panel = NSOpenPanel()
     panel.allowsMultipleSelection = true
     panel.canChooseDirectories = false
-    panel.message = "Choose files to transform"
+    panel.message = L10n.tr("Choose files to transform")
     guard panel.runModal() == .OK else { return }
     NotchShelfController.shared.presentConvert(panel.urls)
   }

@@ -84,7 +84,7 @@ struct ShellSettingsSection: View {
     ) {
       Picker("Speed", selection: binding(\.shellAnimationSpeed)) {
         ForEach(ShellAnimationSpeed.allCases) { speed in
-          Text("\(speed.title) \(Self.caption(for: speed))").tag(speed)
+          Text("\(L10n.tr(speed.title)) \(Self.caption(for: speed))").tag(speed)
         }
       }
     }
@@ -272,7 +272,7 @@ struct ShellSettingsSection: View {
     panel.allowedContentTypes = [.application]
     panel.allowsMultipleSelection = true
     panel.canChooseDirectories = false
-    panel.prompt = "Hide in App"
+    panel.prompt = L10n.tr("Hide in App")
     guard panel.runModal() == .OK else { return }
     add(panel.urls.compactMap { Bundle(url: $0)?.bundleIdentifier })
   }

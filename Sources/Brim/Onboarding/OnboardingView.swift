@@ -241,7 +241,7 @@ private struct TourGlassOptions: View {
 
 /// Open Brim at login.
 private struct TourLoginOption: View {
-  @State private var enabled = SMAppService.mainApp.status == .enabled
+  @State private var enabled = LoginItemState.isOn(SMAppService.mainApp.status)
   @State private var failed = false
 
   var body: some View {
@@ -256,13 +256,14 @@ private struct TourLoginOption: View {
   }
 
   private func apply(_ on: Bool) {
+    guard LoginItemState.needsChange(to: on, from: SMAppService.mainApp.status) else { return }
     do {
       if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
       AppSettings.shared.launchAtLogin = on
       failed = false
     } catch {
       failed = true
-      enabled = SMAppService.mainApp.status == .enabled
+      enabled = LoginItemState.isOn(SMAppService.mainApp.status)
     }
   }
 }

@@ -56,7 +56,8 @@ final class StatsAlertMonitor {
 
   private func check() {
     let sample = StatsAlertPolicy.Sample(
-      cpu: stats.cpu, hasCPUReading: stats.hasCPUReading, thermal: ProcessInfo.processInfo.thermalState,
+      cpu: stats.cpu, hasCPUReading: stats.hasCPUReading, cpuReading: stats.cpuReadingCount,
+      thermal: ProcessInfo.processInfo.thermalState,
       diskFree: stats.diskFree, diskTotal: stats.diskTotal)
     for kind in policy.evaluate(sample, enabled: enabledKinds, now: .now) { show(kind) }
   }
@@ -87,12 +88,12 @@ final class StatsAlertMonitor {
 
   static func message(for kind: StatsAlertPolicy.Kind, stats: SystemStatsModel) -> (title: String, symbol: String, tint: Color) {
     switch kind {
-    case .highCPU: return ("High CPU \(Int((stats.cpu * 100).rounded()))%", "cpu", .orange)
+    case .highCPU: return (L10n.tr("High CPU %lld%%", Int((stats.cpu * 100).rounded())), "cpu", .orange)
     case .memoryPressure: return ("Memory pressure", "memorychip", .orange)
     case .highTemperature: return ("Mac running hot", "thermometer.high", .red)
     case .lowDisk:
       let free = ByteCountFormatter.string(fromByteCount: stats.diskFree, countStyle: .file)
-      return ("Low disk \(free)", "internaldrive", .yellow)
+      return (L10n.tr("Low disk %@", free), "internaldrive", .yellow)
     }
   }
 }

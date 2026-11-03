@@ -230,17 +230,17 @@ enum BatteryStatus {
   static func text(_ device: DeviceBattery) -> String {
     if device.model == .mac, let onPower = device.onPower {
       if device.charging == true {
-        return device.minutesToFull.map { "Charging · \(duration($0)) until full" } ?? "Charging"
+        return device.minutesToFull.map { L10n.tr("Charging · %@ until full", duration($0)) } ?? "Charging"
       }
       if onPower { return device.percent >= 100 ? "Fully charged" : "Charging on hold" }
-      return device.minutesToEmpty.map { "\(duration($0)) remaining" } ?? "On battery"
+      return device.minutesToEmpty.map { L10n.tr("%@ remaining", duration($0)) } ?? "On battery"
     }
     return device.charging == true ? "Charging" : "Connected"
   }
 
   static func duration(_ minutes: Int) -> String {
     let hours = minutes / 60, rest = minutes % 60
-    if hours == 0 { return "\(rest) min" }
-    return rest == 0 ? "\(hours) hr" : "\(hours) hr \(rest) min"
+    if hours == 0 { return L10n.tr("%lld min", rest) }
+    return rest == 0 ? L10n.tr("%lld hr", hours) : L10n.tr("%lld hr %lld min", hours, rest)
   }
 }

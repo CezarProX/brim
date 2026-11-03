@@ -249,7 +249,7 @@ final class FileTrayStore: ObservableObject {
     let board = NSPasteboard.general
     board.clearContents()
     board.writeObjects(selection.map { url(for: $0) as NSURL })
-    report("Copied \(selection.count == 1 ? "1 file" : "\(selection.count) files")")
+    report(selection.count == 1 ? L10n.tr("Copied 1 file") : L10n.tr("Copied %lld files", selection.count))
   }
 
   func airDrop(_ selection: [FileTrayItem]) {
@@ -295,7 +295,7 @@ final class FileTrayStore: ObservableObject {
         try Self.runZip(urls, to: target)
       }.value
       add([target])
-      report("Created \(target.lastPathComponent)")
+      report(L10n.tr("Created %@", target.lastPathComponent))
     } catch { report(error.localizedDescription) }
   }
 
@@ -307,7 +307,7 @@ final class FileTrayStore: ObservableObject {
     }.value
     let made = results.compactMap { try? $0.get() }
     add(made)
-    report(made.isEmpty ? "Only images can be converted" : "Converted \(made.count) to \(format.rawValue)")
+    report(made.isEmpty ? L10n.tr("Only images can be converted") : L10n.tr("Converted %lld to %@", made.count, format.rawValue))
   }
 
   /// Lifts the subject out of each photo with on-device Vision and saves a transparent PNG.
@@ -318,7 +318,7 @@ final class FileTrayStore: ObservableObject {
     }.value
     let made = results.compactMap { try? $0.get() }
     add(made)
-    report(made.isEmpty ? "No subject found to lift" : "Removed background from \(made.count)")
+    report(made.isEmpty ? L10n.tr("No subject found to lift") : L10n.tr("Removed background from %lld", made.count))
   }
 
   // MARK: File work (off the main actor)
@@ -402,7 +402,7 @@ final class FileTrayStore: ObservableObject {
     CGImageDestinationAddImage(
       destination, image, [kCGImageDestinationLossyCompressionQuality: 0.9] as CFDictionary)
     guard CGImageDestinationFinalize(destination) else {
-      throw FileTrayError.failed("Couldn’t write \(target.lastPathComponent).")
+      throw FileTrayError.failed(L10n.tr("Couldn’t write %@.", target.lastPathComponent))
     }
   }
 
@@ -426,7 +426,7 @@ final class FileTrayStore: ObservableObject {
         at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
       try JSONEncoder().encode(next).write(to: metadataURL, options: .atomic)
       try files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: metadataURL.path)
-    } catch { report("Couldn’t save the tray. \(error.localizedDescription)") }
+    } catch { report(L10n.tr("Couldn’t save the tray. %@", error.localizedDescription)) }
   }
 
   private func load() {

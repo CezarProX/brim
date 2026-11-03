@@ -7,12 +7,14 @@
 // so this file only needs to know about their public surface.
 
 import AppKit
+import Carbon.HIToolbox
 import os
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private var statusItem: NSStatusItem?
+    private var captureMenuItem: NSMenuItem?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         SingleInstance.terminateOthers()
@@ -180,14 +182,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func buildMenu() -> NSMenu {
         let menu = NSMenu()
+        menu.delegate = self
 
         let takeScreenshot = NSMenuItem(
-            title: "Take Screenshot",
+            title: L10n.tr("Take Screenshot"),
             action: #selector(takeScreenshotAction),
-            keyEquivalent: "9"
+            keyEquivalent: ""
         )
-        takeScreenshot.keyEquivalentModifierMask = [.command, .shift]
         takeScreenshot.target = self
+        captureMenuItem = takeScreenshot
+        showCaptureShortcut(on: takeScreenshot)
         menu.addItem(takeScreenshot)
         menu.addItem(RecordingController.shared.makeMenuItem())
         let openRecording = NSMenuItem(title: L10n.tr("Open Recording…"), action: #selector(openRecordingAction), keyEquivalent: "")
@@ -211,7 +215,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(islandTour)
 
         let screenshotHistory = NSMenuItem(
-            title: "Screenshot History",
+            title: L10n.tr("Screenshot History"),
             action: #selector(showScreenshotHistoryAction),
             keyEquivalent: ""
         )
@@ -219,7 +223,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(screenshotHistory)
 
         let uploadHistory = NSMenuItem(
-            title: "Upload History",
+            title: L10n.tr("Upload History"),
             action: #selector(showUploadHistoryAction),
             keyEquivalent: ""
         )
@@ -229,7 +233,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(.separator())
 
         let preferences = NSMenuItem(
-            title: "Preferences…",
+            title: L10n.tr("Preferences…"),
             action: #selector(showPreferencesAction),
             keyEquivalent: ","
         )
@@ -240,7 +244,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(.separator())
 
         let checkForUpdates = NSMenuItem(
-            title: "Check for Updates",
+            title: L10n.tr("Check for Updates"),
             action: #selector(checkForUpdatesAction),
             keyEquivalent: ""
         )
@@ -248,13 +252,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(checkForUpdates)
 
         let quit = NSMenuItem(
-            title: "Quit Brim",
+            title: L10n.tr("Quit Brim"),
             action: #selector(NSApplication.terminate(_:)),
             keyEquivalent: "q"
         )
         menu.addItem(quit)
 
         return menu
+    }
+
+    /// Shows the capture shortcut the user actually set (it can be changed in Settings > Shortcuts).
+    private func showCaptureShortcut(on item: NSMenuItem) {
+        let settings = AppSettings.shared
+        let key = ShortcutRecorderView.keyString(for: settings.hotkeyKeyCode)
+        guard settings.hotkeyModifiers != 0, key.count == 1 else {
+            item.keyEquivalent = ""
+            item.keyEquivalentModifierMask = []
+            return
+        }
+        let carbon = settings.hotkeyModifiers
+        var flags: NSEvent.ModifierFlags = []
+        if carbon & cmdKey != 0 { flags.insert(.command) }
+        if carbon & shiftKey != 0 { flags.insert(.shift) }
+        if carbon & optionKey != 0 { flags.insert(.option) }
+        if carbon & controlKey != 0 { flags.insert(.control) }
+        item.keyEquivalent = key.lowercased()
+        item.keyEquivalentModifierMask = flags
     }
 
     // MARK: - Hotkey
@@ -306,6 +329,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func checkForUpdatesAction() {
         UpdateChecker.shared.checkInteractively()
+    }
+}
+
+extension AppDelegate: NSMenuDelegate {
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        if let captureMenuItem { showCaptureShortcut(on: captureMenuItem) }
     }
 }
 

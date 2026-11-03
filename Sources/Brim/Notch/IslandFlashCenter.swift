@@ -17,12 +17,13 @@ final class IslandFlashCenter: ObservableObject {
     shortTitle: String? = nil, autoOpenCard: TimeInterval? = nil, hero: Bool = false, charge: ChargeReading? = nil,
     now: Date = .now
   ) {
+    // Looked up before the cut: a long English key cut to 40 characters would no longer match.
     let flash = IslandFlash(
-      title: String(title.prefix(40)), symbol: symbol, tint: tint,
+      title: String(L10n.tr(title).prefix(40)), symbol: symbol, tint: tint,
       value: value.map { min(1, max(0, $0)) }, until: now.addingTimeInterval(duration),
-      kind: kind, duration: duration, detail: detail.map { String($0.prefix(60)) },
+      kind: kind, duration: duration, detail: detail.map { String(L10n.tr($0).prefix(60)) },
       elapsedSince: elapsedSince, action: action, secondaryAction: secondaryAction, airPods: airPods,
-      shortTitle: shortTitle.map { String($0.prefix(20)) }, autoOpenCard: autoOpenCard, hero: hero, charge: charge)
+      shortTitle: shortTitle.map { String(L10n.tr($0).prefix(20)) }, autoOpenCard: autoOpenCard, hero: hero, charge: charge)
     queue.offer(flash, now: now)
     sync(now: now)
   }

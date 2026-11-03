@@ -51,7 +51,7 @@ enum PDFTransforms {
       let single = PDFDocument()
       single.insert(page, at: 0)
       let output = context.output(for: source, suffix: "page-\(index + 1)", fileExtension: "pdf")
-      guard single.write(to: output) else { throw TransformError.failed("Couldn’t write page \(index + 1).") }
+      guard single.write(to: output) else { throw TransformError.failed(L10n.tr("Couldn’t write page %lld.", index + 1)) }
       outputs.append(output)
     }
     guard !outputs.isEmpty else { throw TransformError.failed("This PDF has no pages.") }
@@ -83,7 +83,7 @@ enum PDFTransforms {
     }
     let url = context.output(for: source, suffix: "compressed", fileExtension: "pdf")
     guard output.pageCount > 0, output.write(to: url) else {
-      throw TransformError.failed("Couldn’t compress \(source.lastPathComponent).")
+      throw TransformError.failed(L10n.tr("Couldn’t compress %@.", source.lastPathComponent))
     }
     return url
   }

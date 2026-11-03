@@ -24,6 +24,8 @@ enum ShortcutStore {
         case .recordScreen: return settings.recordScreenShortcut
         case .showNotes: return settings.showNotesShortcut
         case .newNote: return settings.newNoteShortcut
+        case .launcher: return settings.thunderstormShortcut
+        case .menuBarManager: return settings.menuBarManagerShortcut
         }
     }
 
@@ -32,13 +34,19 @@ enum ShortcutStore {
     }
 
     /// Validates, persists and live-registers a new binding. Returns the problem when it is refused.
+    /// A combination macOS will not register (another app owns it) is refused too, and the previous
+    /// binding stays in place, so the field never shows a shortcut that does nothing.
+    /// `isAvailable` defaults to a real Carbon probe when `live`, and to "always" otherwise.
     @discardableResult
     static func set(
-        _ id: ShortcutID, to new: DropletShortcut, settings: AppSettings = .shared, live: Bool = true
+        _ id: ShortcutID, to new: DropletShortcut, settings: AppSettings = .shared, live: Bool = true,
+        isAvailable: ((DropletShortcut) -> Bool)? = nil
     ) -> ShortcutCatalog.Problem? {
         if let problem = ShortcutCatalog.problem(for: new, id: id, current: allBindings(settings: settings)) {
             return problem
         }
+        let available = isAvailable ?? (live ? HotkeyProbe.isAvailable : { _ in true })
+        if new.isSet, new != binding(id, settings: settings), !available(new) { return .unavailable }
         write(id, new, settings: settings)
         if live { apply(id) }
         return nil
@@ -76,6 +84,8 @@ enum ShortcutStore {
         case .recordScreen: settings.recordScreenShortcut = new
         case .showNotes: settings.showNotesShortcut = new
         case .newNote: settings.newNoteShortcut = new
+        case .launcher: settings.thunderstormShortcut = new
+        case .menuBarManager: settings.menuBarManagerShortcut = new
         }
     }
 
@@ -98,6 +108,24 @@ enum ShortcutStore {
         case .muteMics: MeetingHotkey.shared.register()
         case .recordScreen: RecordingController.shared.registerHotkey()
         case .showNotes, .newNote: NotesHotkeys.shared.settingsChanged()
+        case .launcher: ThunderstormController.shared.start()
+        case .menuBarManager: MenuBarManagerController.shared.start()
         }
+    }
+}
+
+/// Asks Carbon whether a combination can be registered right now, without keeping it.
+@MainActor
+enum HotkeyProbe {
+    private static let signature = OSType(0x51_53_50_42)  // "QSPB"
+
+    static func isAvailable(_ binding: DropletShortcut) -> Bool {
+        var ref: EventHotKeyRef?
+        let status = RegisterEventHotKey(
+            UInt32(binding.keyCode), UInt32(binding.modifiers), EventHotKeyID(signature: signature, id: 1),
+            GetApplicationEventTarget(), 0, &ref)
+        guard status == noErr, let ref else { return false }
+        UnregisterEventHotKey(ref)
+        return true
     }
 }

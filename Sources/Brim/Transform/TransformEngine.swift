@@ -147,7 +147,7 @@ enum TransformEngine {
       if direct.path == source.path { results.append(source); continue }
       let target = TransformNaming.uniqueURL(in: folder, name: stem, fileExtension: ext)
       do { try FileManager.default.moveItem(at: source, to: target) } catch {
-        throw TransformError.failed("Couldn’t rename \(source.lastPathComponent).")
+        throw TransformError.failed(L10n.tr("Couldn’t rename %@.", source.lastPathComponent))
       }
       results.append(target)
     }
@@ -161,7 +161,8 @@ enum TransformEngine {
     for source in sources where !keep.contains(source.standardizedFileURL.path) {
       do { try FileManager.default.trashItem(at: source, resultingItemURL: nil) } catch { failures += 1 }
     }
-    return failures == 0 ? nil : "Couldn’t move \(failures) original\(failures == 1 ? "" : "s") to the Trash"
+    if failures == 0 { return nil }
+    return failures == 1 ? L10n.tr("Couldn’t move 1 original to the Trash") : L10n.tr("Couldn’t move %lld originals to the Trash", failures)
   }
 
   static func fileSize(_ url: URL) -> Int64 {

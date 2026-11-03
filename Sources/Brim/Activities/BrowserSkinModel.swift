@@ -192,7 +192,7 @@ final class BrowserSkinModel: ObservableObject {
       let ok = Self.run(script).ok
       Task { @MainActor in
         if !ok && browser == .safari && (command == .back || command == .forward) {
-          self?.message = "In Safari → Develop, allow JavaScript from Apple Events for back and forward."
+          self?.message = L10n.tr("In Safari → Develop, allow JavaScript from Apple Events for back and forward.")
         }
         self?.refresh()
       }

@@ -51,7 +51,7 @@ struct CodePayload: Equatable {
       return CodePayload(kind: .url, title: "Link", detail: url.host ?? text, openURL: url, copyValue: text)
     }
     if symbology != "QR code", text.allSatisfy(\.isNumber) {
-      return CodePayload(kind: .product, title: "\(symbology) barcode", detail: text, openURL: nil, copyValue: text)
+      return CodePayload(kind: .product, title: L10n.tr("%@ barcode", symbology), detail: text, openURL: nil, copyValue: text)
     }
     return CodePayload(kind: .text, title: "Text", detail: String(text.prefix(120)), openURL: nil, copyValue: text)
   }
@@ -92,7 +92,7 @@ struct CodePayload: Equatable {
     let name = fields["S"] ?? "Wi-Fi network"
     let security = (fields["T"]?.isEmpty == false ? fields["T"]! : "none")
     let password = fields["P"] ?? ""
-    let detail = password.isEmpty ? "\(security) · open network" : "\(security) · password copies"
+    let detail = L10n.tr(password.isEmpty ? "%@ · open network" : "%@ · password copies", L10n.tr(security))
     return CodePayload(kind: .wifi, title: "Wi-Fi: \(name)", detail: detail, openURL: nil, copyValue: password.isEmpty ? name : password)
   }
 

@@ -89,7 +89,7 @@ struct CalendarUpNextPanel: View {
     switch upNext.remainingToday {
     case 0: "No more events today"
     case 1: "1 event left"
-    default: "\(upNext.remainingToday) events left"
+    default: L10n.tr("%lld events left", upNext.remainingToday)
     }
   }
 }
@@ -131,7 +131,7 @@ private struct UpNextRow: View {
             Label("Join", systemImage: "video.fill")
           }
           .buttonStyle(IslandPillStyle(prominent: true, tint: .green, compact: true))
-          .help("Join \(url.host ?? "the call")")
+          .help(url.host.map { L10n.tr("Join %@", $0) } ?? L10n.tr("Join the call"))
         }
       }
     }

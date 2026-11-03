@@ -347,7 +347,7 @@ private struct FileTile: View {
     .onDrag(drag)
     .onHover { hovered = $0 }
     .animation(NotchMotion.press(reduceMotion: reduceMotion), value: hovered)
-    .help(missing ? "\(url.lastPathComponent) was moved or deleted" : url.path)
+    .help(missing ? L10n.tr("%@ was moved or deleted", url.lastPathComponent) : url.path)
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(url.lastPathComponent)
     .accessibilityAddTraits(selected ? .isSelected : [])

@@ -103,22 +103,45 @@ private func dropletHotKeyHandler(
 // MARK: - Recorder control
 
 /// Click, then press a combination (needs ⌘, ⌃ or ⌥). Escape cancels; the ✕ button clears.
+/// With an `id` every change goes through `ShortcutStore` (same validation, conflict check and
+/// live registration as the Shortcuts pane); a refused combination shows why and is not kept.
 struct DropletShortcutField: View {
   let title: String
   @Binding var shortcut: DropletShortcut
+  var id: ShortcutID? = nil
+  @State private var problem: String?
+  @State private var token = 0
 
   var body: some View {
-    HStack {
-      Text(title)
-      Spacer()
-      RecorderRepresentable(shortcut: $shortcut).frame(width: 130, height: 24)
-      Button {
-        shortcut = .none
-      } label: {
-        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+    VStack(alignment: .leading, spacing: 2) {
+      HStack {
+        Text(title)
+        Spacer()
+        RecorderRepresentable(shortcut: validated).frame(width: 130, height: 24).id(token)
+        Button {
+          validated.wrappedValue = .none
+        } label: {
+          Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+        }
+        .buttonStyle(.plain).help("Remove shortcut").disabled(!shortcut.isSet)
       }
-      .buttonStyle(.plain).help("Remove shortcut").disabled(!shortcut.isSet)
+      if let problem { Text(problem).font(.caption).foregroundStyle(.orange) }
     }
+  }
+
+  private var validated: Binding<DropletShortcut> {
+    Binding(
+      get: { shortcut },
+      set: { new in
+        guard let id else { shortcut = new; return }
+        if let refused = ShortcutStore.set(id, to: new) {
+          problem = refused.message
+          token += 1  // snap the recorder back to the stored value
+        } else {
+          problem = nil
+          shortcut = new
+        }
+      })
   }
 }
 
@@ -193,6 +216,6 @@ final class RecorderView: NSView {
       layer?.backgroundColor = (recording ? NSColor.controlAccentColor.withAlphaComponent(0.15) : .controlBackgroundColor).cgColor
       layer?.borderColor = (recording ? NSColor.controlAccentColor : .separatorColor).cgColor
     }
-    label.stringValue = recording ? "Type shortcut…" : current.display
+    label.stringValue = recording ? L10n.tr("Type shortcut…") : L10n.tr(current.display)
   }
 }

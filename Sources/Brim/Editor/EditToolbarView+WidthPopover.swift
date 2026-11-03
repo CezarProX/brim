@@ -45,7 +45,7 @@ final class LineWidthPopoverController: NSViewController {
     override func loadView() {
         let container = NSView(frame: NSRect(origin: .zero, size: Self.pickerSize))
         container.appearance = NSAppearance(named: .darkAqua)
-        let title = NSTextField(labelWithString: "Stroke width")
+        let title = NSTextField(labelWithString: L10n.tr("Stroke width"))
         title.font = .systemFont(ofSize: 12, weight: .medium)
         title.textColor = .labelColor
         valueLabel.font = .monospacedDigitSystemFont(ofSize: 11, weight: .medium)
@@ -61,7 +61,7 @@ final class LineWidthPopoverController: NSViewController {
         // Commit once on release so a drag does not create dozens of undo steps.
         slider.isContinuous = false
         slider.controlSize = .small
-        slider.setAccessibilityLabel("Stroke width")
+        slider.setAccessibilityLabel(L10n.tr("Stroke width"))
         slider.setAccessibilityIdentifier("stroke-width-slider")
 
         presetButtons = [("Thin", CGFloat(2)), ("Medium", CGFloat(4)), ("Thick", CGFloat(8))].map { label, value in
@@ -128,8 +128,8 @@ private final class WidthPresetButton: NSButton {
         title = label
         isBordered = false
         setButtonType(.pushOnPushOff)
-        toolTip = "\(label) · \(Int(width)) pt"
-        setAccessibilityLabel("\(label), \(Int(width)) points")
+        toolTip = "\(L10n.tr(label)) · \(Int(width)) pt"
+        setAccessibilityLabel(L10n.tr("%@, %lld points", L10n.tr(label), Int(width)))
         setAccessibilityIdentifier("stroke-width-\(Int(width))")
     }
 

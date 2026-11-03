@@ -124,11 +124,11 @@ final class XcodeBuildModel: ObservableObject {
     case .succeeded(let project, let duration, let warnings):
       flashes.show(
         "Build succeeded", symbol: "checkmark.circle.fill", tint: .green,
-        detail: [project, duration.map(XcodeBuildDetector.clock), warnings > 0 ? "\(warnings) warnings" : nil].compactMap { $0 }.joined(separator: " · "))
+        detail: [project, duration.map(XcodeBuildDetector.clock), warnings > 0 ? L10n.tr("%lld warnings", warnings) : nil].compactMap { $0 }.joined(separator: " · "))
     case .failed(let project, let duration, let errors):
       flashes.show(
         "Build failed", symbol: "xmark.octagon.fill", tint: .red,
-        detail: [project, duration.map(XcodeBuildDetector.clock), "\(errors) error\(errors == 1 ? "" : "s")"].compactMap { $0 }.joined(separator: " · "))
+        detail: [project, duration.map(XcodeBuildDetector.clock), (errors == 1 ? L10n.tr("1 error") : L10n.tr("%lld errors", errors))].compactMap { $0 }.joined(separator: " · "))
     default: break
     }
   }

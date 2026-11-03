@@ -152,7 +152,7 @@ enum OnboardingSamples {
   static func clipboardEntries(now: Date = .now) -> [ClipboardEntry] {
     [
       ClipboardEntry(
-        id: UUID(), date: now.addingTimeInterval(-120), kind: .text, text: "Moved the review to 3 pm. Same room, bring the new designs.",
+        id: UUID(), date: now.addingTimeInterval(-120), kind: .text, text: L10n.tr("Moved the review to 3 pm. Same room, bring the new designs."),
         fingerprint: "tour-text", byteCount: 59, pixelSize: nil, copies: 1),
       ClipboardEntry(
         id: UUID(), date: now.addingTimeInterval(-900), kind: .link, text: "https://developer.apple.com/design",
@@ -197,8 +197,8 @@ enum OnboardingSamples {
   }
 
   static func meeting(now: Date = .now) -> CalendarMeeting {
-    CalendarMeeting(id: "tour", title: "Design review", startsAt: now.addingTimeInterval(4 * 60), endsAt: now.addingTimeInterval(64 * 60),
-                    calendar: "Work", joinURL: nil)
+    CalendarMeeting(id: "tour", title: L10n.tr("Design review"), startsAt: now.addingTimeInterval(4 * 60), endsAt: now.addingTimeInterval(64 * 60),
+                    calendar: L10n.tr("Work"), joinURL: nil)
   }
 
   static func weather(now: Date = .now) -> WeatherSnapshot {

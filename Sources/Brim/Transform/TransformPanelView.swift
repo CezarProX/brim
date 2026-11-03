@@ -80,7 +80,7 @@ struct TransformPanelView: View {
     let bytes = model.files.reduce(Int64(0)) { $0 + TransformEngine.fileSize($1) }
     let size = TransformSizeSummary.bytes(bytes)
     if model.files.count == 1, let first = model.files.first { return "\(first.lastPathComponent), \(size)" }
-    return "\(model.files.count) files, \(size)"
+    return L10n.tr("%lld files, %@", model.files.count, size)
   }
 
   // MARK: Configure
@@ -266,7 +266,7 @@ struct TransformPanelView: View {
 
   private var finishedSummary: String {
     if let total = model.totalSummary, model.failureCount == 0 { return total }
-    if model.failureCount > 0 { return "\(model.failureCount) failed" }
+    if model.failureCount > 0 { return L10n.tr("%lld failed", model.failureCount) }
     return model.rows.contains { if case .cancelled = $0.state { true } else { false } } ? "Cancelled" : "Nothing to change"
   }
 }

@@ -105,7 +105,7 @@ enum ThunderResults {
   private static func webRow(_ query: String, _ template: String) -> ThunderResult? {
     guard let url = ThunderQuicklink.expand(template, query: query) else { return nil }
     return ThunderResult(
-      id: "web:\(query)", kind: .web, title: "Search the web for “\(query)”", subtitle: url.host ?? "",
+      id: "web:\(query)", kind: .web, title: L10n.tr("Search the web for “%@”", query), subtitle: url.host ?? "",
       symbol: "globe", action: .open(url))
   }
 

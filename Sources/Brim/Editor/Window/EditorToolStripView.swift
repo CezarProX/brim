@@ -107,7 +107,7 @@ struct EditorToolStripView: View {
                 .frame(width: EditorTheme.toolButtonSize, height: EditorTheme.toolButtonSize)
         }
         .buttonStyle(EditorRoundButtonStyle(isSelected: selected))
-        .help("\(item.title) (\(item.shortcut.uppercased()))")
+        .help("\(L10n.tr(item.title)) (\(item.shortcut.uppercased()))")
         .accessibilityLabel(item.title)
         .contextMenu { fillMenu(for: item) }
     }

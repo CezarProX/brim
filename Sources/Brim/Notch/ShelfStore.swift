@@ -268,7 +268,7 @@ final class ShelfStore: ObservableObject {
     }
 
     private func report(_ error: Error) {
-        errorMessage = "Couldn't update the screenshot shelf. \(error.localizedDescription)"
+        errorMessage = L10n.tr("Couldn't update the screenshot shelf. %@", error.localizedDescription)
     }
 
     private enum StoreError: LocalizedError {

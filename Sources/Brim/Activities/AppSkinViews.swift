@@ -175,7 +175,7 @@ struct CodingAgentView<Trailing: View>: View {
       }
       .buttonStyle(IslandPressStyle(pressedScale: 0.97))
       .onHover { headerHovered = $0 }
-      .help(usage.map { "Open the app this session runs in · 5h plan \($0.percent)%" } ?? "Open the app this session runs in")
+      .help(usage.map { L10n.tr("Open the app this session runs in · 5h plan %lld%%", $0.percent) } ?? "Open the app this session runs in")
       .accessibilityLabel("Open session")
       Spacer(minLength: IslandSpace.s)
       if session.id == pinnedID {
@@ -197,7 +197,7 @@ struct CodingAgentView<Trailing: View>: View {
         .frame(width: 28, height: 28).background(Color.orange.opacity(0.16), in: Circle())
       VStack(alignment: .leading, spacing: 1) {
         Text(session.stateTitle).font(IslandFont.headline).lineLimit(2)
-        Text(session.currentFile.map { "Waiting in \($0)" } ?? "Waiting for you in \(session.tool.rawValue)")
+        Text(session.currentFile.map { L10n.tr("Waiting in %@", $0) } ?? L10n.tr("Waiting for you in %@", session.tool.rawValue))
           .font(IslandFont.caption).foregroundStyle(IslandInk.tertiary).lineLimit(1)
       }
       Spacer(minLength: 0)
@@ -273,7 +273,7 @@ struct CodingAgentView<Trailing: View>: View {
       }
       if let usage, usage.fraction >= 0.8 {
         Text("5h \(usage.percent)%").foregroundStyle(AgentUsageRing.color(fraction: usage.fraction, base: tint))
-          .help(usage.resetsAt.map { "Resets \($0.formatted(date: .omitted, time: .shortened))" } ?? "Plan usage")
+          .help(usage.resetsAt.map { L10n.tr("Resets %@", $0.formatted(date: .omitted, time: .shortened)) } ?? "Plan usage")
       }
       Spacer(minLength: 0)
       trailing

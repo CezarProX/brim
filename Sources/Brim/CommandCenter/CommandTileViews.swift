@@ -103,7 +103,14 @@ struct ActionTileView: View {
       }
     }
     .onChange(of: facts.isOn) { _, _ in bounce += 1 }
-    .help(facts.subtitle.isEmpty ? kind.title : "\(kind.title) · \(facts.subtitle)")
+    .help(helpText)
+  }
+
+  private var helpText: String {
+    var parts = [L10n.tr(kind.title)]
+    if !facts.subtitle.isEmpty { parts.append(L10n.tr(facts.subtitle)) }
+    if kind.restartsFinder { parts.append(L10n.tr("Restarts Finder")) }
+    return parts.joined(separator: " · ")
   }
 }
 
@@ -139,7 +146,7 @@ struct StatTileView: View {
         .frame(maxHeight: .infinity)
       }
     }
-    .help("\(kind.title) · \(facts.subtitle)")
+    .help(L10n.tr(kind.title) + " · " + L10n.tr(facts.subtitle))
     .onAppear {
       guard !reduceMotion else { drawn = true; return }
       withAnimation(.spring(duration: 0.8, bounce: 0.1).delay(0.1)) { drawn = true }

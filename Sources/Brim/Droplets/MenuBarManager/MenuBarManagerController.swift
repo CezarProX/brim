@@ -93,7 +93,7 @@ final class MenuBarManagerController: ObservableObject {
       let separatorX = separatorItem?.button?.window?.frame.minX
       let toggleX = toggleItem?.button?.window?.frame.minX
       guard HiddenBarPolicy.canCollapse(separatorMinX: separatorX, toggleMinX: toggleX) else {
-        lastNotice = "Hold ⌘ and drag the divider to the left of the arrow first."
+        lastNotice = L10n.tr("Hold ⌘ and drag the divider to the left of the arrow first.")
         IslandFlashCenter.shared.show("Move the divider left of the arrow", symbol: "menubar.arrow.up.rectangle", tint: .orange, detail: "Hold ⌘ and drag it")
         return
       }
@@ -111,7 +111,7 @@ final class MenuBarManagerController: ObservableObject {
     separatorItem?.button?.image = isCollapsed ? nil : Self.dividerImage()
     let symbol = HiddenBarPolicy.toggleSymbol(collapsed: isCollapsed)
     toggleItem?.button?.image = NSImage(
-      systemSymbolName: symbol, accessibilityDescription: isCollapsed ? "Show hidden menu bar items" : "Hide menu bar items")
+      systemSymbolName: symbol, accessibilityDescription: L10n.tr(isCollapsed ? "Show hidden menu bar items" : "Hide menu bar items"))
   }
 
   private func scheduleRehide() {

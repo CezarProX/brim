@@ -77,7 +77,7 @@ final class TermiNotchModel: ObservableObject {
   func handOff(to app: ExternalTerminal) -> Bool {
     let path = selected?.currentDirectory ?? NSHomeDirectory()
     guard let appURL = app.appURL else {
-      IslandFlashCenter.shared.show("\(app.title) isn’t installed", symbol: "exclamationmark.triangle", tint: .orange)
+      IslandFlashCenter.shared.show(L10n.tr("%@ isn’t installed", app.title), symbol: "exclamationmark.triangle", tint: .orange)
       return false
     }
     let configuration = NSWorkspace.OpenConfiguration()

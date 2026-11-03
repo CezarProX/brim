@@ -14,7 +14,8 @@ final class EmojiPickerController: NSObject, NSWindowDelegate {
   /// Registers the shortcut when the picker is enabled; call again after settings change.
   func start() {
     hotkey.unregister()
-    guard settings.emojiPickerEnabled else { return }
+    // No modifiers means the shortcut was removed: nothing to register, and nothing is "taken".
+    guard settings.emojiPickerEnabled, settings.emojiHotkeyModifiers != 0 else { return }
     hotkey.onPress = { [weak self] in self?.toggle() }
     if !hotkey.register(keyCode: settings.emojiHotkeyCode, modifiers: settings.emojiHotkeyModifiers) {
       IslandFlashCenter.shared.show("Emoji shortcut is taken", symbol: "face.smiling", tint: .orange)
@@ -94,7 +95,7 @@ enum EmojiInserter {
       pasteboard.clearContents()
       pasteboard.setString(character, forType: .string)
       IslandFlashCenter.shared.show(
-        "Copied \(character)", symbol: "doc.on.clipboard", tint: .orange, detail: "Allow Accessibility to paste automatically")
+        L10n.tr("Copied %@", character), symbol: "doc.on.clipboard", tint: .orange, detail: "Allow Accessibility to paste automatically")
       return .copiedOnly
     }
     let saved = TransientPasteboard.snapshot(pasteboard)

@@ -70,7 +70,7 @@ struct WeatherCard: View {
     }
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(
-      "\(snapshot.place), \(unit.format(celsius: snapshot.celsius)), \(snapshot.condition.label)")
+      "\(snapshot.place), \(unit.format(celsius: snapshot.celsius)), \(L10n.tr(snapshot.condition.label))")
   }
 }
 

@@ -113,7 +113,7 @@ enum FileDropActions {
   static func keep(_ urls: [URL]) {
     let added = FileTrayStore.shared.add(urls)
     IslandFlashCenter.shared.show(
-      added == 1 ? "Kept 1 file" : "Kept \(added) files", symbol: "tray.and.arrow.down.fill", tint: .blue)
+      added == 1 ? "Kept 1 file" : L10n.tr("Kept %lld files", added), symbol: "tray.and.arrow.down.fill", tint: .blue)
   }
 
   static func airDrop(_ urls: [URL]) {
@@ -135,7 +135,7 @@ enum FileDropActions {
     }.value
     FileTrayStore.shared.add(made)
     IslandFlashCenter.shared.show(
-      made.isEmpty ? "Only images convert" : "Converted to \(format.rawValue)",
+      made.isEmpty ? "Only images convert" : L10n.tr("Converted to %@", format.rawValue),
       symbol: made.isEmpty ? "exclamationmark.triangle.fill" : "checkmark.circle.fill",
       tint: made.isEmpty ? .orange : .green)
   }
@@ -160,7 +160,7 @@ enum FileDropActions {
     board.clearContents()
     board.writeObjects(urls.map { $0 as NSURL })
     IslandFlashCenter.shared.show(
-      urls.count == 1 ? "Copied 1 file" : "Copied \(urls.count) files", symbol: "doc.on.doc.fill", tint: .green)
+      urls.count == 1 ? "Copied 1 file" : L10n.tr("Copied %lld files", urls.count), symbol: "doc.on.doc.fill", tint: .green)
   }
 
   static func mail(_ urls: [URL]) { MailAppChoice.send(urls) }
@@ -168,7 +168,7 @@ enum FileDropActions {
   /// Asks which app to open the files with, then opens them there.
   static func openWith(_ urls: [URL]) {
     let panel = NSOpenPanel()
-    panel.message = "Choose an app to open \(urls.count == 1 ? urls[0].lastPathComponent : "\(urls.count) files")"
+    panel.message = L10n.tr("Choose an app to open %@", urls.count == 1 ? urls[0].lastPathComponent : L10n.tr("%lld files", urls.count))
     panel.allowedContentTypes = [.application]
     panel.directoryURL = URL(fileURLWithPath: "/Applications")
     panel.allowsMultipleSelection = false

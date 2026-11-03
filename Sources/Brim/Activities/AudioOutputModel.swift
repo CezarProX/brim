@@ -317,7 +317,7 @@ private enum AudioOutputError: LocalizedError {
         case .readOnly: return "macOS cannot change the current audio output."
         case .invalidData: return "macOS returned incomplete audio device information."
         case .notSelected: return "The audio output did not change. Try selecting the device again."
-        case let .system(action, status): return "Could not \(action) (macOS error \(status))."
+        case let .system(action, status): return L10n.tr("Could not %@ (macOS error %lld).", L10n.tr(action), Int(status))
         }
     }
 }

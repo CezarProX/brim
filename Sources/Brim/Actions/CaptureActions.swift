@@ -341,7 +341,7 @@ enum CaptureActions {
                 copyLinkToClipboard(url)
                 NotificationCenterHelper.notify(
                     title: "Screenshot Uploaded",
-                    body: "Screenshot uploaded. Link copied to clipboard.\n\(url.absoluteString)"
+                    body: L10n.tr("Screenshot uploaded. Link copied to clipboard.") + "\n" + url.absoluteString
                 )
             } else {
                 NotificationCenterHelper.notify(
@@ -447,7 +447,7 @@ enum CaptureActions {
     private static func presentErrorAlert(title: String, message: String) {
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = title
+        alert.messageText = L10n.tr(title)
         alert.informativeText = message
         alert.addButton(withTitle: L10n.tr("OK"))
         alert.runModal()

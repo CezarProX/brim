@@ -324,8 +324,22 @@ enum CodingAgentParser {
   /// ("Read the config"), so "Running " in front of it only doubles the verb; raw commands keep it.
   static func headline(for step: String) -> String {
     let prefix = "Running "
-    guard step.hasPrefix(prefix), let first = step.dropFirst(prefix.count).first, first.isUppercase else { return step }
+    guard step.hasPrefix(prefix), let first = step.dropFirst(prefix.count).first, first.isUppercase else {
+      return localized(step)
+    }
     return String(step.dropFirst(prefix.count))
+  }
+
+  /// A step in the app's language. Steps stay English in the model (they are parsed and compared);
+  /// only the leading verb is translated, the file name or command after it is kept as it is.
+  static func localized(_ step: String) -> String {
+    let exact = L10n.tr(step)
+    if exact != step { return exact }
+    for verb in ["Reading", "Writing", "Editing", "Running", "Searching", "Using", "Approve:"] {
+      let prefix = verb + " "
+      if step.hasPrefix(prefix) { return L10n.tr(verb + " %@", String(step.dropFirst(prefix.count))) }
+    }
+    return step
   }
 
   static func describe(tool: String, input: [String: Any]) -> String {
@@ -414,7 +428,7 @@ final class CodingAgentModel: ObservableObject {
   private func announceAttention(_ fresh: [CodingAgentSession]) {
     guard AppSettings.shared.agentAttentionFlashEnabled, let first = fresh.first else { return }
     IslandFlashCenter.shared.show(
-      "\(first.tool.rawValue) needs you", symbol: "hand.raised.fill", tint: .orange, duration: 5)
+      L10n.tr("%@ needs you", first.tool.rawValue), symbol: "hand.raised.fill", tint: .orange, duration: 5)
   }
 
   /// Pins a session; picking the pinned one again returns to following the latest.

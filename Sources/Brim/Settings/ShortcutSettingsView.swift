@@ -45,7 +45,7 @@ struct ShortcutSettingsView: View {
                 Button { reset(id) } label: {
                     Image(systemName: "arrow.counterclockwise").foregroundStyle(.secondary)
                 }
-                .buttonStyle(.borderless).help("Reset to \(ShortcutCatalog.defaultBinding(id).display)")
+                .buttonStyle(.borderless).help("Reset to \(L10n.tr(ShortcutCatalog.defaultBinding(id).display))")
                 .disabled(bindings[id] == ShortcutCatalog.defaultBinding(id))
             }
         } label: {

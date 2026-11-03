@@ -102,7 +102,7 @@ final class VoiceRecorderModel: NSObject, ObservableObject, AVAudioPlayerDelegat
       meter = Timer.scheduledTimer(withTimeInterval: 1 / 20, repeats: true) { [weak self] _ in
         Task { @MainActor in self?.updateLevel() }
       }
-    } catch { message = "Couldn’t start recording. \(error.localizedDescription)" }
+    } catch { message = L10n.tr("Couldn’t start recording. %@", error.localizedDescription) }
   }
 
   func stopRecording() {
@@ -200,7 +200,7 @@ final class VoiceRecorderModel: NSObject, ObservableObject, AVAudioPlayerDelegat
       message = text.isEmpty ? "No speech found" : "Transcribed"
     } catch {
       // 1110 is the speech engine saying it heard nothing, not a failure.
-      message = (error as NSError).code == 1110 ? "No speech found" : "Couldn’t transcribe. \(error.localizedDescription)"
+      message = (error as NSError).code == 1110 ? L10n.tr("No speech found") : L10n.tr("Couldn’t transcribe. %@", error.localizedDescription)
     }
   }
 }

@@ -1,4 +1,5 @@
 import Foundation
+import ServiceManagement
 import Testing
 import UserNotifications
 
@@ -189,5 +190,22 @@ import UserNotifications
   @Test func tourCoversEveryPageWithCopy() {
     #expect(OnboardingPage.allCases.count >= 8 && OnboardingPage.allCases.count <= 15)
     for page in OnboardingPage.allCases { #expect(!page.title.isEmpty && !page.subtitle.isEmpty) }
+  }
+}
+
+@Suite struct LoginItemStateTests {
+  @Test func syncingTheToggleToTheSystemNeverRegistersOrUnregisters() {
+    // The toggle is set from the status on appear; that value must never count as a change.
+    for status in [SMAppService.Status.enabled, .notRegistered, .requiresApproval, .notFound] {
+      #expect(!LoginItemState.needsChange(to: LoginItemState.isOn(status), from: status), "\(status)")
+    }
+  }
+
+  @Test func aRegistrationAwaitingApprovalShowsOnAndAsksForApproval() {
+    #expect(LoginItemState.isOn(.requiresApproval))
+    #expect(LoginItemState.needsApproval(.requiresApproval))
+    #expect(!LoginItemState.needsApproval(.enabled))
+    #expect(LoginItemState.needsChange(to: false, from: .requiresApproval))
+    #expect(LoginItemState.needsChange(to: true, from: .notRegistered))
   }
 }

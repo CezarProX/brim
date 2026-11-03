@@ -46,7 +46,7 @@ struct EmojiIslandView: View {
   private var skinMenu: some View {
     Menu {
       ForEach(EmojiSkinTone.allCases) { tone in
-        Button("\(tone.swatch)  \(tone.title)") { model.setSkinTone(tone) }
+        Button("\(tone.swatch)  \(L10n.tr(tone.title))") { model.setSkinTone(tone) }
       }
     } label: {
       Text(model.skinTone.swatch).font(.system(size: 16)).frame(width: 28, height: 28)

@@ -180,11 +180,11 @@ struct CalendarPageContent: View {
 
   private func heading(for day: Date) -> String {
     let name: String
-    if calendar.isDate(day, inSameDayAs: now) { name = "TODAY" }
-    else if calendar.isDateInTomorrow(day) { name = "TOMORROW" }
+    if calendar.isDate(day, inSameDayAs: now) { name = L10n.tr("TODAY") }
+    else if calendar.isDateInTomorrow(day) { name = L10n.tr("TOMORROW") }
     else { name = day.formatted(.dateTime.weekday(.abbreviated).day()).uppercased() }
     let week = CalendarWeekMath.weekNumber(of: day, calendar: calendar)
-    return week == CalendarWeekMath.weekNumber(of: now, calendar: calendar) ? name : "\(name) · W\(week)"
+    return week == CalendarWeekMath.weekNumber(of: now, calendar: calendar) ? name : L10n.tr("%@ · W%lld", name, week)
   }
 
   // MARK: Actions

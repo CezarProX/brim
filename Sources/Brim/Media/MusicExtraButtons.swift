@@ -81,8 +81,8 @@ enum PlaylistFeedback {
   static func help(for outcome: MusicPlaylistsModel.Outcome) -> String {
     switch outcome {
     case .none: return "Add to Playlist"
-    case .added(let name): return "Added to \(name)"
-    case .failed(let message): return message
+    case .added(let name): return L10n.tr("Added to %@", name)
+    case .failed(let message): return L10n.tr(message)
     }
   }
 }

@@ -23,11 +23,7 @@ struct DropClipSettingsSection: View {
           trusted = SelectionReader.isTrusted
         }
       if enabled {
-        DropletShortcutField(title: "Shortcut", shortcut: $shortcut)
-          .onChange(of: shortcut) { _, value in
-            AppSettings.shared.dropClipShortcut = value
-            DropClipController.shared.settingsChanged()
-          }
+        DropletShortcutField(title: "Shortcut", shortcut: $shortcut, id: .dropClip)
         accessibilityRow
         Toggle("If an app hides its selection, briefly copy it (your clipboard is restored)", isOn: $fallback)
           .onChange(of: fallback) { _, value in AppSettings.shared.dropClipCopyFallback = value }

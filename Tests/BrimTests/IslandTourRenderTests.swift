@@ -71,11 +71,11 @@ struct IslandTourRenderTests {
   func liveSceneRenders(language: String) async throws {
     let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
       .deletingLastPathComponent()
-    let saved = L10n.bundle
-    defer { L10n.bundle = saved }
-    L10n.bundle = try #require(Bundle(path: root.appendingPathComponent("Resources/\(language).lproj").path))
-    let bitmap = try await render(scene(pointing: .music, step: .music), size: CGSize(width: 700, height: 560),
-                                  name: "island-tour-live-\(language)")
+    let bundle = try #require(Bundle(path: root.appendingPathComponent("Resources/\(language).lproj").path))
+    let bitmap = try await L10n.$bundle.withValue(bundle) {
+      try await render(scene(pointing: .music, step: .music), size: CGSize(width: 700, height: 560),
+                       name: "island-tour-live-\(language)")
+    }
     #expect(bright(bitmap) > 1_000, "the card, tab bar and arrow must draw")
   }
 
@@ -83,11 +83,11 @@ struct IslandTourRenderTests {
   func coachCardRenders(language: String) async throws {
     let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
       .deletingLastPathComponent()
-    let saved = L10n.bundle
-    defer { L10n.bundle = saved }
-    L10n.bundle = try #require(Bundle(path: root.appendingPathComponent("Resources/\(language).lproj").path))
+    let bundle = try #require(Bundle(path: root.appendingPathComponent("Resources/\(language).lproj").path))
     let size = CGSize(width: 3 * (IslandTourCard.width + 2 * IslandTourLayout.shadowMargin) + 40, height: 690)
-    let bitmap = try await render(sheet, size: size, name: "island-tour-card-\(language)")
+    let bitmap = try await L10n.$bundle.withValue(bundle) {
+      try await render(sheet, size: size, name: "island-tour-card-\(language)")
+    }
     #expect(bright(bitmap) > 2_000, "the card's text and buttons must draw")
   }
 

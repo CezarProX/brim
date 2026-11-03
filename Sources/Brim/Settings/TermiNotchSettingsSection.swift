@@ -20,11 +20,7 @@ struct TermiNotchSettingsSection: View {
       Text("A quick terminal that runs your login shell. Brim never types or runs a command for you; only your own keystrokes reach the shell.")
         .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       if enabled {
-        DropletShortcutField(title: "Drop down shortcut", shortcut: $shortcut)
-          .onChange(of: shortcut) { _, value in
-            AppSettings.shared.termiNotchShortcut = value
-            TermiNotchController.shared.settingsChanged()
-          }
+        DropletShortcutField(title: "Drop down shortcut", shortcut: $shortcut, id: .termiNotch)
         Stepper("Text size \(fontSize) pt", value: $fontSize, in: 9...18)
           .onChange(of: fontSize) { _, value in
             AppSettings.shared.termiNotchFontSize = value

@@ -126,6 +126,9 @@ final class WeatherStore: NSObject, ObservableObject {
       } catch is CancellationError {
         return
       } catch {
+        // A newer request cancelled this one (URLSession throws URLError.cancelled, not
+        // CancellationError): its result is coming, so this is not a failure to show.
+        guard !Task.isCancelled else { return }
         // Keep showing the last result; only an empty widget needs to say why.
         if self.snapshot == nil { self.status = .failed(error.localizedDescription) }
       }
@@ -169,7 +172,10 @@ extension WeatherStore: CLLocationManagerDelegate {
   nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
     guard let location = locations.last else { return }
     Task { @MainActor in
+      // The fix can land after the user picked a city or turned Weather off: then it is stale.
+      guard self.settings.weatherEnabled, self.settings.weatherLocationMode == .automatic else { return }
       let place = await Self.placeName(for: location)
+      guard self.settings.weatherEnabled, self.settings.weatherLocationMode == .automatic else { return }
       self.fetch(latitude: location.coordinate.latitude, longitude: location.coordinate.longitude, place: place)
     }
   }

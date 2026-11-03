@@ -79,9 +79,9 @@ final class NotesModel: ObservableObject {
     let aside = url.deletingLastPathComponent().appendingPathComponent("notes-unreadable-\(stamp).json")
     do {
       try FileManager.default.moveItem(at: url, to: aside)
-      errorMessage = "Your notes file couldn’t be read. It was kept as \(aside.lastPathComponent)."
+      errorMessage = L10n.tr("Your notes file couldn’t be read. It was kept as %@.", aside.lastPathComponent)
     } catch {
-      errorMessage = "Your notes file couldn’t be read. \(error.localizedDescription)"
+      errorMessage = L10n.tr("Your notes file couldn’t be read. %@", error.localizedDescription)
     }
   }
 
@@ -94,7 +94,7 @@ final class NotesModel: ObservableObject {
     var existing = notes
     if existing.count >= Self.maximumNotes {
       guard let empty = existing.lastIndex(where: { !$0.pinned && $0.text.isEmpty }) else {
-        errorMessage = "You have \(Self.maximumNotes) notes. Delete one to make room for a new note."
+        errorMessage = L10n.tr("You have %lld notes. Delete one to make room for a new note.", Self.maximumNotes)
         return nil
       }
       existing.remove(at: empty)
@@ -118,7 +118,8 @@ final class NotesModel: ObservableObject {
     guard text.count > Self.maximumLength else { return scheduleSave() }
     // Written at once so the warning below isn't cleared by the delayed save.
     save(notes)
-    errorMessage = "A note can hold up to \(Self.maximumLength.formatted()) characters. The text after that wasn’t saved."
+    errorMessage = L10n.tr(
+      "A note can hold up to %@ characters. The text after that wasn’t saved.", Self.maximumLength.formatted())
   }
 
   func togglePin(_ id: UUID) {
@@ -139,7 +140,7 @@ final class NotesModel: ObservableObject {
   /// Existing notes are never dropped to make room; imports past the limit are skipped.
   func merge(_ incoming: [IslandNote]) {
     let room = max(0, Self.maximumNotes - notes.count)
-    if incoming.count > room { errorMessage = "Some notes weren’t imported: the limit is \(Self.maximumNotes) notes." }
+    if incoming.count > room { errorMessage = L10n.tr("Some notes weren’t imported: the limit is %lld notes.", Self.maximumNotes) }
     save(Self.ordered(Array(incoming.prefix(room)) + notes))
   }
 
@@ -185,7 +186,7 @@ final class NotesModel: ObservableObject {
       try JSONEncoder().encode(next).write(to: url, options: .atomic)
       try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
       errorMessage = nil
-    } catch { errorMessage = "Couldn’t save notes. \(error.localizedDescription)" }
+    } catch { errorMessage = L10n.tr("Couldn’t save notes. %@", error.localizedDescription) }
   }
 }
 
@@ -221,6 +222,8 @@ final class SystemStatsModel: ObservableObject {
   @Published private(set) var history = StatsHistory()
   /// CPU usage needs two samples; until then `cpu` is not a real reading.
   @Published private(set) var hasCPUReading = false
+  /// Counts CPU readings, so a consumer polling faster than the sample rate can tell them apart.
+  private(set) var cpuReadingCount = 0
   @Published private(set) var gpu: Double?
   @Published private(set) var networkDown: Double = 0
   @Published private(set) var networkUp: Double = 0
@@ -271,6 +274,7 @@ final class SystemStatsModel: ObservableObject {
       if let previous {
         cpu = SystemStatsMath.usage(from: previous, to: ticks)
         hasCPUReading = true
+        cpuReadingCount += 1
         cpuHistory = Array((cpuHistory + [cpu]).suffix(40))
       }
       previous = ticks

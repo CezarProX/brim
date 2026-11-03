@@ -120,7 +120,7 @@ struct ObsidianIslandPane: View {
     }
     .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
     .help(isLinked ? L10n.tr("Following the vault open in Obsidian") : L10n.tr("Vault chosen by hand"))
-    .accessibilityLabel("Vault: \(model.vault?.name ?? "none")")
+    .accessibilityLabel(L10n.tr("Vault: %@", model.vault?.name ?? L10n.tr("none")))
   }
 
   // MARK: Editor

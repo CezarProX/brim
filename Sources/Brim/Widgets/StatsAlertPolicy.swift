@@ -15,6 +15,9 @@ struct StatsAlertPolicy: Equatable {
   struct Sample: Equatable {
     var cpu: Double
     var hasCPUReading = true
+    /// Which CPU reading `cpu` is (the model counts them). The monitor polls faster than a slow
+    /// sample rate, so the same reading arrives several times; nil treats every sample as new.
+    var cpuReading: Int? = nil
     var thermal: ProcessInfo.ThermalState
     var diskFree: Int64
     /// Zero or negative means the disk size is unknown; never alert on that.
@@ -23,6 +26,8 @@ struct StatsAlertPolicy: Equatable {
 
   var thresholds = Thresholds()
   private var cpuAboveSince: Date?
+  private var cpuReadingsAbove = 0
+  private var lastCPUReading: Int?
   private var lastFired: [Kind: Date] = [:]
   private var thermalWasHot = false
   private var diskWasLow = false
@@ -32,15 +37,21 @@ struct StatsAlertPolicy: Equatable {
   /// Alerts to show for this sample, honoring which kinds the user enabled.
   mutating func evaluate(_ sample: Sample, enabled: Set<Kind>, now: Date) -> [Kind] {
     var fired: [Kind] = []
-    // CPU: sustained, and re-armed only after usage drops below the threshold.
+    // CPU: sustained over at least two real readings (one slow reading re-read for ten seconds is
+    // not "sustained"), and re-armed only after usage drops below the threshold.
+    let newReading = sample.cpuReading == nil || sample.cpuReading != lastCPUReading
+    lastCPUReading = sample.cpuReading
     if sample.hasCPUReading, sample.cpu > thresholds.cpu {
       let since = cpuAboveSince ?? now
       cpuAboveSince = since
-      if now.timeIntervalSince(since) >= thresholds.cpuSustain, enabled.contains(.highCPU), allow(.highCPU, now) {
+      if newReading { cpuReadingsAbove += 1 }
+      if now.timeIntervalSince(since) >= thresholds.cpuSustain, cpuReadingsAbove >= 2,
+        enabled.contains(.highCPU), allow(.highCPU, now) {
         fired.append(.highCPU)
       }
     } else {
       cpuAboveSince = nil
+      cpuReadingsAbove = 0
     }
     // Temperature: on the way into serious/critical.
     let hot = sample.thermal == .serious || sample.thermal == .critical

@@ -47,6 +47,6 @@ struct DictationCompactTrailing: View {
       .frame(width: Self.width, alignment: .trailing)
       .contentTransition(.opacity)
       .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: line)
-      .accessibilityLabel("Dictation: \(model.transcript.isEmpty ? "listening" : model.transcript)")
+      .accessibilityLabel(L10n.tr("Dictation: %@", model.transcript.isEmpty ? L10n.tr("listening") : model.transcript))
   }
 }

@@ -143,7 +143,7 @@ struct AirPodsCardView: View {
                 Text(verbatim: label).font(IslandFont.caption).foregroundStyle(IslandInk.tertiary)
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(label.isEmpty ? "\(percent) percent" : "\(label) \(percent) percent")
+            .accessibilityLabel(label.isEmpty ? "\(percent) percent" : "\(L10n.tr(label)) \(percent) percent")
         }
     }
 }

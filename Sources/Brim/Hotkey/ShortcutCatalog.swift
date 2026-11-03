@@ -12,6 +12,7 @@ enum ShortcutID: String, CaseIterable, Identifiable, Sendable {
     case textCapture, termiNotch, teleprompter, dropClip, muteMics
     case recordScreen
     case showNotes, newNote
+    case launcher, menuBarManager
 
     var id: String { rawValue }
 }
@@ -38,6 +39,8 @@ enum ShortcutCatalog {
         case .recordScreen: return "Record the screen"
         case .showNotes: return "Show notes"
         case .newNote: return "New note"
+        case .launcher: return "Thunderstorm launcher"
+        case .menuBarManager: return "Menu Bar Manager"
         }
     }
 
@@ -56,6 +59,8 @@ enum ShortcutCatalog {
         case .recordScreen: return "record.circle"
         case .showNotes: return "note.text"
         case .newNote: return "square.and.pencil"
+        case .launcher: return "bolt.fill"
+        case .menuBarManager: return "menubar.rectangle"
         }
     }
 
@@ -63,7 +68,8 @@ enum ShortcutCatalog {
         switch id {
         case .capture, .ring, .textCapture, .recordScreen: return .capture
         case .islandToggle, .clipboard: return .island
-        case .emoji, .termiNotch, .teleprompter, .dropClip, .muteMics, .showNotes, .newNote: return .tools
+        case .emoji, .termiNotch, .teleprompter, .dropClip, .muteMics, .showNotes, .newNote, .launcher, .menuBarManager:
+            return .tools
         }
     }
 
@@ -87,6 +93,8 @@ enum ShortcutCatalog {
         case .muteMics: return DropletShortcut(keyCode: 46, modifiers: opt | ctrl)
         case .recordScreen: return AppSettings.defaultRecordScreenShortcut
         case .showNotes, .newNote: return .none  // unassigned until the user picks a key
+        case .launcher: return DropletShortcut(keyCode: kVK_Space, modifiers: opt)
+        case .menuBarManager: return DropletShortcut(keyCode: kVK_ANSI_B, modifiers: opt | cmd)
         }
     }
 
@@ -97,12 +105,15 @@ enum ShortcutCatalog {
         case needsModifier
         case reservedBySystem(String)
         case usedBy(ShortcutID)
+        /// macOS refused to register it, almost always because another app already owns it.
+        case unavailable
 
         var message: String {
             switch self {
-            case .needsModifier: return "Include at least one of ⌘, ⌃ or ⌥."
-            case .reservedBySystem(let name): return "\(name) is reserved by macOS."
-            case .usedBy(let other): return "Already used by \(ShortcutCatalog.title(other))."
+            case .needsModifier: return L10n.tr("Include at least one of ⌘, ⌃ or ⌥.")
+            case .reservedBySystem(let name): return L10n.tr("%@ is reserved by macOS.", name)
+            case .usedBy(let other): return L10n.tr("Already used by %@.", L10n.tr(ShortcutCatalog.title(other)))
+            case .unavailable: return L10n.tr("Another app already uses this shortcut.")
             }
         }
     }

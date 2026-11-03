@@ -71,8 +71,9 @@ struct NowPlayingAppleEvents {
                 if error.int32Value == -1743 || error.int32Value == -1744 { throw NowPlayingFailure.permission(source.name) }
                 if error.int32Value == -1712 { throw NowPlayingFailure.timeout }
                 throw NowPlayingFailure.unavailable(source.isBrowser
-                    ? "In \(source == .youtubeChrome ? "Chrome → View → Developer" : "Safari → Develop"), enable Allow JavaScript from Apple Events."
-                    : "\(source.name) could not read this track. Try another song.")
+                    ? L10n.tr("In %@, enable Allow JavaScript from Apple Events.",
+                              source == .youtubeChrome ? "Chrome → View → Developer" : "Safari → Develop")
+                    : L10n.tr("%@ could not read this track. Try another song.", source.name))
             }
             return reply.paramDescriptor(forKeyword: Self.code("----")) ?? .null()
         } catch let failure as NowPlayingFailure { throw failure }

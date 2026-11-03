@@ -39,7 +39,7 @@ enum ArchiveTransforms {
       case .ditto: try run("/usr/bin/ditto", ["-x", "-k", source.path, target.path])
       case .tar: try run("/usr/bin/tar", ["-xf", source.path, "-C", target.path])
       case .bsdtar: try run(ArchiveFormat.bsdtarPath, ArchiveFormat.bsdtarArguments(archive: source, into: target))
-      case nil: throw TransformError.unsupported("Extracting .\(source.pathExtension)")
+      case nil: throw TransformError.unsupported(L10n.tr("Extracting .%@", source.pathExtension))
       }
     } catch {
       try? FileManager.default.removeItem(at: target)

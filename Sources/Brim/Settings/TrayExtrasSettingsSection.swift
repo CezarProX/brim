@@ -101,8 +101,8 @@ struct TrayExtrasSettingsSection: View {
         Label {
           VStack(alignment: .leading, spacing: 1) {
             Text(tool.title)
-            Text(found.map { "Found at \($0.path) — unlocks \(tool.unlocks)" }
-              ?? "Not installed — would unlock \(tool.unlocks) (brew install \(tool.brewFormula))")
+            Text(found.map { L10n.tr("Found at %@ — unlocks %@", $0.path, L10n.tr(tool.unlocks)) }
+              ?? L10n.tr("Not installed — would unlock %@ (brew install %@)", L10n.tr(tool.unlocks), tool.brewFormula))
               .font(.footnote).foregroundStyle(.secondary)
           }
         } icon: {

@@ -64,15 +64,17 @@ final class TourIslandModels: ObservableObject {
     }
     let now = Date.now
     calendar.setMeeting(CalendarMeeting(
-      id: "tour-meeting", title: "Design review", startsAt: now.addingTimeInterval(4 * 60),
-      endsAt: now.addingTimeInterval(64 * 60), calendar: "Work", joinURL: nil))
+      id: "tour-meeting", title: L10n.tr("Design review"), startsAt: now.addingTimeInterval(4 * 60),
+      endsAt: now.addingTimeInterval(64 * 60), calendar: L10n.tr("Work"), joinURL: nil))
     downloads.showPreview(Self.download(at: 0.2))
     downloading = Task { @MainActor [weak self] in
       var fraction = 0.2
       while !Task.isCancelled {
         try? await Task.sleep(for: .milliseconds(100))
         fraction = fraction >= 0.98 ? 0.2 : fraction + 0.01
-        self?.downloads.showPreview(Self.download(at: fraction))
+        // The tour window can close on this page without leaving it: end with the models.
+        guard let self else { return }
+        self.downloads.showPreview(Self.download(at: fraction))
       }
     }
   }

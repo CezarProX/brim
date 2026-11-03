@@ -165,7 +165,7 @@ extension CalendarActivityModel {
       AppSettings.shared.remindersActivityEnabled = true
       objectWillChange.send()
       refreshAgenda()
-    } catch { status = "Couldn’t connect Reminders: \(error.localizedDescription)" }
+    } catch { status = L10n.tr("Couldn’t connect Reminders: %@", error.localizedDescription) }
   }
 
   var remindersEnabled: Bool { AppSettings.shared.remindersActivityEnabled }
@@ -180,7 +180,7 @@ extension CalendarActivityModel {
       try eventStore.save(reminder, commit: true)
       agendaReminders.removeAll { $0.id == reminderID }
       publishAgenda()
-    } catch { status = "Couldn’t complete the reminder: \(error.localizedDescription)" }
+    } catch { status = L10n.tr("Couldn’t complete the reminder: %@", error.localizedDescription) }
   }
 
   /// Creates an event from quick-add text in the default calendar.
@@ -201,11 +201,11 @@ extension CalendarActivityModel {
     event.calendar = target
     do {
       try eventStore.save(event, span: .thisEvent, commit: true)
-      status = "Added “\(draft.title)”"
+      status = L10n.tr("Added “%@”", draft.title)
       refresh()
       return true
     } catch {
-      status = "Couldn’t add the event: \(error.localizedDescription)"
+      status = L10n.tr("Couldn’t add the event: %@", error.localizedDescription)
       return false
     }
   }

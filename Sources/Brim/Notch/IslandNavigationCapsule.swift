@@ -119,7 +119,9 @@ struct IslandNavigationCapsule<MenuContent: View>: View {
     }
     .buttonStyle(IslandPressStyle(pressedScale: 0.88))
     .help(destination.title)
-    .accessibilityLabel(count > 0 ? "\(destination.title), \(count) \(destination == .messages ? "unread" : "files")" : destination.title)
+    .accessibilityLabel(count > 0
+      ? L10n.tr(destination == .messages ? "%@, %lld unread" : "%@, %lld files", L10n.tr(destination.title), count)
+      : destination.title)
     .accessibilityAddTraits(selected ? .isSelected : [])
   }
 

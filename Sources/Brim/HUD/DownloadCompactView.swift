@@ -23,7 +23,7 @@ struct DownloadRingView: View {
             guard fraction == nil, !reduceMotion else { return }
             withAnimation(.linear(duration: 1.1).repeatForever(autoreverses: false)) { spin = true }
         }
-        .accessibilityLabel(fraction.map { "Download \(Int($0 * 100)) percent" } ?? "Downloading")
+        .accessibilityLabel(fraction.map { L10n.tr("Download %lld percent", Int($0 * 100)) } ?? "Downloading")
     }
 }
 
@@ -77,7 +77,7 @@ struct DownloadActivityCard: View {
 
     private var detail: String {
         let size = ByteCountFormatter.string(fromByteCount: snapshot.bytes, countStyle: .file)
-        let more = snapshot.count > 1 ? " · \(snapshot.count) downloads" : ""
-        return [size, snapshot.timeLeftText.map { "\($0) left" }].compactMap { $0 }.joined(separator: " · ") + more
+        let more = snapshot.count > 1 ? " · " + L10n.tr("%lld downloads", snapshot.count) : ""
+        return [size, snapshot.timeLeftText.map { L10n.tr("%@ left", $0) }].compactMap { $0 }.joined(separator: " · ") + more
     }
 }

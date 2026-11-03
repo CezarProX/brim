@@ -36,7 +36,7 @@ struct EmojiSettingsSection: View {
         }
         .onChange(of: columns) { _, value in AppSettings.shared.emojiColumns = Int(value) }
         Picker("Skin tone", selection: $tone) {
-          ForEach(EmojiSkinTone.allCases) { Text("\($0.swatch)  \($0.title)").tag($0) }
+          ForEach(EmojiSkinTone.allCases) { Text("\($0.swatch)  \(L10n.tr($0.title))").tag($0) }
         }
         .onChange(of: tone) { _, value in AppSettings.shared.emojiSkinToneRaw = value.rawValue }
         Text("Type to search, use the arrow keys and Return. The emoji is pasted into the app you were in, and your clipboard is put back afterwards. Pasting needs Accessibility access; without it the emoji is copied for you to paste.")

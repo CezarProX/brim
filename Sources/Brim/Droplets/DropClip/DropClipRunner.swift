@@ -57,7 +57,7 @@ enum DropClipRunner {
 
   private static func transformed(_ result: String, _ title: String) -> DropClipOutcome {
     copy(result)
-    return DropClipOutcome(title: "\(title) · copied", body: result, copyable: result, symbol: "checkmark")
+    return DropClipOutcome(title: L10n.tr("%@ · copied", L10n.tr(title)), body: result, copyable: result, symbol: "checkmark")
   }
 
   /// Uses the system Dictionary (Dictionary Services); opens Dictionary.app if there is no entry.
@@ -100,7 +100,7 @@ enum DropClipRunner {
     switch custom.kind {
     case .url:
       guard let url = DropClipTransforms.expand(template: custom.template, text: text) else {
-        return failure("“\(custom.title)” has an invalid address template.")
+        return failure(L10n.tr("“%@” has an invalid address template.", custom.title))
       }
       NSWorkspace.shared.open(url)
       return DropClipOutcome(title: custom.title, body: nil, copyable: nil, symbol: "arrow.up.forward.app")
@@ -113,8 +113,10 @@ enum DropClipRunner {
   /// Every shell snippet run is confirmed, showing exactly what will execute.
   private static func confirmShell(_ custom: DropClipCustomAction, text: String) -> Bool {
     let alert = NSAlert()
-    alert.messageText = "Run “\(custom.title)”?"
-    alert.informativeText = "This shell command will run with your selection (\(text.count) characters) in $DROPCLIP_TEXT and on standard input:\n\n\(custom.template)"
+    alert.messageText = L10n.tr("Run “%@”?", custom.title)
+    alert.informativeText = L10n.tr(
+      "This shell command will run with your selection (%lld characters) in $DROPCLIP_TEXT and on standard input:",
+      text.count) + "\n\n" + custom.template
     alert.alertStyle = .warning
     alert.addButton(withTitle: L10n.tr("Run"))
     alert.addButton(withTitle: L10n.tr("Cancel"))
@@ -140,7 +142,7 @@ enum ShellSnippetRunner {
       process.standardOutput = output
       process.standardError = output
       do { try process.run() } catch {
-        return DropClipOutcome(title: "Couldn’t run “\(title)”", body: error.localizedDescription, copyable: nil, symbol: "exclamationmark.triangle", isError: true)
+        return DropClipOutcome(title: L10n.tr("Couldn’t run “%@”", title), body: error.localizedDescription, copyable: nil, symbol: "exclamationmark.triangle", isError: true)
       }
       // Armed before anything that can block, so every action ends.
       let killer = DispatchWorkItem { if process.isRunning { process.terminate() } }
@@ -163,7 +165,7 @@ enum ShellSnippetRunner {
       let result = String(decoding: collected.data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
       let ok = process.terminationStatus == 0
       return DropClipOutcome(
-        title: ok ? "\(title) · done" : "\(title) · exit \(process.terminationStatus)",
+        title: ok ? L10n.tr("%@ · done", title) : L10n.tr("%@ · exit %lld", title, Int(process.terminationStatus)),
         body: result.isEmpty ? nil : result, copyable: result.isEmpty ? nil : result,
         symbol: ok ? "checkmark" : "exclamationmark.triangle", isError: !ok)
     }.value

@@ -154,7 +154,7 @@ final class LocalSendModel: ObservableObject {
           }
         }
         update(id) { $0.phase = .done; $0.progress = 1 }
-        IslandFlashCenter.shared.show("Sent to \(peer.device.alias)", symbol: "paperplane.fill", tint: .green)
+        IslandFlashCenter.shared.show(L10n.tr("Sent to %@", peer.device.alias), symbol: "paperplane.fill", tint: .green)
       } catch {
         update(id) { $0.phase = .failed(error.localizedDescription) }
       }
@@ -235,8 +235,8 @@ final class LocalSendModel: ObservableObject {
     session = nil
     guard ok else { return }
     IslandFlashCenter.shared.show(
-      "Received \(current.receivedCount) file\(current.receivedCount == 1 ? "" : "s")", symbol: "arrow.down.circle.fill",
-      tint: .green, detail: "from \(current.sender.alias) · Downloads")
+      current.receivedCount == 1 ? L10n.tr("Received 1 file") : L10n.tr("Received %lld files", current.receivedCount),
+      symbol: "arrow.down.circle.fill", tint: .green, detail: L10n.tr("from %@ · Downloads", current.sender.alias))
   }
 
   private func cancelSession(_ id: String) { if session?.id == id { session = nil } }
@@ -249,9 +249,10 @@ final class LocalSendModel: ObservableObject {
   private static func confirm(sender: LocalSendDevice, files: [LocalSendFileMeta]) async -> Bool {
     let total = files.reduce(Int64(0)) { $0 + $1.size }
     let alert = NSAlert()
-    alert.messageText = "\(sender.alias) wants to send \(files.count) file\(files.count == 1 ? "" : "s")"
+    alert.messageText = files.count == 1
+      ? L10n.tr("%@ wants to send 1 file", sender.alias) : L10n.tr("%@ wants to send %lld files", sender.alias, files.count)
     let names = files.prefix(4).map { LocalSendCodec.safeFileName($0.fileName) }.joined(separator: "\n")
-    alert.informativeText = "\(names)\(files.count > 4 ? "\n…" : "")\n\n\(ByteCountFormatter.string(fromByteCount: total, countStyle: .file)) · saved to Downloads"
+    alert.informativeText = "\(names)\(files.count > 4 ? "\n…" : "")\n\n" + L10n.tr("%@ · saved to Downloads", ByteCountFormatter.string(fromByteCount: total, countStyle: .file))
     alert.addButton(withTitle: L10n.tr("Accept"))
     alert.addButton(withTitle: L10n.tr("Decline"))
     let dismiss = { @Sendable in

@@ -7,7 +7,7 @@ final class LocalSendDiscovery: @unchecked Sendable {
   enum Failure: Error, LocalizedError {
     case socket(String)
     var errorDescription: String? {
-      if case .socket(let step) = self { return "Couldn’t listen for LocalSend devices (\(step))." }
+      if case .socket(let step) = self { return L10n.tr("Couldn’t listen for LocalSend devices (%@).", step) }
       return nil
     }
   }
