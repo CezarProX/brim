@@ -477,7 +477,7 @@ final class CodingAgentModel: ObservableObject {
     let roots: [(URL, Int, CodingAgentSession.Tool)] =
       (settings.agentEnabled("claude") ? [(home.appendingPathComponent(".claude/projects"), 2, .claude)] : [])
       + (settings.agentEnabled("codex") ? [(home.appendingPathComponent(".codex/sessions"), 4, .codex)] : [])
-    let processes = settings.agentEnabled("claude") ? CodingAgentLocator.processes() : [:]
+    let processes = settings.agentEnabled("claude") ? CodingAgentLocator.processes(remembering: &cache.sessionFiles) : [:]
     let busy = Set(processes.filter { $0.value.alive && $0.value.busy }.keys)
     let keep = { (url: URL, modified: Date, tool: CodingAgentSession.Tool) in
       now.timeIntervalSince(modified) < 300
@@ -566,6 +566,8 @@ final class CodingAgentModel: ObservableObject {
     var watched: [(URL, CodingAgentSession.Tool)] = []
     /// Sessions seen with a process file; when the file disappears the process has exited.
     var tracked: Set<String> = []
+    /// The last good reading of each session file, by file name.
+    var sessionFiles: [String: CodingAgentSessionFile] = [:]
   }
 
   nonisolated private static func parse(_ file: Recent, tool: CodingAgentSession.Tool) -> CodingAgentSession? {
@@ -674,21 +676,69 @@ enum CodingAgentLocator {
   }
 
   /// Every `~/.claude/sessions/<pid>.json`, by session ID: whether that process still runs and is busy.
-  static func processes(in folder: URL = sessionsFolder) -> [String: CodingAgentProcess] {
-    let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+  /// `files` keeps the last good reading of each file: one caught half-written keeps it rather than
+  /// dropping the session for a poll. Only a file that is gone ends it.
+  static func processes(
+    in folder: URL = sessionsFolder, remembering files: inout [String: CodingAgentSessionFile]
+  ) -> [String: CodingAgentProcess] {
+    let urls = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+    var read: [String: CodingAgentSessionFile] = [:]
+    for url in urls where url.pathExtension == "json" {
+      let name = url.lastPathComponent
+      if let data = try? Data(contentsOf: url), data.count < 65_536, let file = CodingAgentSessionFile(json: data) {
+        read[name] = file
+      } else if let last = files[name] {
+        read[name] = last
+      }
+    }
+    files = read
     var result: [String: CodingAgentProcess] = [:]
-    for file in files where file.pathExtension == "json" {
-      guard let data = try? Data(contentsOf: file), data.count < 65_536,
-        let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-        let session = object["sessionId"] as? String, let pid = object["pid"] as? Int, pid > 1, pid <= Int(Int32.max)
-      else { continue }
-      // kill(pid, 0) only checks that the process exists; EPERM means it exists under another user.
-      let alive = kill(Int32(pid), 0) == 0 || errno == EPERM
-      result[session] = CodingAgentProcess(pid: Int32(pid), busy: object["status"] as? String == "busy", alive: alive)
+    for file in read.values {
+      result[file.session] = CodingAgentProcess(pid: file.pid, busy: file.busy, alive: file.isAlive())
     }
     return result
   }
 
+  /// When a process started, in seconds since 1970; nil when it can't be read.
+  static func startTime(of pid: Int32) -> TimeInterval? {
+    var info = proc_bsdinfo()
+    let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+    guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
+    return TimeInterval(info.pbi_start_tvsec)
+  }
+}
+
+/// One `~/.claude/sessions/<pid>.json`, as read before its process is checked.
+struct CodingAgentSessionFile: Equatable {
+  let session: String
+  let pid: Int32
+  let busy: Bool
+  /// When Claude Code wrote the session, in seconds since 1970; nil in older files.
+  let startedAt: TimeInterval?
+
+  init?(json data: Data) {
+    guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+      let session = object["sessionId"] as? String, let pid = object["pid"] as? Int, pid > 1, pid <= Int(Int32.max)
+    else { return nil }
+    self.session = session
+    self.pid = Int32(pid)
+    busy = object["status"] as? String == "busy"
+    startedAt = (object["startedAt"] as? Double).map { $0 / 1000 }
+  }
+
+  /// The pid still runs the process that wrote this file. kill(pid, 0) only checks that some process has the
+  /// pid (EPERM: under another user); one that started after the file was written got a reused pid.
+  func isAlive(
+    exists: (Int32) -> Bool = { kill($0, 0) == 0 || errno == EPERM },
+    startTime: (Int32) -> TimeInterval? = CodingAgentLocator.startTime
+  ) -> Bool {
+    guard exists(pid) else { return false }
+    guard let startedAt, let started = startTime(pid) else { return true }
+    return started <= startedAt + 5
+  }
+}
+
+extension CodingAgentLocator {
   /// The nearest ancestor process that is a regular app.
   static func owningApp(of pid: Int32, parent: (Int32) -> Int32?, isApp: (Int32) -> Bool) -> Int32? {
     var current = pid

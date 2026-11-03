@@ -140,6 +140,40 @@ struct CodingAgentParserTests {
     #expect(!long.isLive())
   }
 
+  private func writeSessionFile(_ folder: URL, pid: Int32, startedAt: TimeInterval) throws {
+    let object: [String: Any] = ["pid": Int(pid), "sessionId": "s\(pid)", "status": "busy", "startedAt": startedAt * 1000]
+    try JSONSerialization.data(withJSONObject: object).write(to: folder.appendingPathComponent("\(pid).json"))
+  }
+
+  @Test func aReusedPidDoesNotKeepADeadSessionAlive() throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("agent-sessions-\(UUID())")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    var files: [String: CodingAgentSessionFile] = [:]
+    // This test process wrote the file after it started: alive.
+    try writeSessionFile(folder, pid: getpid(), startedAt: Date().timeIntervalSince1970)
+    #expect(CodingAgentLocator.processes(in: folder, remembering: &files)["s\(getpid())"]?.alive == true)
+    // A file written long before this process started belongs to an earlier process with the same pid.
+    try writeSessionFile(folder, pid: getpid(), startedAt: 1_000_000)
+    #expect(CodingAgentLocator.processes(in: folder, remembering: &files)["s\(getpid())"]?.alive == false)
+  }
+
+  @Test func aSessionFileCaughtMidWriteKeepsItsLastReading() throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("agent-sessions-\(UUID())")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    var files: [String: CodingAgentSessionFile] = [:]
+    try writeSessionFile(folder, pid: getpid(), startedAt: Date().timeIntervalSince1970)
+    #expect(CodingAgentLocator.processes(in: folder, remembering: &files)["s\(getpid())"]?.alive == true)
+    let file = folder.appendingPathComponent("\(getpid()).json")
+    try Data(#"{"pid":12"#.utf8).write(to: file)
+    #expect(CodingAgentLocator.processes(in: folder, remembering: &files)["s\(getpid())"]?.busy == true)
+    // Only a file that is really gone ends the session.
+    try FileManager.default.removeItem(at: file)
+    #expect(CodingAgentLocator.processes(in: folder, remembering: &files).isEmpty)
+    #expect(files.isEmpty)
+  }
+
   @Test func theTreeIsWalkedOnlyWhenAFolderChangedOrEvery30Seconds() {
     #expect(!CodingAgentModel.shouldWalk(sinceLastWalk: 3, treeChanged: false))
     #expect(CodingAgentModel.shouldWalk(sinceLastWalk: 3, treeChanged: true))
