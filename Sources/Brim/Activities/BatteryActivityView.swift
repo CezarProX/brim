@@ -121,16 +121,32 @@ private extension PowerSourceHero {
   /// Asks macOS for an administrator password (the only way to change Low Power Mode); see LowPowerModeControl.
   var lowPowerButton: some View {
     Button {
-      _ = LowPowerModeControl.set(enabled: !lowPower)
-      lowPower = BatteryPowerState.isLowPower()
+      guard !changingLowPower else { return }
+      changingLowPower = true
+      Task { @MainActor in
+        let result = await LowPowerModeControl.set(enabled: !lowPower)
+        lowPower = BatteryPowerState.isLowPower()
+        changingLowPower = false
+        guard result == .cancelled else { return }
+        lowPowerCancelled = true
+        try? await Task.sleep(for: .seconds(2))
+        lowPowerCancelled = false
+      }
     } label: {
-      Label(lowPower ? "Turn off Low Power Mode" : "Turn on Low Power Mode",
-            systemImage: lowPower ? "bolt.fill" : "bolt.slash")
-        .font(IslandFont.caption.weight(.semibold))
-        .padding(.horizontal, 9).padding(.vertical, 4)
-        .background(IslandFill.subtle, in: Capsule())
+      Group {
+        if lowPowerCancelled {
+          Label("Cancelled", systemImage: "xmark")
+        } else {
+          Label(lowPower ? "Turn off Low Power Mode" : "Turn on Low Power Mode",
+                systemImage: lowPower ? "bolt.fill" : "bolt.slash")
+        }
+      }
+      .font(IslandFont.caption.weight(.semibold))
+      .padding(.horizontal, 9).padding(.vertical, 4)
+      .background(IslandFill.subtle, in: Capsule())
     }
     .buttonStyle(.plain)
+    .disabled(changingLowPower)
     .help("macOS asks for an administrator password to change this.")
     .padding(.top, 2)
   }
@@ -140,6 +156,9 @@ private struct PowerSourceHero: View {
   let accessory: BatteryAccessory
   let device: DeviceBattery
   @State private var lowPower = BatteryPowerState.isLowPower()
+  /// The password prompt is up; a second click would stack another one.
+  @State private var changingLowPower = false
+  @State private var lowPowerCancelled = false
 
   var body: some View {
     HStack(spacing: IslandSpace.l) {

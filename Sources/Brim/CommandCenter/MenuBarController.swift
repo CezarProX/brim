@@ -76,6 +76,7 @@ final class MenuBarController: NSObject {
     guard cancellables.isEmpty else { return }
     let refresh: () -> Void = { [weak self] in self?.refresh() }
     NowPlayingModel.shared.$track.sink { _ in DispatchQueue.main.async(execute: refresh) }.store(in: &cancellables)
+    MediaVisibility.shared.changes.sink { DispatchQueue.main.async(execute: refresh) }.store(in: &cancellables)
     NativeTimerModel.shared.$activeTimer.sink { _ in DispatchQueue.main.async(execute: refresh) }.store(in: &cancellables)
     ScreenRecordingModel.shared.$activeRecording.sink { _ in DispatchQueue.main.async(execute: refresh) }.store(in: &cancellables)
     CodingAgentModel.shared.$sessions.sink { _ in DispatchQueue.main.async(execute: refresh) }.store(in: &cancellables)
@@ -104,7 +105,7 @@ final class MenuBarController: NSObject {
     let settings = AppSettings.shared
     let stats = SystemStatsModel.shared
     let timer = NativeTimerModel.shared.activeTimer
-    let track = NowPlayingModel.shared.track
+    let track = NowPlayingModel.shared.visibleTrack
     let sessions = CodingAgentModel.shared.sessions
     var input = MenuBarStatusPolicy.Input()
     input.liveStatus = settings.menuBarLiveStatus

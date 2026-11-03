@@ -44,6 +44,9 @@ struct OptimisticPlayback: Equatable, Sendable {
     var favorite: Flag?
     var shuffle: Flag?
     var repeatMode: RepeatIntent?
+    /// When the latest command actually reached the player. A press can wait behind a slow read, so
+    /// grace counts from here when that is later than the press itself.
+    var sentAt: Date?
 
     enum Event: Equatable, Sendable { case confirmed, rolledBack }
 
@@ -51,7 +54,7 @@ struct OptimisticPlayback: Equatable, Sendable {
     /// Earliest moment a pending intent can expire, so the model can schedule one tick.
     var nextDeadline: Date? {
         [play?.since, seek?.since, skip?.since, favorite?.since, shuffle?.since, repeatMode?.since].compactMap { $0 }
-            .min().map { $0.addingTimeInterval(Self.grace) }
+            .min().map { max($0, sentAt ?? $0).addingTimeInterval(Self.grace) }
     }
 
     static func key(_ snapshot: NowPlayingSnapshot) -> String {
@@ -90,6 +93,10 @@ struct OptimisticPlayback: Equatable, Sendable {
 
     /// The command failed outright: show the source's truth again immediately.
     mutating func fail() { self = OptimisticPlayback() }
+    mutating func commandSent(at date: Date) {
+        guard !isEmpty else { return }
+        sentAt = max(sentAt ?? date, date)
+    }
 
     // MARK: Reconciliation
 
@@ -97,7 +104,7 @@ struct OptimisticPlayback: Equatable, Sendable {
     @discardableResult
     mutating func reconcile(observed: NowPlayingSnapshot?, position: TimeInterval, now: Date) -> [Event] {
         var events: [Event] = []
-        func expired(_ since: Date) -> Bool { now.timeIntervalSince(since) >= Self.grace }
+        func expired(_ since: Date) -> Bool { now.timeIntervalSince(max(since, sentAt ?? since)) >= Self.grace }
         func settled(_ since: Date) -> Bool { now.timeIntervalSince(since) >= Self.settle }
         guard let observed else {
             if !isEmpty { events.append(.rolledBack) }
@@ -129,6 +136,7 @@ struct OptimisticPlayback: Equatable, Sendable {
             if observed.repeatMode == repeatMode.value { events.append(.confirmed); self.repeatMode = nil }
             else if expired(repeatMode.since) { events.append(.rolledBack); self.repeatMode = nil }
         }
+        if isEmpty { sentAt = nil }
         return events
     }
 

@@ -66,9 +66,35 @@ final class SystemSignalsMonitor: ObservableObject {
     timer = nil
   }
 
+  /// What one poll reads. IOKit, CoreAudio and CoreMediaIO can block for seconds while coreaudiod is busy
+  /// (a Bluetooth connect, sleep and wake), so the reads run off the main thread.
+  private struct Readings: Sendable {
+    let power: PowerFlashRules.Reading?
+    let camera: Bool
+    let microphone: Bool
+    let tethered: Bool?
+  }
+
+  private var polling = false
+
   private func poll() {
+    guard !polling else { return }
+    polling = true
+    let readsHotspot = AppSettings.shared.hudHotspot
+    Task {
+      let readings = await Task.detached(priority: .utility) {
+        Readings(power: Self.readPower(), camera: Self.cameraRunning(), microphone: Self.microphoneRunning(),
+                 tethered: readsHotspot ? HotspotRules.isTethered(HotspotRules.currentAddresses()) : nil)
+      }.value
+      polling = false
+      guard timer != nil else { return }
+      apply(readings)
+    }
+  }
+
+  private func apply(_ readings: Readings) {
     let settings = AppSettings.shared
-    if let reading = Self.readPower() {
+    if let reading = readings.power {
       if let flash = PowerFlashRules.flash(previous: power, current: reading),
         flash == .full ? settings.hudFullBattery : settings.powerFlashesEnabled
       {
@@ -76,7 +102,7 @@ final class SystemSignalsMonitor: ObservableObject {
       }
       power = reading
     }
-    let camera = Self.cameraRunning()
+    let camera = readings.camera
     if camera != cameraInUse {
       cameraInUse = camera
       // While the quiet indicator is on it says "in use"; only the "off" notice still flashes.
@@ -85,7 +111,7 @@ final class SystemSignalsMonitor: ObservableObject {
           tint: camera ? .green : .white)
       }
     }
-    let microphone = Self.microphoneRunning()
+    let microphone = readings.microphone
     if microphone != microphoneInUse {
       microphoneInUse = microphone
       if settings.privacyFlashesEnabled, !(microphone && settings.hudPrivacyIndicator) {
@@ -93,19 +119,19 @@ final class SystemSignalsMonitor: ObservableObject {
           tint: microphone ? .orange : .white)
       }
     }
-    pollHotspot(settings)
+    applyHotspot(settings.hudHotspot ? readings.tethered : nil)
     if settings.downloadFlashesEnabled { checkDownloads() } else { DownloadProgressModel.shared.stop() }
   }
 
   /// Personal Hotspot: a notice when the Mac joins a phone's connection, and the indicator while it lasts.
-  private func pollHotspot(_ settings: AppSettings) {
+  /// `tethered` is nil while the setting is off (or was off when the poll began).
+  private func applyHotspot(_ tethered: Bool?) {
     let indicators = SystemStatusIndicators.shared
-    guard settings.hudHotspot else {
+    guard let tethered else {
       indicators.setHotspot(false)
       hotspotPrimed = false
       return
     }
-    let tethered = HotspotRules.isTethered(HotspotRules.currentAddresses())
     defer { hotspotPrimed = true }
     guard tethered != indicators.hotspot else { return }
     indicators.setHotspot(tethered)

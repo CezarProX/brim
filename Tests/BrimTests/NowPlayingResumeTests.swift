@@ -134,6 +134,39 @@ struct NowPlayingRecentlyPlayedModelTests {
     #expect(NowPlayingResume.Store(directory: dir).artwork() != nil)
   }
 
+  /// A paused song left for hours used to be rewritten to disk on every poll.
+  @Test func aPausedSongIsSavedOnceNotOnEveryPoll() async throws {
+    let provider = Provider()
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("model-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let store = NowPlayingResume.Store(directory: dir)
+    let file = dir.appendingPathComponent("last-played.json")
+    let start = Date()
+    var now = start
+    let model = NowPlayingModel(provider: provider, enabledSources: [.music], artworkNow: { now }, resumeStore: store)
+    func song(_ position: TimeInterval, playing: Bool) -> NowPlayingSnapshot {
+      NowPlayingSnapshot(source: .music, title: "Song", artist: "A", album: "", duration: 200, position: position,
+                         isPlaying: playing)
+    }
+    await provider.set(song(30, playing: true), for: .music)
+    await model.refreshNow()
+    now = start.addingTimeInterval(6)
+    await provider.set(song(36, playing: false), for: .music)
+    await model.refreshNow()
+    #expect(store.load()?.position == 36)
+    try FileManager.default.removeItem(at: file)
+    for step in 2...4 {
+      now = start.addingTimeInterval(Double(step) * 6)
+      await model.refreshNow()
+    }
+    _ = store.load()
+    #expect(!FileManager.default.fileExists(atPath: file.path))
+    // Moving the paused song is worth saving.
+    await provider.set(song(120, playing: false), for: .music)
+    await model.refreshNow()
+    #expect(store.load()?.position == 120)
+  }
+
   private func waitForArtwork(_ model: NowPlayingModel) async throws {
     for _ in 0..<200 where model.track?.artwork == nil { try await Task.sleep(for: .milliseconds(10)) }
     try #require(model.track?.artwork != nil)

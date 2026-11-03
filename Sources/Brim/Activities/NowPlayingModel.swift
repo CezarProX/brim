@@ -35,12 +35,19 @@ final class NowPlayingModel: ObservableObject {
     private var idlePlayActions: NowPlayingIdlePlay.Actions?
     private var resumeStore: NowPlayingResume.Store
     private var lastSaved = Date.distantPast
+    /// What the last save recorded, so a paused song is written once instead of on every poll.
+    private var savedWhilePlaying = false
+    private var savedPosition: TimeInterval?
     private var pendingLast: NowPlayingResume.LastPlayed?
     /// The cover last written to the resume store, so steady polling never rewrites the file.
     private var savedArtwork: NSImage?
 
+    /// `track` when the user's media rules (source allow-list, private browsing) let it show anywhere:
+    /// the island, the menu bar, lyrics, Discord. `track` itself is the raw sample.
+    var visibleTrack: NowPlayingTrack? { track.flatMap { MediaVisibility.shared.allows($0) ? $0 : nil } }
+
     func isInIsland(now: Date = .now) -> Bool {
-        guard let track, MediaVisibility.shared.allows(track) else { return false }
+        guard let track = visibleTrack else { return false }
         if track.isPlaying { return true }
         return pausedAt.map { now.timeIntervalSince($0) <= Self.pausedIslandDuration } ?? false
     }
@@ -58,6 +65,8 @@ final class NowPlayingModel: ObservableObject {
     private let artworkNow: () -> Date
     private var actionToken = NowPlayingActionToken()
     private var isRefreshing = false
+    /// A refresh was asked for while one was running (or one was dropped as stale): run once more after it.
+    private var refreshQueued = false
     /// The last real sample, before any optimistic overlay; `track` is what the UI shows.
     private var observed: NowPlayingSnapshot?
     private var observedAnchor = Date()
@@ -65,6 +74,8 @@ final class NowPlayingModel: ObservableObject {
     private var displayAnchor = Date()
     private var displayTransitioning = false
     private var lastCommandIssuedAt = Date.distantPast
+    /// When the stream last put a sample on screen; a poll that began before it is older news.
+    private var lastStreamIngestAt = Date.distantPast
     private var commandChain: Task<Void, Never>?
     private var deadlineTask: Task<Void, Never>?
     private var nudgeTask: Task<Void, Never>?
@@ -79,6 +90,7 @@ final class NowPlayingModel: ObservableObject {
     /// Empty reads in a row. The player clears only on the second, so a hiccup between songs
     /// (or a page mid-navigation) does not blink the island empty.
     private var emptyReads = 0
+    private var secondLookTask: Task<Void, Never>?
 
     init(provider: any NowPlayingProviding = NowPlayingProvider(), enabledSources: [NowPlayingSource]? = nil,
          persist: @escaping ([NowPlayingSource]) -> Void = { _ in },
@@ -133,6 +145,7 @@ final class NowPlayingModel: ObservableObject {
         streamedSource = nil
         deadlineTask?.cancel()
         nudgeTask?.cancel()
+        secondLookTask?.cancel()
         commandChain = nil
         overlay = OptimisticPlayback()
         artworkTask?.cancel()
@@ -192,10 +205,22 @@ final class NowPlayingModel: ObservableObject {
 
     func refresh() { Task { await refreshNow() } }
 
+    /// Reads the players. Asked while a read is running, it runs once more right after that one instead
+    /// of being dropped: the running read may predate the song change or press that asked for it.
     func refreshNow() async {
-        guard !isBusy, !isRefreshing else { return }
+        guard !isBusy else { return }
+        guard !isRefreshing else { refreshQueued = true; return }
         isRefreshing = true
-        defer { isRefreshing = false }
+        let refreshGeneration = generation
+        await poll()
+        isRefreshing = false
+        guard refreshQueued else { return }
+        refreshQueued = false
+        guard refreshGeneration == generation, !Task.isCancelled else { return }
+        await refreshNow()
+    }
+
+    private func poll() async {
         let startedAt = artworkNow()
         let refreshGeneration = generation
         let sources: [NowPlayingSource]
@@ -231,22 +256,24 @@ final class NowPlayingModel: ObservableObject {
         }
         let rawSelected = candidates.first(where: { $0.isPlaying })
             ?? candidates.first(where: { $0.source == track?.snapshot.source }) ?? candidates.first
-        // A read that began before the latest control press may predate it: drop it, the next
-        // sample (or the press's own confirmation poll) is authoritative.
-        guard startedAt >= lastCommandIssuedAt else { return }
+        // A read that began before the latest control press or stream event may predate it (the old
+        // song, the old play state): drop it and read once more right away.
+        guard startedAt >= lastCommandIssuedAt, startedAt >= lastStreamIngestAt else { refreshQueued = true; return }
         if let rawSelected, isLaggingAppPoll(rawSelected) { return }
-        let selected = rawSelected.map(reconcilingPoll)
+        let reconciled = rawSelected.map { reconcilingPoll($0, at: artworkNow()) }
+        let selected = reconciled?.snapshot
         let keepsStreamTrack = shouldKeepStreamTrack(over: selected, running: sources)
         // A player that quit is certainly gone; only a still-running one gets the second look.
         if !keepsStreamTrack, selected == nil, failures.isEmpty, !sources.isEmpty, observed != nil, emptyReads == 0 {
             emptyReads = 1
+            scheduleSecondLook()
             return
         }
         emptyReads = 0
         // Keep the stream's original time anchor too: re-ingesting its old elapsed time here
         // would restart the progress clock on every failed poll.
         if !keepsStreamTrack {
-            ingest(selected, anchor: Date())
+            ingest(selected, anchor: reconciled?.anchor ?? Date())
             if let selected { remember(selected) }
             else if let pendingLast, lastPlayed != pendingLast {
                 // The player went away: Recently Played resumes from where it last was.
@@ -261,6 +288,17 @@ final class NowPlayingModel: ObservableObject {
         let nextStatus = commandError ?? (!hasSong
             ? (failures.first ?? "Nothing playing. Start a song — Brim detects it automatically.") : "")
         if status != nextStatus { status = nextStatus }
+    }
+
+    /// The second look after an empty read comes soon, not at the backstop tick 4-6 s later, so a closed
+    /// tab or an ended queue leaves the island within a second.
+    private func scheduleSecondLook() {
+        secondLookTask?.cancel()
+        secondLookTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(700))
+            guard !Task.isCancelled, let self, self.emptyReads == 1 else { return }
+            await self.refreshNow()
+        }
     }
 
     private func shouldKeepStreamTrack(over poll: NowPlayingSnapshot?, running sources: [NowPlayingSource]) -> Bool {
@@ -287,19 +325,24 @@ final class NowPlayingModel: ObservableObject {
             lastArtwork = artwork
         }
         let now = artworkNow()
-        guard songChanged || !snapshot.isPlaying || now.timeIntervalSince(lastSaved) >= 10 else { return }
+        // Playing: at most every 10 s. Paused: once when it pauses, then only if the position moves.
+        let due = snapshot.isPlaying
+            ? now.timeIntervalSince(lastSaved) >= 10
+            : savedWhilePlaying || savedPosition.map { abs($0 - next.position) > 2 } ?? true
+        guard songChanged || due else { return }
         lastSaved = now
+        savedWhilePlaying = snapshot.isPlaying
+        savedPosition = next.position
         persist(next)
     }
 
     /// Saves the song with a local copy of its cover, rewritten only when the cover changes. Thumbnails are
     /// kept too: offline, or when YouTube has no maxres image, Recently Played still shows the cover.
+    /// The file writes and the PNG encode run off the main thread, so a song change never stalls the island.
     private func persist(_ last: NowPlayingResume.LastPlayed) {
-        resumeStore.save(last)
-        guard savedArtwork !== lastArtwork else { return }
+        guard savedArtwork !== lastArtwork else { resumeStore.saveLater(last); return }
         savedArtwork = lastArtwork
-        resumeStore.replaceArtwork(lastArtwork?.tiffRepresentation
-            .flatMap(NSBitmapImageRep.init(data:))?.representation(using: .png, properties: [:]))
+        resumeStore.saveLater(last, cover: .some(lastArtwork?.cgImage(forProposedRect: nil, context: nil, hints: nil)))
     }
 
     /// Recently Played's Play: the same as `playFromIdle`. It used to relaunch the player at the saved
@@ -443,6 +486,9 @@ final class NowPlayingModel: ObservableObject {
                 try await provider.perform(command, expected: expected, token: token)
                 guard token.isValid else { return }
                 status = ""
+                // The press may have waited behind a slow read: its grace starts now that it was sent.
+                overlay.commandSent(at: artworkNow())
+                scheduleDeadline()
                 nudgeRefresh()
             } catch {
                 guard token.isValid else { return }
@@ -460,9 +506,11 @@ final class NowPlayingModel: ObservableObject {
     }
 
     /// One quick confirmation read after a control, for when no stream event will report it. The stream
-    /// never carries favorite, shuffle or repeat, so those are read back even while it is alive.
+    /// never carries favorite, shuffle or repeat, nor anything about browser tabs (they are polled), so
+    /// those are read back even while it is alive.
     private func nudgeRefresh() {
         let streamCannotConfirm = overlay.favorite != nil || overlay.shuffle != nil || overlay.repeatMode != nil
+            || streamedSource != observed?.source
         guard !streamAlive || streamCannotConfirm else { return }
         nudgeTask?.cancel()
         nudgeTask = Task { [weak self] in
@@ -535,6 +583,7 @@ final class NowPlayingModel: ObservableObject {
             if !enabledSources.contains(source) { enabledSources.append(source) }
             let snapshot = keepingArtwork(payload.snapshot(source: source, previous: observed))
             let songChanged = observed.map { OptimisticPlayback.key($0) != OptimisticPlayback.key(snapshot) } ?? true
+            lastStreamIngestAt = artworkNow()
             ingest(snapshot, anchor: payload.timestamp)
             remember(snapshot)
             fillYouTubeAppCover(snapshot)
@@ -569,11 +618,23 @@ final class NowPlayingModel: ObservableObject {
 
     /// While the stream is live it names the song; a poll of the same song (however the page spells
     /// it) only adds its link, cover URL and playback state instead of replacing the song and its cover.
-    private func reconcilingPoll(_ polled: NowPlayingSnapshot) -> NowPlayingSnapshot {
-        if streamAlive, let observed, let merged = NowPlayingSongMatch.merge(poll: polled, into: observed) {
-            return merged
+    /// Returns the sample and when its position was true.
+    private func reconcilingPoll(_ polled: NowPlayingSnapshot, at now: Date) -> (snapshot: NowPlayingSnapshot, anchor: Date) {
+        guard streamAlive, let observed, let merged = NowPlayingSongMatch.merge(poll: polled, into: observed) else {
+            return (keepingArtwork(polled), Date())
         }
-        return keepingArtwork(polled)
+        // The stream's clock is exact; a poll's position is coarse (whole seconds from the YouTube app's
+        // text) and late. Keep the stream's unless the poll shows a pause or a seek it missed.
+        if observed.source == streamedSource, merged.isPlaying == observed.isPlaying {
+            let streamed = NowPlayingTrack(snapshot: observed, artwork: nil, sampledAt: observedAnchor, stallCap: nil)
+                .position(at: now)
+            if abs(polled.position - streamed) <= NowPlayingSongMatch.positionTolerance {
+                var kept = merged.replacing(position: observed.position)
+                kept.playbackRate = observed.playbackRate
+                return (kept, observedAnchor)
+            }
+        }
+        return (merged, Date())
     }
 
     /// The YouTube app's accessibility tree can name the previous song for a whole track while the

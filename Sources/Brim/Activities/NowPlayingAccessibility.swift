@@ -154,6 +154,8 @@ enum NowPlayingAccessibility {
         }
         let pid = app.processIdentifier
         let application = AXUIElementCreateApplication(pid)
+        // The default is 6 s: a hung or napping app would hold the provider, and every press behind it.
+        AXUIElementSetMessagingTimeout(application, 0.5)
         requestFullTree(application, pid: pid)
         let windows = window == nil ? attribute(application, kAXWindowsAttribute) as? [AXUIElement] ?? [] : []
         if window == nil {

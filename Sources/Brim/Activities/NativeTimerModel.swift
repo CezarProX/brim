@@ -52,7 +52,9 @@ final class NativeTimerModel: ObservableObject {
         polling = Task { [weak self] in
             while !Task.isCancelled {
                 await self?.refreshNow()
-                do { try await Task.sleep(for: .milliseconds(750)) }
+                // Each read opens Clock's database: quick while a timer runs, relaxed while none does.
+                let idle = self?.activeTimer == nil
+                do { try await Task.sleep(for: .milliseconds(idle ? 3_000 : 750)) }
                 catch { return }
             }
         }

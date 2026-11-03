@@ -32,11 +32,16 @@ enum LowPowerModeControl {
     }
   }
 
+  /// The script waits until the password prompt is answered, so it runs off the main thread: the island
+  /// keeps animating meanwhile.
   @MainActor
-  static func set(enabled: Bool) -> Result {
-    var info: NSDictionary?
-    NSAppleScript(source: script(enable: enabled))?.executeAndReturnError(&info)
-    let result = classify(errorNumber: info?[NSAppleScript.errorNumber] as? Int)
+  static func set(enabled: Bool) async -> Result {
+    let source = script(enable: enabled)
+    let result = await Task.detached(priority: .userInitiated) { () -> Result in
+      var info: NSDictionary?
+      NSAppleScript(source: source)?.executeAndReturnError(&info)
+      return classify(errorNumber: info?[NSAppleScript.errorNumber] as? Int)
+    }.value
     if case .failed = result { NSWorkspace.shared.open(batterySettingsURL) }
     return result
   }

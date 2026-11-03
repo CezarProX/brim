@@ -68,21 +68,38 @@ enum NowPlayingResume {
       .appendingPathComponent("Brim", isDirectory: true))
     static var ephemeral: Store { Store(directory: nil) }
 
+    /// Writes run in order on one queue, off the main thread; reads wait for the ones still pending.
+    private static let writes = DispatchQueue(label: "io.github.cezarprox.brim.last-played", qos: .utility)
+
     init(directory: URL?) {
       self.directory = directory
     }
 
     func load() -> LastPlayed? {
-      guard let file, let data = try? Data(contentsOf: file), data.count < 65_536,
-        var last = try? JSONDecoder().decode(LastPlayed.self, from: data)
-      else { return nil }
-      last.artworkURL = last.artworkURL.flatMap { NowPlayingSnapshot.safeArtworkURL($0)?.absoluteString }
-      return last
+      Self.writes.sync {
+        guard let file, let data = try? Data(contentsOf: file), data.count < 65_536,
+          var last = try? JSONDecoder().decode(LastPlayed.self, from: data)
+        else { return nil }
+        last.artworkURL = last.artworkURL.flatMap { NowPlayingSnapshot.safeArtworkURL($0)?.absoluteString }
+        return last
+      }
     }
 
     func artwork() -> Data? {
-      guard let artworkFile, let data = try? Data(contentsOf: artworkFile), data.count <= 5_000_000 else { return nil }
-      return data
+      Self.writes.sync {
+        guard let artworkFile, let data = try? Data(contentsOf: artworkFile), data.count <= 5_000_000 else { return nil }
+        return data
+      }
+    }
+
+    /// Saves in the background. A `cover` replaces the saved one (`.some(nil)` removes it); it is
+    /// encoded to PNG there too, so a song change never waits for the encoder.
+    func saveLater(_ last: LastPlayed, cover: CGImage?? = nil) {
+      Self.writes.async { [self] in
+        save(last)
+        guard let cover else { return }
+        replaceArtwork(cover.flatMap { NSBitmapImageRep(cgImage: $0).representation(using: .png, properties: [:]) })
+      }
     }
 
     func save(_ last: LastPlayed, artwork: Data? = nil) {

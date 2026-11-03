@@ -56,10 +56,10 @@ enum MediaRemoteStreamMessage: Equatable, Sendable {
 }
 
 extension MediaRemoteStreamMessage.Payload {
-    /// The app that owns a MediaRemote session, as one of Brim's sources.
+    /// The app that owns a MediaRemote session, as one of Brim's sources. Only YouTube Music's own app
+    /// id counts: every other Chrome web app (YouTube, Netflix, Twitch) is a `com.google.Chrome.app.*` too.
     static func source(forBundle bundle: String) -> NowPlayingSource? {
         NowPlayingSource.allCases.first { !$0.isBrowser && $0.bundleID == bundle }
-            ?? (bundle.hasPrefix("com.google.Chrome.app.") ? .youtubeApp : nil)
     }
 
     func snapshot(source: NowPlayingSource, previous: NowPlayingSnapshot?) -> NowPlayingSnapshot {
