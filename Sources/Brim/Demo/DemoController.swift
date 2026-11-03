@@ -106,7 +106,7 @@ final class DemoController {
     }
   }
 
-  private static var trayBackupURL: URL {
+  static var trayBackupURL: URL {
     FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
       .appendingPathComponent("Brim/demo-tray-backup.json")
   }

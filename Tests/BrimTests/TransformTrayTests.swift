@@ -113,6 +113,41 @@ struct TransformTrayTests {
     #expect(edge.x <= bounds.maxX - size.width && edge.y >= bounds.minY)
   }
 
+  @Test func quickActionsSitBesideThePointerAndStayOnScreen() {
+    let bounds = CGRect(x: 0, y: 0, width: 1000, height: 800)
+    let size = CGSize(width: 340, height: 150)
+    // Room on the left: the tiles sit left of the pointer, as before.
+    let middle = FloatingTrayPolicy.quickActionsOrigin(near: CGPoint(x: 700, y: 400), size: size, bounds: bounds)
+    #expect(middle == CGPoint(x: 700 - size.width - 30, y: 400 - size.height / 2))
+    // Near the left edge they flip to the right of the pointer instead of leaving the screen.
+    let left = FloatingTrayPolicy.quickActionsOrigin(near: CGPoint(x: 120, y: 400), size: size, bounds: bounds)
+    #expect(left.x == 150)
+    // Near the top they come down into the visible frame.
+    let top = FloatingTrayPolicy.quickActionsOrigin(near: CGPoint(x: 700, y: 795), size: size, bounds: bounds)
+    #expect(top.y + size.height <= bounds.maxY)
+  }
+
+  @Test func droppedCopiesNoLongerInUseAreSwept() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("keeper-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: root) }
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    let source = root.appendingPathComponent("drop.png")
+    try Data([1]).write(to: source)
+    let folder = root.appendingPathComponent("Dropped")
+    let parked = try #require(DroppedFileKeeper.keep(source, folder: folder))
+    let removed = try #require(DroppedFileKeeper.keep(source, folder: folder))
+    let fresh = try #require(DroppedFileKeeper.keep(source, folder: folder))
+    let later = Date.now.addingTimeInterval(2 * 86_400)
+
+    // A copy still in use is kept however old; a fresh one is kept for actions still running on it.
+    DroppedFileKeeper.sweep(keeping: [parked.path, fresh.path], now: .now, folder: folder)
+    #expect(FileManager.default.fileExists(atPath: removed.path))
+    DroppedFileKeeper.sweep(keeping: [parked.path], now: later, folder: folder)
+    #expect(FileManager.default.fileExists(atPath: parked.path))
+    #expect(!FileManager.default.fileExists(atPath: removed.deletingLastPathComponent().path))
+    #expect(!FileManager.default.fileExists(atPath: fresh.deletingLastPathComponent().path))
+  }
+
   @Test func shakeSensitivityScalesTheThresholds() {
     let balanced = JiggleDetector(sensitivity: 3)
     #expect(balanced.minimumSwing == JiggleDetector().minimumSwing)

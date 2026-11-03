@@ -36,6 +36,13 @@ final class ShellEnvironment {
         return (max(0, right.minX - left.maxX), screen.safeAreaInsets.top)
     }
 
+    /// A monitor plugged into the Mac, not the laptop's own screen. Settings > Island "Show on external
+    /// displays" applies to these only; a built-in screen without a notch (an older MacBook, or "Scale to
+    /// fit below built-in camera") keeps the floating island's look but is never hidden by that setting.
+    static func isExternal(_ id: CGDirectDisplayID?) -> Bool {
+        id.map { CGDisplayIsBuiltin($0) == 0 } ?? true
+    }
+
     /// Demo mode only: treat every display as notchless, so the island films as a floating pill.
     static var demoForcesIsland = false
 

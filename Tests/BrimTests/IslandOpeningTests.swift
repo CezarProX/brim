@@ -25,6 +25,59 @@ struct IslandOpeningTests {
         #expect(presentation.isExpanded)
     }
 
+    /// The shell timer slows down only while every island is closed and the pointer is away from
+    /// the top, and is back at full rate as soon as the pointer comes up or a shortcut opens it.
+    @Test func timerSlowsDownOnlyWhileIdle() async throws {
+        let screen = try #require(NSScreen.screens.first)
+        let away = CGPoint(x: screen.frame.minX + 20, y: screen.frame.minY + 40)
+        var pointer = away
+        let controller = NotchShelfController(pointerLocation: { pointer })
+        controller.start()
+        defer { controller.stop() }
+        let presentation = try #require(controller.presentation(onScreen: screen.frame))
+        #expect(await eventually { controller.cadence == .idle })
+
+        pointer = CGPoint(x: screen.frame.midX, y: screen.frame.maxY)
+        #expect(await eventually { controller.cadence == .active })
+        #expect(await eventually { presentation.isExpanded })
+
+        pointer = away
+        #expect(await eventually { !presentation.isExpanded && controller.cadence == .idle })
+
+        controller.toggleUnderPointer()
+        #expect(controller.cadence == .active)
+        #expect(presentation.isExpanded)
+    }
+
+    /// Polls `condition` on the main actor until it holds or `timeout` passes (other suites load the machine).
+    private func eventually(timeout: Duration = .seconds(3), _ condition: () -> Bool) async -> Bool {
+        let deadline = ContinuousClock.now + timeout
+        while ContinuousClock.now < deadline {
+            if condition() { return true }
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        return condition()
+    }
+
+    /// The Transform card holds the island open while it waits for a format; closing still closes it.
+    @Test func transformCardClosesWhenAskedTo() async throws {
+        let screen = try #require(NSScreen.screens.first)
+        let pointer = CGPoint(x: screen.frame.minX + 20, y: screen.frame.minY + 40)
+        let controller = NotchShelfController(pointerLocation: { pointer })
+        controller.start()
+        defer { controller.stop() }
+        let presentation = try #require(controller.presentation(onScreen: screen.frame))
+
+        controller.presentConvert([URL(fileURLWithPath: "/tmp/brim-transform-test.png")])
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(presentation.isExpanded)
+
+        controller.dismissShelf()
+        try await Task.sleep(for: .milliseconds(450))
+        #expect(!presentation.isExpanded)
+        #expect(presentation.convertURLs.isEmpty)
+    }
+
     @Test func explicitOpenRecoversHiddenIslandAndStaysOpen() async throws {
         let screen = try #require(NSScreen.screens.first)
         let id = try #require(ShellEnvironment.displayID(of: screen))

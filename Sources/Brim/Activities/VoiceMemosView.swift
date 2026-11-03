@@ -55,7 +55,7 @@ struct VoiceMemosView: View {
           .font(.system(size: 38, weight: .semibold, design: .rounded)).monospacedDigit()
           .foregroundStyle(IslandTint.recording)
       }
-      LevelMeter(level: model.level).frame(height: 40)
+      LevelMeter(meter: model.levelMeter).frame(height: 40)
       HStack(spacing: IslandSpace.s) {
         recordButton(size: 48)
         Text("Recording… tap to stop and save").font(IslandFont.body).foregroundStyle(IslandInk.secondary)
@@ -222,7 +222,8 @@ private struct AnyButtonStyle: ButtonStyle {
 }
 
 private struct LevelMeter: View {
-  let level: Double
+  @ObservedObject var meter: VoiceLevelMeter
+  private var level: Double { meter.level }
 
   var body: some View {
     TimelineView(.animation(minimumInterval: 1 / 20)) { context in

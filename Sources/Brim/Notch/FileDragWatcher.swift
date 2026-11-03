@@ -16,20 +16,26 @@ final class FileDragWatcher {
   private var shakeGate = DragShakeGate()
   private var baseline = NSPasteboard(name: .drag).changeCount
   private var endWork: DispatchWorkItem?
+  /// When the drag pasteboard was last read: a window move or text selection sends a drag event per
+  /// mouse move, and each read is a round trip to the pasteboard server.
+  private var lastBoardCheck: TimeInterval = -.infinity
+  private static let boardCheckInterval: TimeInterval = 0.1
 
   func start() {
     guard monitors.isEmpty else { return }
+    // Global monitors call back on the main thread, so drag events are handled in place, without a
+    // Task per event.
     if let down = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDown, handler: { [weak self] _ in
-      Task { @MainActor in self?.mouseDown() }
+      MainActor.assumeIsolated { self?.mouseDown() }
     }) { monitors.append(down) }
     if let drag = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDragged, handler: { [weak self] event in
       let location = NSEvent.mouseLocation
       let time = event.timestamp
-      Task { @MainActor in self?.dragged(to: location, time: time) }
+      MainActor.assumeIsolated { self?.dragged(to: location, time: time) }
     }) { monitors.append(drag) }
     if let up = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseUp, handler: { [weak self] _ in
       let location = NSEvent.mouseLocation
-      Task { @MainActor in self?.mouseUp(at: location) }
+      MainActor.assumeIsolated { self?.mouseUp(at: location) }
     }) { monitors.append(up) }
   }
 
@@ -46,11 +52,14 @@ final class FileDragWatcher {
     endWork?.cancel()
     detector.reset()
     baseline = NSPasteboard(name: .drag).changeCount
+    lastBoardCheck = -.infinity
     isDraggingFiles = false
   }
 
   private func dragged(to location: CGPoint, time: TimeInterval) {
     if !isDraggingFiles {
+      guard time - lastBoardCheck >= Self.boardCheckInterval else { return }
+      lastBoardCheck = time
       // Only a real drag of files updates the drag pasteboard; selection drags don't.
       let board = NSPasteboard(name: .drag)
       isDraggingFiles = board.changeCount != baseline && board.types?.contains(.fileURL) == true

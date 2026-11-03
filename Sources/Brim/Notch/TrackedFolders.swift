@@ -34,7 +34,7 @@ final class TrackedFolders {
       MainActor.assumeIsolated { self?.folderChanged(path) }
     }
     source.setCancelHandler { close(descriptor) }
-    watches[path] = Watch(source: source, known: Set(listing(path).map(\.lastPathComponent)))
+    watches[path] = Watch(source: source, known: Set(Self.listing(path).map(\.lastPathComponent)))
     source.resume()
   }
 
@@ -45,7 +45,7 @@ final class TrackedFolders {
     pending[path] = nil
   }
 
-  private func listing(_ path: String) -> [URL] {
+  nonisolated private static func listing(_ path: String) -> [URL] {
     let keys: [URLResourceKey] = [.isRegularFileKey, .isPackageKey, .isDirectoryKey]
     let urls = (try? FileManager.default.contentsOfDirectory(
       at: URL(fileURLWithPath: path), includingPropertiesForKeys: keys)) ?? []
@@ -56,13 +56,16 @@ final class TrackedFolders {
   }
 
   /// Waits for bursts of events (a download writing) to settle, then collects the new files.
+  /// The folder is listed once, off the main thread: a large Downloads folder is thousands of stats.
   private func folderChanged(_ path: String) {
     pending[path]?.cancel()
     pending[path] = Task { @MainActor [weak self] in
       try? await Task.sleep(for: .seconds(1))
+      guard !Task.isCancelled else { return }
+      let current = await Task.detached(priority: .utility) { Self.listing(path) }.value
       guard !Task.isCancelled, let self, var watch = self.watches[path] else { return }
-      let fresh = TrackedFolderScan.newFiles(current: self.listing(path), known: watch.known)
-      watch.known.formUnion(self.listing(path).map(\.lastPathComponent))
+      let fresh = TrackedFolderScan.newFiles(current: current, known: watch.known)
+      watch.known.formUnion(current.map(\.lastPathComponent))
       self.watches[path] = watch
       guard !fresh.isEmpty else { return }
       let added = FileTrayStore.shared.add(fresh)

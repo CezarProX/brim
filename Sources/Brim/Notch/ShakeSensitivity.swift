@@ -38,4 +38,16 @@ enum FloatingTrayPolicy {
     origin.y = min(max(bounds.minY + 8, origin.y), bounds.maxY - size.height - 8)
     return origin
   }
+
+  /// Where a shake's quick-action tiles go: left of the pointer, or right of it when the left has
+  /// no room, kept inside the screen's visible frame.
+  static func quickActionsOrigin(near pointer: CGPoint, size: CGSize, bounds: CGRect) -> CGPoint {
+    let gap: CGFloat = 30
+    var origin = CGPoint(x: pointer.x - size.width - gap, y: pointer.y - size.height / 2)
+    guard !bounds.isEmpty else { return origin }
+    if origin.x < bounds.minX + 8 { origin.x = pointer.x + gap }
+    origin.x = min(max(bounds.minX + 8, origin.x), bounds.maxX - size.width - 8)
+    origin.y = min(max(bounds.minY + 8, origin.y), bounds.maxY - size.height - 8)
+    return origin
+  }
 }

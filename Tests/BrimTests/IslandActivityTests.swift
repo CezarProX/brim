@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import Testing
 @testable import Brim
@@ -15,6 +16,16 @@ struct IslandActivityTests {
         #expect(state.primary == .music)
         #expect(state.secondary == nil)
         #expect(state.selected(.recording) == .music)
+    }
+
+    @Test func flickedLeaderLeadsOnlyWhileItsActivityIsLive() {
+        let live = IslandActivities(recording: false, call: false, music: true, timer: true, leader: .timer)
+        #expect(live.primary == .timer)
+        #expect(live.liveLeader == .timer)
+        // The timer ended: the leader is stale, so the controller drops it before a new timer starts.
+        let ended = IslandActivities(recording: false, call: false, music: true, leader: .timer)
+        #expect(ended.liveLeader == nil)
+        #expect(ended.primary == .music)
     }
 
     @Test func callAndMusicUseTwoActivities() {
@@ -151,4 +162,27 @@ struct MusicPriorityTests {
     let state = IslandActivities(recording: false, call: false, music: true, additional: [.agent, .keepAwake, .browser])
     #expect(state.primary == .music)
   }
+}
+
+@MainActor
+struct ActivityCenterFanInTests {
+    /// The voice memo meter changes 20 times a second. ActivityCenter forwards every recorder change to
+    /// the whole island, so the level must not be a recorder change.
+    @Test func liveRecordingLevelDoesNotChangeTheRecorder() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("Brim-Memos-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let recorder = VoiceRecorderModel(directory: directory)
+        let meter = recorder.levelMeter
+        var recorderChanges = 0, meterChanges = 0
+        let island = recorder.objectWillChange.sink { recorderChanges += 1 }
+        let waveform = meter.objectWillChange.sink { meterChanges += 1 }
+        defer { island.cancel(); waveform.cancel() }
+        meter.set(0.4)
+        meter.set(0.4)
+        meter.set(0.7)
+        meter.set(0)
+        #expect(recorderChanges == 0)
+        #expect(meterChanges == 3)
+        #expect(meter.level == 0)
+    }
 }

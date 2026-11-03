@@ -207,6 +207,14 @@ import Testing
     #expect(HUDDisplayPolicy.targets(.allDisplays, pointer: pointer, displays: []).isEmpty)
     #expect(HUDDisplayPolicy.shows(on: 1, target: .underPointer, pointer: pointer, displays: displays) == false)
   }
+
+  /// The pointer rests exactly on a display's top edge to reach the notch; that is still that display.
+  @Test func pointerOnTheTopEdgeBelongsToItsDisplay() {
+    #expect(HUDDisplayPolicy.targets(.underPointer, pointer: CGPoint(x: 1500, y: 800), displays: displays) == [2])
+    // A display stacked above owns its own bottom edge.
+    let stacked = displays + [HUDDisplayPolicy.Display(id: 3, frame: CGRect(x: 1000, y: 800, width: 1000, height: 800), isMain: false)]
+    #expect(HUDDisplayPolicy.targets(.underPointer, pointer: CGPoint(x: 1500, y: 800), displays: stacked) == [3])
+  }
 }
 
 @Suite struct LockKeepAwakePolicyTests {

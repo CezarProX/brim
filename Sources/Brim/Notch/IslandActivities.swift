@@ -91,10 +91,9 @@ struct IslandActivities: Equatable {
             ? [.recording, .call, .agent] + order.filter { ![.recording, .call, .agent].contains($0) } : order
         return ranked.filter { active.contains($0) }
     }
-    var primary: IslandActivity? {
-        if let leader, available.contains(leader) { return leader }
-        return available.first
-    }
+    var primary: IslandActivity? { liveLeader ?? available.first }
+    /// The flicked leader while its activity is still live; nil once it ended.
+    var liveLeader: IslandActivity? { leader.flatMap { available.contains($0) ? $0 : nil } }
     var secondary: IslandActivity? { companion(to: primary) }
 
     func selected(_ preferred: IslandActivity?) -> IslandActivity? {

@@ -3,12 +3,21 @@ import QuickLookThumbnailing
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// One file's preview (its icon until the thumbnail lands). A tile watches only its own, so each
+/// thumbnail that arrives redraws one tile rather than the whole page.
+@MainActor
+final class FileThumbnail: ObservableObject {
+  @Published fileprivate(set) var image: NSImage
+  init(image: NSImage) { self.image = image }
+}
+
 /// Loads Finder-quality previews once per path.
 @MainActor
 final class FileThumbnailCache: ObservableObject {
   static let shared = FileThumbnailCache()
   @Published private var images: [String: NSImage] = [:]
   private var pending: Set<String> = []
+  private var boxes: [String: FileThumbnail] = [:]
 
   func image(for url: URL, size: CGFloat = 128) -> NSImage {
     if let image = images[url.path] { return image }
@@ -16,16 +25,28 @@ final class FileThumbnailCache: ObservableObject {
     return NSWorkspace.shared.icon(forFile: url.path)
   }
 
+  /// The preview as an object of its own, for views that should redraw only when it changes.
+  func thumbnail(for url: URL, size: CGFloat = 128) -> FileThumbnail {
+    if let box = boxes[url.path] { return box }
+    let box = FileThumbnail(image: image(for: url, size: size))
+    boxes[url.path] = box
+    return box
+  }
+
   private func load(_ url: URL, size: CGFloat) {
     guard !pending.contains(url.path) else { return }
     pending.insert(url.path)
-    if images.count > 300 { images.removeAll() }
+    if images.count > 300 {
+      images.removeAll()
+      boxes.removeAll()
+    }
     let request = QLThumbnailGenerator.Request(
       fileAt: url, size: CGSize(width: size, height: size), scale: 2, representationTypes: .all)
     QLThumbnailGenerator.shared.generateBestRepresentation(for: request) { [weak self] thumbnail, _ in
       guard let image = thumbnail?.nsImage else { return }
       Task { @MainActor in
         self?.images[url.path] = image
+        self?.boxes[url.path]?.image = image
         self?.pending.remove(url.path)
       }
     }
@@ -39,7 +60,6 @@ final class FileThumbnailCache: ObservableObject {
 @MainActor
 struct FileTrayView: View {
   @ObservedObject var store: FileTrayStore
-  @ObservedObject private var thumbnails = FileThumbnailCache.shared
   @State private var selection: Set<UUID>
   @State private var renaming: FileTrayItem?
   @State private var newName = ""
@@ -77,6 +97,7 @@ struct FileTrayView: View {
     .onChange(of: store.items) { _, items in
       selection.formIntersection(Set(items.map(\.id)))
     }
+    .onAppear { store.refreshLocations() }
     .shelfKeyboardShortcuts(shortcutHandlers)
   }
 
@@ -110,9 +131,9 @@ struct FileTrayView: View {
   }
 
   private func tile(_ item: FileTrayItem) -> some View {
-    let url = store.url(for: item)
+    let url = store.displayURL(for: item)
     return FileTile(
-      url: url, missing: !store.exists(item), thumbnail: thumbnails.image(for: url, size: 320),
+      url: url, missing: !store.exists(item), thumbnail: FileThumbnailCache.shared.thumbnail(for: url, size: 320),
       selected: selection.contains(item.id), pinned: item.pinned,
       drag: { store.dragProvider(for: item) },
       remove: { remove([item]) }
@@ -235,7 +256,7 @@ struct FileTrayView: View {
 private struct FileTile: View {
   let url: URL
   let missing: Bool
-  let thumbnail: NSImage
+  @ObservedObject var thumbnail: FileThumbnail
   let selected: Bool
   var pinned = false
   let drag: () -> NSItemProvider
@@ -253,14 +274,14 @@ private struct FileTile: View {
 
   @ViewBuilder private var preview: some View {
     if isMedia {
-      Image(nsImage: thumbnail).resizable().scaledToFill()
+      Image(nsImage: thumbnail.image).resizable().scaledToFill()
         .frame(width: FileTrayGrid.mediaWidth, height: FileTrayGrid.thumbnail)
         .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
         .overlay {
           RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(.white.opacity(0.12), lineWidth: 0.75)
         }
     } else {
-      Image(nsImage: thumbnail).resizable().scaledToFit()
+      Image(nsImage: thumbnail.image).resizable().scaledToFit()
         .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
         .frame(width: FileTrayGrid.thumbnail, height: FileTrayGrid.thumbnail)
     }
