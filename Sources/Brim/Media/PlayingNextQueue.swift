@@ -258,6 +258,9 @@ final class PlayingNextModel: ObservableObject {
 
     private func loadArtwork() {
         artworkTask?.cancel()
+        // Only covers of rows still listed are kept, so a long session does not collect every queue's.
+        let listed = Set(items.map(\.persistentID))
+        if artwork.keys.contains(where: { !listed.contains($0) }) { artwork = artwork.filter { listed.contains($0.key) } }
         // Every row the list holds (a read is capped at 12): scrolling down must not reveal blank covers.
         let wanted = items.filter { artwork[$0.persistentID] == nil }
         guard !wanted.isEmpty, let backend = active else { return }

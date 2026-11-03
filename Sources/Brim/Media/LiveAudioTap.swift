@@ -120,7 +120,7 @@ final class LiveAudioTap: @unchecked Sendable {
     else { return [] }
     return ids.filter { id in
       guard let bundle = bundleID(of: id) else { return false }
-      return bundle == bundlePrefix || bundle.hasPrefix(bundlePrefix + ".")
+      return LiveAudioTargets.matches(process: bundle, player: bundlePrefix)
     }
   }
 
@@ -132,5 +132,22 @@ final class LiveAudioTap: @unchecked Sendable {
     var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
     guard AudioObjectGetPropertyData(object, &address, 0, nil, &size, &value) == noErr else { return nil }
     return value?.takeRetainedValue() as String?
+  }
+}
+
+/// Which audio processes carry a player's sound. Browsers play through helpers with their own
+/// bundle ids (`com.apple.WebKit.GPU` for Safari, `com.google.Chrome.helper` for Chrome), and a
+/// Chrome web app (`com.google.Chrome.app.<id>`, the YouTube Music app) plays through Chrome's.
+enum LiveAudioTargets {
+  static func matches(process: String, player: String) -> Bool {
+    if process == player || process.hasPrefix(player + ".") { return true }
+    let app = AudioProcessGrouping.appBundleID(for: process).lowercased()
+    return app == player.lowercased() || app == webAppHost(player)?.lowercased()
+  }
+
+  /// `com.google.Chrome.app.<id>` -> `com.google.Chrome`.
+  static func webAppHost(_ bundleID: String) -> String? {
+    guard let range = bundleID.range(of: ".app."), range.lowerBound > bundleID.startIndex else { return nil }
+    return String(bundleID[..<range.lowerBound])
   }
 }

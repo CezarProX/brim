@@ -157,6 +157,22 @@ struct PlayingNextPendingTests {
     #expect(model.artwork.count == rows.count, "not only the first six")
   }
 
+  @Test func coversOfSongsNoLongerQueuedAreDropped() async {
+    let png = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 4, pixelsHigh: 4, bitsPerSample: 8, samplesPerPixel: 4,
+                               hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+      .representation(using: .png, properties: [:])!
+    let queue = Played()
+    let backend = QueueBackend(read: { snapshot, _ in
+      snapshot.title == "First" ? [self.item(2, "One"), self.item(3, "Two")] : [self.item(7, "Seven")]
+    }, play: { item, _ in await queue.add(item.title) }, artwork: { _ in png })
+    let model = PlayingNextModel(music: backend, youtube: backend)
+    model.refresh(for: song("First"))
+    for _ in 0..<300 where model.artwork.count < 2 { try? await Task.sleep(for: .milliseconds(10)) }
+    model.refresh(for: song("Second"))
+    for _ in 0..<300 where model.artwork["id7"] == nil { try? await Task.sleep(for: .milliseconds(10)) }
+    #expect(Set(model.artwork.keys) == ["id7"])
+  }
+
   @Test func skipGoesStraightToThePick() async {
     let played = Played()
     let model = await model(played)

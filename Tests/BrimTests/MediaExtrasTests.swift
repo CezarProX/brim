@@ -150,6 +150,26 @@ struct DiscordPresenceThrottleTests {
   }
 }
 
+struct LiveAudioTargetsTests {
+  @Test func appAndItsOwnHelpersMatch() {
+    #expect(LiveAudioTargets.matches(process: "com.spotify.client", player: "com.spotify.client"))
+    #expect(LiveAudioTargets.matches(process: "com.spotify.client.helper", player: "com.spotify.client"))
+    #expect(!LiveAudioTargets.matches(process: "com.apple.Music", player: "com.spotify.client"))
+  }
+
+  @Test func safariPlaysThroughWebKit() {
+    #expect(LiveAudioTargets.matches(process: "com.apple.WebKit.GPU", player: "com.apple.Safari"))
+    #expect(!LiveAudioTargets.matches(process: "com.apple.WebKit.GPU", player: "com.google.Chrome"))
+  }
+
+  @Test func theYouTubeMusicAppPlaysThroughChrome() {
+    let app = "com.google.Chrome.app.cinhimbnkkaeohfgghhklpknlkffjgod"
+    #expect(LiveAudioTargets.matches(process: "com.google.Chrome.helper", player: app))
+    #expect(LiveAudioTargets.matches(process: "com.google.Chrome", player: app))
+    #expect(!LiveAudioTargets.matches(process: "com.microsoft.edgemac.helper", player: app))
+  }
+}
+
 struct AutomixDetectorTests {
   private func input(position: Double, duration: Double = 200, fade: Double = 6, on: Bool = true, music: Bool = true,
                      playing: Bool = true) -> AutomixDetector.Input {

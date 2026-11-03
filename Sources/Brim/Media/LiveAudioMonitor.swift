@@ -18,18 +18,77 @@ final class LiveAudioMonitor {
   private var velocities = [Float](repeating: 0, count: 6)
   private var lastLoud = Date.distantPast
   private var activeBundle: String?
+  /// The player whose audio is wanted (setting on, playing); nil when nothing should be tapped.
+  private var wantedBundle: String?
   private var retryAt = Date.distantPast
+  private var retryTimer: Timer?
+  private var idleStop: Timer?
   private let silenceGrace: TimeInterval = 2.5
+  /// A pause, or the waveform leaving the screen, keeps the tap this long: Play right after does not
+  /// rebuild the Core Audio tap and aggregate device on the main thread.
+  private let idleGrace: TimeInterval = 15
 
   /// Call whenever the playing source, play state or the setting changes.
   func update(bundleID: String?, isPlaying: Bool, enabled: Bool) {
-    guard enabled, isPlaying, let bundleID, #available(macOS 14.2, *) else { return stop() }
-    if activeBundle == bundleID, timer != nil { return }
-    guard Date() >= retryAt else { return }
-    startTap(bundleID: bundleID)
+    guard enabled, let bundleID, #available(macOS 14.2, *) else { return stop() }
+    guard isPlaying else {
+      wantedBundle = nil
+      retryTimer?.invalidate()
+      retryTimer = nil
+      scheduleIdleStop()
+      return
+    }
+    wantedBundle = bundleID
+    ensureTap()
   }
 
   func stop() {
+    wantedBundle = nil
+    teardown()
+  }
+
+  /// Starts the tap when a playing source is wanted and a waveform is listening.
+  private func ensureTap() {
+    guard let bundleID = wantedBundle, !observers.isEmpty else { return scheduleIdleStop() }
+    idleStop?.invalidate()
+    idleStop = nil
+    if activeBundle == bundleID, timer != nil { return }
+    guard Date() >= retryAt else { return scheduleRetry() }
+    startTap(bundleID: bundleID)
+  }
+
+  /// A failed start is tried again on its own, not only when the next track publish happens.
+  private func scheduleRetry() {
+    guard retryTimer == nil else { return }
+    let retry = Timer(timeInterval: max(0.1, retryAt.timeIntervalSinceNow), repeats: false) { [weak self] _ in
+      MainActor.assumeIsolated {
+        self?.retryTimer = nil
+        self?.ensureTap()
+      }
+    }
+    RunLoop.main.add(retry, forMode: .common)
+    retryTimer = retry
+  }
+
+  private func scheduleIdleStop() {
+    guard timer != nil else { return teardown() }
+    guard idleStop == nil else { return }
+    let pending = Timer(timeInterval: idleGrace, repeats: false) { [weak self] _ in
+      MainActor.assumeIsolated {
+        guard let self else { return }
+        self.idleStop = nil
+        if self.wantedBundle == nil || self.observers.isEmpty { self.teardown() }
+      }
+    }
+    RunLoop.main.add(pending, forMode: .common)
+    idleStop = pending
+  }
+
+  private func teardown() {
+    retryTimer?.invalidate()
+    retryTimer = nil
+    idleStop?.invalidate()
+    idleStop = nil
     timer?.invalidate()
     timer = nil
     if #available(macOS 14.2, *) { (tapBox as? LiveAudioTap)?.stop() }
@@ -45,21 +104,27 @@ final class LiveAudioMonitor {
   func addObserver(_ handler: @escaping ([Float]?) -> Void) -> UUID {
     let id = UUID()
     observers[id] = handler
+    ensureTap()
     return id
   }
 
-  func removeObserver(_ id: UUID) { observers.removeValue(forKey: id) }
+  /// With no waveform on screen nobody sees the levels, so the tap stops after the grace period.
+  func removeObserver(_ id: UUID) {
+    observers.removeValue(forKey: id)
+    if observers.isEmpty { scheduleIdleStop() }
+  }
 
   private func notify(_ levels: [Float]?) { observers.values.forEach { $0(levels) } }
 
   private func startTap(bundleID: String) {
     guard #available(macOS 14.2, *) else { return }
-    stop()
+    teardown()
     status = .starting
     let tap = LiveAudioTap()
     guard tap.start(bundleID: bundleID) else {
       status = .unavailable
       retryAt = Date().addingTimeInterval(20)   // app may not be producing audio yet, or access is denied
+      scheduleRetry()
       return
     }
     tapBox = tap
