@@ -51,7 +51,7 @@ struct ClipboardLibrarySettingsSection: View {
 
     private var history: some View {
         Section("History") {
-            Toggle("No limit (up to the 100 MB size cap)", isOn: Binding(
+            Toggle("No limit (up to 5,000 entries and 100 MB)", isOn: Binding(
                 get: { settings.clipboardHistoryLimit == 0 },
                 set: { settings.clipboardHistoryLimit = $0 ? 0 : 100; tick += 1; ClipboardStore.shared.pruneExpired() }))
             if settings.clipboardHistoryLimit > 0 {

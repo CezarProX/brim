@@ -2766,3 +2766,6 @@
 "Open current song" = "Open current song";
 
 "Open artist" = "Open artist";
+
+/* Productivity, clipboard, agents */
+"No limit (up to 5,000 entries and 100 MB)" = "No limit (up to 5,000 entries and 100 MB)";
