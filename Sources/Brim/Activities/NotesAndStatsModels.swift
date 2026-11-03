@@ -140,8 +140,9 @@ final class NotesModel: ObservableObject {
   /// Existing notes are never dropped to make room; imports past the limit are skipped.
   func merge(_ incoming: [IslandNote]) {
     let room = max(0, Self.maximumNotes - notes.count)
-    if incoming.count > room { errorMessage = L10n.tr("Some notes weren’t imported: the limit is %lld notes.", Self.maximumNotes) }
     save(Self.ordered(Array(incoming.prefix(room)) + notes))
+    // Set after the save, which clears the message when it succeeds.
+    if incoming.count > room { errorMessage = L10n.tr("Some notes weren’t imported: the limit is %lld notes.", Self.maximumNotes) }
   }
 
   /// Pinned notes first; the rest keep their order.

@@ -289,6 +289,8 @@ struct NotesLogicTests {
     #expect(model.errorMessage != nil)
     model.merge([IslandNote(id: UUID(), text: "imported", edited: .now)])
     #expect(Set(model.notes.map(\.id)) == Set(full.map(\.id)))
+    // The skipped import is reported, not cleared by the save that follows it.
+    #expect(model.errorMessage?.contains("\(NotesModel.maximumNotes)") == true)
 
     // An empty note makes room for a new one; nothing with text is lost.
     model.update(full[3].id, text: "")

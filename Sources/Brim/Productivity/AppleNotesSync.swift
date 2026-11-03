@@ -35,9 +35,10 @@ final class AppleNotesSync: ObservableObject {
     for (id, remote) in plan.pullUpdate {
       notes.update(id, text: remote.text, now: remote.modified)
     }
-    for note in plan.pullCreate {
-      notes.merge([IslandNote(id: UUID(), text: note.text, edited: note.modified, appleID: note.id)])
-    }
+    // New notes from Apple Notes go in last (even if a push fails), in one batch, so a "limit reached"
+    // warning isn't cleared by the saves before it.
+    let pulled = plan.pullCreate.map { IslandNote(id: UUID(), text: $0.text, edited: $0.modified, appleID: $0.id) }
+    defer { if !pulled.isEmpty { notes.merge(pulled) } }
     for id in plan.pushCreate {
       guard let note = notes.notes.first(where: { $0.id == id }) else { continue }
       let appleID = try await AppleScriptRunner.run(AppleNotesBridge.createScript(text: note.text), timeout: 15)
