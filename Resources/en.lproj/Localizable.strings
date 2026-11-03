@@ -3244,3 +3244,4 @@
 "History is full. The oldest unpinned entries are removed to make room for new copies." = "History is full. The oldest unpinned entries are removed to make room for new copies.";
 "Open Notes" = "Open Notes";
 "Open Things" = "Open Things";
+"This note changed in Obsidian. The newer version is shown; your edit here was saved as “%@”." = "This note changed in Obsidian. The newer version is shown; your edit here was saved as “%@”.";

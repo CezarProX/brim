@@ -3244,3 +3244,4 @@
 "History is full. The oldest unpinned entries are removed to make room for new copies." = "Istoricul este plin. Cele mai vechi intrări nefixate se șterg pentru a face loc copiilor noi.";
 "Open Notes" = "Deschide Notițe";
 "Open Things" = "Deschide Things";
+"This note changed in Obsidian. The newer version is shown; your edit here was saved as “%@”." = "Notița s-a schimbat în Obsidian. Se vede versiunea nouă; modificarea ta de aici a fost salvată ca „%@”.";

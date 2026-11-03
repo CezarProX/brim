@@ -139,9 +139,18 @@ final class ObsidianModel: ObservableObject {
     guard let vault, let selectedPath, text != loadedText else { return }
     // The note may have been saved in Obsidian since it was opened here: never write over that.
     if let disk = try? vault.read(selectedPath), disk != loadedText {
+      // The edit that lost goes next to the note, so nothing typed here is thrown away.
+      let copy = try? vault.conflictCopyPath(for: selectedPath)
+      let saved = copy.map { (try? vault.write(text, to: $0)) != nil } ?? false
       loadedText = disk
       text = disk
-      error = L10n.tr("This note changed in Obsidian. The newer version is shown; your last edit here wasn’t saved.")
+      if saved, let copy {
+        files = vault.list()
+        error = L10n.tr("This note changed in Obsidian. The newer version is shown; your edit here was saved as “%@”.",
+                        (copy as NSString).lastPathComponent)
+      } else {
+        error = L10n.tr("This note changed in Obsidian. The newer version is shown; your last edit here wasn’t saved.")
+      }
       return
     }
     do {

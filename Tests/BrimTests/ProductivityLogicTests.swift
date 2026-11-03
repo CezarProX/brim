@@ -390,7 +390,13 @@ struct ObsidianVaultTests {
     model.flush()
     #expect(try String(contentsOf: dir.appendingPathComponent("A.md"), encoding: .utf8) == "edited in Obsidian")
     #expect(model.text == "edited in Obsidian")
-    #expect(model.error != nil)
+    #expect(model.error?.contains("A (Brim conflict).md") == true)
+    // The edit that lost is kept next to the note, not thrown away.
+    #expect(try String(contentsOf: dir.appendingPathComponent("A (Brim conflict).md"), encoding: .utf8)
+      == "a typed in the island")
+    #expect(try ObsidianVault(root: dir).conflictCopyPath(for: "Daily/B.md") == "Daily/B (Brim conflict).md")
+    try "x".write(to: dir.appendingPathComponent("Daily/B (Brim conflict).md"), atomically: true, encoding: .utf8)
+    #expect(try ObsidianVault(root: dir).conflictCopyPath(for: "Daily/B.md") == "Daily/B (Brim conflict 2).md")
     // Once the new version is loaded, island edits save again.
     model.text = "edited in Obsidian, then here"
     model.flush()
