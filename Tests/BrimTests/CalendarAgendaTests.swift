@@ -62,19 +62,36 @@ struct CalendarAgendaTests {
     #expect(CalendarQuickAdd.parse("   ") == nil)
   }
 
-  private struct Block { let name: String; let start: Date; let end: Date }
+  private struct Block { let name: String; let start: Date; let end: Date; var link = false }
+
+  private func pick(_ blocks: [Block], now: Date) -> String? {
+    CalendarNextMeeting.pick(blocks, now: now, start: \.start, end: \.end, isMeeting: \.link)?.name
+  }
 
   @Test func aLongRunningBlockDoesNotHideTheNextMeeting() {
     let now = date(2026, 9, 24, 10, 50)
     let focus = Block(name: "Focus time", start: date(2026, 9, 24, 9), end: date(2026, 9, 24, 17))
     let standup = Block(name: "Standup", start: date(2026, 9, 24, 11), end: date(2026, 9, 24, 11, 15))
-    let pick = { (blocks: [Block]) in CalendarNextMeeting.pick(blocks, now: now, start: \.start, end: \.end)?.name }
-    #expect(pick([focus, standup]) == "Standup")
+    #expect(pick([focus, standup], now: now) == "Standup")
     // With nothing else today the long block is still shown.
-    #expect(pick([focus]) == "Focus time")
+    #expect(pick([focus], now: now) == "Focus time")
     // A short meeting already running stays ahead of the next one.
     let call = Block(name: "Call", start: date(2026, 9, 24, 10, 30), end: date(2026, 9, 24, 11, 30))
-    #expect(pick([focus, call, standup]) == "Call")
+    #expect(pick([focus, call, standup], now: now) == "Call")
+  }
+
+  @Test func aLongMeetingInProgressKeepsItsCard() {
+    let now = date(2026, 9, 24, 13, 30)
+    let workshop = Block(name: "Workshop", start: date(2026, 9, 24, 13), end: date(2026, 9, 24, 17, 30), link: true)
+    let sync = Block(name: "Sync", start: date(2026, 9, 24, 15), end: date(2026, 9, 24, 15, 30), link: true)
+    let tomorrow = Block(name: "Standup", start: date(2026, 9, 25, 9), end: date(2026, 9, 25, 9, 15), link: true)
+    // A meeting with a join link is never pushed aside, not even by another meeting it overlaps.
+    #expect(pick([workshop, tomorrow], now: now) == "Workshop")
+    #expect(pick([workshop, sync], now: now) == "Workshop")
+    // A long block without a link only yields to something that starts before it ends.
+    let focus = Block(name: "Focus time", start: date(2026, 9, 24, 9), end: date(2026, 9, 24, 17))
+    #expect(pick([focus, tomorrow], now: now) == "Focus time")
+    #expect(pick([focus, sync, tomorrow], now: now) == "Sync")
   }
 
   @Test func aMovedPinnedEventTakesItsNewTime() {
