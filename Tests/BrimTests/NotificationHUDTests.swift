@@ -153,6 +153,36 @@ struct UsernotedParsingTests {
   }
 }
 
+extension UsernotedParsingTests {
+  private static func insert(_ ids: some Sequence<Int>, into url: URL) throws {
+    var db: OpaquePointer?
+    #expect(sqlite3_open(url.path, &db) == SQLITE_OK)
+    sqlite3_exec(db, "CREATE TABLE IF NOT EXISTS app(app_id INTEGER PRIMARY KEY, identifier TEXT); CREATE TABLE IF NOT EXISTS record(rec_id INTEGER PRIMARY KEY, app_id INTEGER, data BLOB); INSERT OR IGNORE INTO app VALUES(1,'com.apple.MobileSMS');", nil, nil, nil)
+    let blob = try fixturePlist()
+    for id in ids {
+      var st: OpaquePointer?
+      sqlite3_prepare_v2(db, "INSERT INTO record VALUES(?,1,?)", -1, &st, nil)
+      sqlite3_bind_int(st, 1, Int32(id))
+      _ = blob.withUnsafeBytes { sqlite3_bind_blob(st, 2, $0.baseAddress, Int32(blob.count), unsafeBitCast(-1, to: sqlite3_destructor_type.self)) }
+      sqlite3_step(st); sqlite3_finalize(st)
+    }
+    sqlite3_close(db)
+  }
+
+  @Test func firstReadStartsAfterTheNewestRowNotTheFirstFifty() throws {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent("qs-fixture-\(UUID().uuidString).db")
+    defer { try? FileManager.default.removeItem(at: url) }
+    try Self.insert(1...120, into: url)
+    let reader = UsernotedReader(database: url)
+    #expect(reader.newContent().isEmpty)
+    #expect(reader.lastRecID == 120)
+    // Older rows are never replayed as new; only what arrives later is.
+    #expect(reader.newContent().isEmpty)
+    try Self.insert([121], into: url)
+    #expect(reader.newContent().map(\.body) == ["Dinner at 8?"])
+  }
+}
+
 struct MessagesReplyEscapingTests {
   private let nasty = [#"He said "hi" \ back"#, "line1\nline2", "-e tell app \"Finder\" to quit", "'; do shell script \"touch /tmp/x\" --", "emoji 😀 é"]
   private let echo = ["on run argv", "return (item 1 of argv) & \"|\" & (item 2 of argv)", "end run"]
@@ -164,6 +194,14 @@ struct MessagesReplyEscapingTests {
       #expect(!sources.contains { $0.contains(text) })
       #expect(args.suffix(3) == ["--", "Anna", text])
     }
+  }
+
+  @Test func aHungScriptIsStoppedAndReportedAsATimeout() {
+    let began = Date()
+    let result = MessagesReply.runCapturing(arguments: ["-e", "delay 10"], timeout: 0.5)
+    #expect(result == .failure(.timedOut))
+    #expect(Date().timeIntervalSince(began) < 5)
+    #expect(ReplyError.fromMessages(.timedOut) == .timeout)
   }
 
   @Test func osascriptReturnsArgumentsVerbatim() {

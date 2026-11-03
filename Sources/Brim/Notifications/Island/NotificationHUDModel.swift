@@ -29,6 +29,9 @@ final class NotificationHUDModel: ObservableObject {
   private var deduper = NotificationDeduper()
   private let observer = NotificationBannerObserver()
   private let usernoted = UsernotedReader()
+  /// The usernoted database is copied and read here, never on the main thread. Only this queue touches `usernoted`.
+  private let usernotedQueue = DispatchQueue(label: "Brim.Usernoted", qos: .utility)
+  private var usernotedReading = false
   private var pollTimer: Timer?
   /// Polls for Accessibility while the feature is on but not yet trusted, so it starts the moment
   /// the user allows Brim in System Settings instead of after a relaunch.
@@ -110,11 +113,25 @@ final class NotificationHUDModel: ObservableObject {
   }
 
   private func startPolling() {
-    _ = usernoted.newContent()  // records the high-water mark
+    // A banner read through Accessibility can arrive again from the database a poll (2 s plus the copy) later.
+    deduper = NotificationDeduper(window: 8)
+    pollUsernoted()  // the first read records the high-water mark
     pollTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+      Task { @MainActor in self?.pollUsernoted() }
+    }
+  }
+
+  private func pollUsernoted() {
+    guard !usernotedReading else { return }
+    usernotedReading = true
+    let reader = usernoted
+    usernotedQueue.async { [weak self] in
+      let items = reader.newContent()
       Task { @MainActor in
         guard let self else { return }
-        for var item in self.usernoted.newContent() {
+        self.usernotedReading = false
+        guard self.pollTimer != nil else { return }
+        for var item in items {
           if let id = item.bundleID { item.appName = NotificationAppResolver.shared.displayName(forBundleID: id) }
           self.ingest(item)
         }

@@ -43,6 +43,7 @@ enum ReplyError: Error, Equatable, Sendable {
   static func fromMessages(_ failure: MessagesReply.Failure) -> ReplyError {
     switch failure {
     case .empty: return .empty
+    case .timedOut: return .timeout
     case .scriptFailed(let detail):
       if detail.contains("-1743") { return .messagesAutomationDenied }
       if detail.contains("No conversation") { return .messagesConversationMissing }

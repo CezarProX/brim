@@ -35,8 +35,13 @@ enum UsernotedPlist {
   static var appDisplayName: (String) -> String = { $0 }
 }
 
+/// Not thread-safe: use one reader from one queue (the HUD model polls it off the main thread).
 final class UsernotedReader {
   struct Row { let recID: Int64; let bundleID: String?; let data: Data }
+  /// A fixed database, for tests; nil reads usernoted's own.
+  private let database: URL?
+
+  init(database: URL? = nil) { self.database = database }
 
   /// macOS 15+ keeps the store in usernoted's group container; older releases used DARWIN_USER_DIR.
   static var databaseURL: URL? {
@@ -62,17 +67,21 @@ final class UsernotedReader {
 
   private(set) var lastRecID: Int64?
 
-  /// Rows added since the previous call. The first call only records the high-water mark.
+  /// Rows added since the previous call. The first call only records the high-water mark: the newest
+  /// row, not the last of the first 50, so older deliveries are never replayed as new.
   func newContent() -> [NotificationContent] {
-    guard let rows = try? readRows(after: lastRecID) else { return [] }
-    let isFirst = lastRecID == nil
-    if let max = rows.map(\.recID).max() { lastRecID = max } else if isFirst { lastRecID = 0 }
-    if isFirst { return [] }
+    guard let lastRecID else {
+      lastRecID = try? withCopy { try Self.newestRecID(database: $0) }
+      return []
+    }
+    guard let rows = try? withCopy({ try Self.query(database: $0, after: lastRecID) }) else { return [] }
+    if let max = rows.map(\.recID).max() { self.lastRecID = max }
     return rows.compactMap { UsernotedPlist.parse($0.data, fallbackBundleID: $0.bundleID) }
   }
 
-  private func readRows(after: Int64?) throws -> [Row] {
-    guard let source = Self.databaseURL else { return [] }
+  /// Runs `body` on a private copy of the database and its WAL, so the live file is never locked.
+  private func withCopy<T>(_ body: (URL) throws -> T) throws -> T {
+    guard let source = database ?? Self.databaseURL else { throw NSError(domain: "Usernoted", code: 3) }
     let temp = FileManager.default.temporaryDirectory.appendingPathComponent("qs-usernoted-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: temp) }
@@ -83,7 +92,24 @@ final class UsernotedReader {
         try FileManager.default.copyItem(at: from, to: URL(fileURLWithPath: copy.path + suffix))
       }
     }
-    return try Self.query(database: copy, after: after)
+    return try body(copy)
+  }
+
+  /// The largest `rec_id`, or 0 for an empty table.
+  static func newestRecID(database: URL) throws -> Int64 {
+    var db: OpaquePointer?
+    guard sqlite3_open_v2(database.path, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else {
+      sqlite3_close(db)
+      throw NSError(domain: "Usernoted", code: 1)
+    }
+    defer { sqlite3_close(db) }
+    var statement: OpaquePointer?
+    guard sqlite3_prepare_v2(db, "SELECT MAX(rec_id) FROM record", -1, &statement, nil) == SQLITE_OK else {
+      throw NSError(domain: "Usernoted", code: 2)
+    }
+    defer { sqlite3_finalize(statement) }
+    guard sqlite3_step(statement) == SQLITE_ROW else { return 0 }
+    return sqlite3_column_int64(statement, 0)
   }
 
   static func query(database: URL, after: Int64?) throws -> [Row] {
