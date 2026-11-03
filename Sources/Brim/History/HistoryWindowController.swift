@@ -16,10 +16,12 @@ final class HistoryWindowController: NSWindowController, NSWindowDelegate, NSTab
     private static var openControllers: [HistoryWindowController] = []
 
     private let tableView = NSTableView()
+    private let kind: HistoryEntry.Kind?
     private var entries: [HistoryEntry]
 
     private init(kind: HistoryEntry.Kind?) {
-        self.entries = HistoryStore.shared.entries(kind: kind)
+        self.kind = kind
+        self.entries = HistoryStore.shared.entries(kinds: Self.kinds(shownFor: kind))
 
         let title = Self.title(for: kind)
         let window = NSWindow(
@@ -45,9 +47,16 @@ final class HistoryWindowController: NSWindowController, NSWindowDelegate, NSTab
 
     /// Shows a history window listing entries of `kind`, or every entry if
     /// `kind` is `nil`.
+    /// One window per kind: asking again brings it forward with fresh entries.
     static func showHistoryWindow(kind: HistoryEntry.Kind? = nil) {
-        let controller = HistoryWindowController(kind: kind)
-        openControllers.append(controller)
+        let controller: HistoryWindowController
+        if let existing = openControllers.first(where: { $0.kind == kind }) {
+            controller = existing
+            controller.reload()
+        } else {
+            controller = HistoryWindowController(kind: kind)
+            openControllers.append(controller)
+        }
         controller.showWindow(nil)
         controller.window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
@@ -55,6 +64,21 @@ final class HistoryWindowController: NSWindowController, NSWindowDelegate, NSTab
 
     func windowWillClose(_ notification: Notification) {
         Self.openControllers.removeAll { $0 === self }
+    }
+
+    /// Screenshot history also lists copies kept by "save clipboard history", which no other
+    /// window shows.
+    static func kinds(shownFor kind: HistoryEntry.Kind?) -> Set<HistoryEntry.Kind>? {
+        switch kind {
+        case .save: return [.save, .clipboard]
+        case .some(let kind): return [kind]
+        case nil: return nil
+        }
+    }
+
+    private func reload() {
+        entries = HistoryStore.shared.entries(kinds: Self.kinds(shownFor: kind))
+        tableView.reloadData()
     }
 
     private static func title(for kind: HistoryEntry.Kind?) -> String {
@@ -69,7 +93,9 @@ final class HistoryWindowController: NSWindowController, NSWindowDelegate, NSTab
     // MARK: - Table setup
 
     private func configureTableView() {
-        let scrollView = NSScrollView(frame: window?.contentView?.bounds ?? .zero)
+        let bounds = window?.contentView?.bounds ?? .zero
+        let barHeight: CGFloat = 44
+        let scrollView = NSScrollView(frame: CGRect(x: 0, y: barHeight, width: bounds.width, height: bounds.height - barHeight))
         scrollView.autoresizingMask = [.width, .height]
         scrollView.hasVerticalScroller = true
         scrollView.documentView = tableView
@@ -101,7 +127,32 @@ final class HistoryWindowController: NSWindowController, NSWindowDelegate, NSTab
         locationColumn.width = 210
         tableView.addTableColumn(locationColumn)
 
-        window?.contentView = scrollView
+        let clearButton = NSButton(title: L10n.tr("Clear History"), target: self, action: #selector(clearHistory))
+        clearButton.bezelStyle = .rounded
+        clearButton.sizeToFit()
+        clearButton.frame.origin = CGPoint(x: bounds.width - clearButton.frame.width - 12,
+                                           y: (barHeight - clearButton.frame.height) / 2)
+        clearButton.autoresizingMask = [.minXMargin, .maxYMargin]
+
+        let content = NSView(frame: bounds)
+        content.addSubview(scrollView)
+        content.addSubview(clearButton)
+        window?.contentView = content
+    }
+
+    @objc private func clearHistory() {
+        guard !entries.isEmpty else { return }
+        let alert = NSAlert()
+        alert.messageText = L10n.tr("Clear this history?")
+        alert.informativeText = L10n.tr("The list is emptied. Saved files are not deleted, and uploaded links stay online.")
+        alert.addButton(withTitle: L10n.tr("Clear History"))
+        alert.addButton(withTitle: L10n.tr("Cancel"))
+        guard let window else { return }
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard response == .alertFirstButtonReturn, let self else { return }
+            HistoryStore.shared.clear(kinds: Self.kinds(shownFor: self.kind))
+            self.reload()
+        }
     }
 
     // MARK: - NSTableViewDataSource
@@ -152,6 +203,13 @@ final class HistoryWindowController: NSWindowController, NSWindowDelegate, NSTab
         if let link = entry.link {
             NSWorkspace.shared.open(link)
         } else if let fileURL = entry.fileURL {
+            guard FileManager.default.fileExists(atPath: fileURL.path) else {
+                let alert = NSAlert()
+                alert.messageText = L10n.tr("This file was moved or deleted.")
+                alert.informativeText = fileURL.path
+                if let window { alert.beginSheetModal(for: window) } else { alert.runModal() }
+                return
+            }
             NSWorkspace.shared.activateFileViewerSelecting([fileURL])
         }
     }

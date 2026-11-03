@@ -54,7 +54,8 @@ enum Uploader {
         request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
         request.httpBody = multipartBody(boundary: boundary, fieldName: fieldName, fileName: uploadFileName, data: pngData)
 
-        let session = URLSession(configuration: sessionConfiguration())
+        let session = URLSession(configuration: sessionConfiguration(payloadBytes: request.httpBody?.count ?? pngData.count))
+        defer { session.finishTasksAndInvalidate() }
 
         let data: Data
         let response: URLResponse
@@ -85,10 +86,16 @@ enum Uploader {
         return url
     }
 
-    private static func sessionConfiguration() -> URLSessionConfiguration {
+    /// The whole upload may take 30 s plus 10 s per MB: a 20 MB 5K capture on a slow uplink needs
+    /// minutes, not 30 s. A stalled connection still fails after `timeoutInterval` of silence.
+    static func resourceTimeout(payloadBytes: Int) -> TimeInterval {
+        timeoutInterval + 10 * Double(max(0, payloadBytes)) / 1_000_000
+    }
+
+    private static func sessionConfiguration(payloadBytes: Int) -> URLSessionConfiguration {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = timeoutInterval
-        configuration.timeoutIntervalForResource = timeoutInterval
+        configuration.timeoutIntervalForResource = resourceTimeout(payloadBytes: payloadBytes)
         return configuration
     }
 

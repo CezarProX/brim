@@ -80,6 +80,31 @@ struct CaptureReliabilityTests {
     #expect(SaveFormatAccessory.fileName(" ", baseName: "Shot", format: .jpg) == "Shot.jpg")
   }
 
+  /// A big capture gets time to upload on a slow link; a small one keeps the old 30 s.
+  @Test func uploadTimeoutGrowsWithThePayload() {
+    #expect(Uploader.resourceTimeout(payloadBytes: 0) == 30)
+    #expect(Uploader.resourceTimeout(payloadBytes: 20_000_000) == 230)
+  }
+
+  /// History keeps the newest 500 entries, clears per kind, and survives a reopen.
+  @Test func historyIsBoundedAndClearsPerKind() throws {
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent("QS-History-\(UUID().uuidString).json")
+    defer { try? FileManager.default.removeItem(at: file) }
+    let store = HistoryStore(fileURL: file)
+    let start = Date(timeIntervalSince1970: 1_700_000_000)
+    for index in 0..<(HistoryStore.maxEntries + 5) {
+      store.add(HistoryEntry(date: start.addingTimeInterval(Double(index)), kind: .save, pixelSize: "\(index)"))
+    }
+    store.add(HistoryEntry(date: start.addingTimeInterval(10_000), kind: .upload, pixelSize: "up"))
+    #expect(store.entries().count == HistoryStore.maxEntries)
+    #expect(store.entries().first?.pixelSize == "up")
+    #expect(store.entries(kinds: [.save]).last?.pixelSize == "6")
+    store.clear(kinds: HistoryWindowController.kinds(shownFor: .save))
+    #expect(store.entries().map(\.kind) == [.upload])
+    store.flush()
+    #expect(HistoryStore(fileURL: file).entries().map(\.pixelSize) == ["up"])
+  }
+
   @Test func saveFolderMustExist() throws {
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent("QS-Save-\(UUID().uuidString)")
     #expect(!SaveFolder.isAvailable(folder))
