@@ -378,6 +378,23 @@ struct ObsidianVaultTests {
     #expect(throws: ObsidianError.notMarkdown) { try vault.read("image.png") }
   }
 
+  @MainActor @Test func anEditMadeInObsidianIsNotOverwritten() throws {
+    let (_, dir) = try makeVault()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let model = ObsidianModel(vaultPath: dir.path, obsidianConfig: nil)
+    model.select("A.md")
+    try "edited in Obsidian".write(to: dir.appendingPathComponent("A.md"), atomically: true, encoding: .utf8)
+    model.text = "a typed in the island"
+    model.flush()
+    #expect(try String(contentsOf: dir.appendingPathComponent("A.md"), encoding: .utf8) == "edited in Obsidian")
+    #expect(model.text == "edited in Obsidian")
+    #expect(model.error != nil)
+    // Once the new version is loaded, island edits save again.
+    model.text = "edited in Obsidian, then here"
+    model.flush()
+    #expect(try String(contentsOf: dir.appendingPathComponent("A.md"), encoding: .utf8) == "edited in Obsidian, then here")
+  }
+
   @Test func dailyNoteUsesVaultSettingsAndIsCreatedOnce() throws {
     let (vault, dir) = try makeVault()
     defer { try? FileManager.default.removeItem(at: dir) }

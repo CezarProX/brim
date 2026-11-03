@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 
 /// Best-effort two-way sync with a "Brim" folder in Apple Notes. Newest edit wins; nothing is deleted.
@@ -11,6 +12,11 @@ final class AppleNotesSync: ObservableObject {
 
   func sync(notes: NotesModel) async {
     guard enabled, !syncing else { return }
+    // The read script would launch Notes (and create its folder) every time the panel opens.
+    guard !NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.Notes").isEmpty else {
+      status = L10n.tr("Open Notes to sync with Apple Notes.")
+      return
+    }
     syncing = true
     defer { syncing = false }
     do {

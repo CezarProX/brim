@@ -137,6 +137,13 @@ final class ObsidianModel: ObservableObject {
   func flush() {
     saveTask?.cancel()
     guard let vault, let selectedPath, text != loadedText else { return }
+    // The note may have been saved in Obsidian since it was opened here: never write over that.
+    if let disk = try? vault.read(selectedPath), disk != loadedText {
+      loadedText = disk
+      text = disk
+      error = L10n.tr("This note changed in Obsidian. The newer version is shown; your last edit here wasn’t saved.")
+      return
+    }
     do {
       try vault.write(text, to: selectedPath)
       loadedText = text

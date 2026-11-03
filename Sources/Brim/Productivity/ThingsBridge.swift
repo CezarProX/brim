@@ -95,6 +95,12 @@ final class ThingsModel: ObservableObject {
 
   func refresh() async {
     guard enabled else { todos = []; return }
+    // `tell application` would launch Things just to read a list; only ask while it is open.
+    guard !NSRunningApplication.runningApplications(withBundleIdentifier: ThingsScripts.bundleID).isEmpty else {
+      todos = []
+      status = L10n.tr("Open Things to see today’s to-dos.")
+      return
+    }
     do {
       let output = try await AppleScriptRunner.run(ThingsScripts.readToday)
       todos = ThingsScripts.parse(output)
