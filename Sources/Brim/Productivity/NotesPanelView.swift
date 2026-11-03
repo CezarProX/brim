@@ -47,7 +47,9 @@ private struct NotesIslandPane: View {
         AppEmptyState(
           symbol: "note.text", tint: tint, title: "No notes yet",
           message: "Jot down a thought, a list or a link. Notes save as you type and stay on this Mac.",
-          primaryTitle: "New Note", primaryAction: { notes.create() })
+          primaryTitle: "New Note", primaryAction: { notes.create() },
+          secondaryTitle: notesClosed ? "Open Notes" : nil, secondaryAction: openNotes,
+          footnote: notesClosed ? "Open Notes to sync with Apple Notes." : nil)
       } else {
         HStack(alignment: .top, spacing: IslandSpace.m) {
           sidebar.frame(width: 190)
@@ -58,6 +60,11 @@ private struct NotesIslandPane: View {
     .onAppear { if sync.enabled { Task { await sync.sync(notes: notes) } } }
   }
 
+  private var notesClosed: Bool { sync.enabled && sync.waitingForNotes }
+
+  /// The user asked for it, so this sync may launch Notes (in the background).
+  private func openNotes() { Task { await sync.sync(notes: notes, launching: true) } }
+
   private var sidebar: some View {
     VStack(alignment: .leading, spacing: 6) {
       HStack(spacing: 6) {
@@ -66,6 +73,10 @@ private struct NotesIslandPane: View {
       }
       if let error = notes.errorMessage {
         Text(error).font(IslandFont.label).foregroundStyle(.orange).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+      }
+      if notesClosed {
+        AppClosedRow(symbol: "arrow.triangle.2.circlepath", message: "Open Notes to sync with Apple Notes.",
+                     buttonTitle: "Open Notes", action: openNotes)
       }
       let shown = NotesModel.filter(notes.notes, query: query)
       ScrollView {

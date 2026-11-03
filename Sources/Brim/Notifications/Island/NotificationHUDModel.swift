@@ -115,6 +115,8 @@ final class NotificationHUDModel: ObservableObject {
   private func startPolling() {
     // A banner read through Accessibility can arrive again from the database a poll (2 s plus the copy) later.
     deduper = NotificationDeduper(window: 8)
+    let reader = usernoted
+    usernotedQueue.async { reader.resetHighWater() }  // nothing delivered while stopped is replayed
     pollUsernoted()  // the first read records the high-water mark
     pollTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
       Task { @MainActor in self?.pollUsernoted() }

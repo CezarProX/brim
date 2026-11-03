@@ -3201,7 +3201,7 @@
 "Music could not list your playlists." = "Music could not list your playlists.";
 
 /* Productivity, clipboard, agents */
-"No limit (up to 5,000 entries and 100 MB)" = "No limit (up to 5,000 entries and 100 MB)";
+"No limit (up to 100,000 entries and 100 MB)" = "No limit (up to 100,000 entries and 100 MB)";
 "This note changed in Obsidian. The newer version is shown; your last edit here wasn’t saved." = "This note changed in Obsidian. The newer version is shown; your last edit here wasn’t saved.";
 "Open Things to see today’s to-dos." = "Open Things to see today’s to-dos.";
 "Open Notes to sync with Apple Notes." = "Open Notes to sync with Apple Notes.";
@@ -3249,3 +3249,9 @@
 "Recovered %lld recordings that were cut off" = "Recovered %lld recordings that were cut off";
 "Couldn't finish saving the recording" = "Couldn't finish saving the recording";
 "The video was kept. Brim adds it to your recordings the next time it starts." = "The video was kept. Brim adds it to your recordings the next time it starts.";
+
+/* Productivity and settings: fix round 3 */
+"History is full. The oldest unpinned entries are removed to make room for new copies." = "History is full. The oldest unpinned entries are removed to make room for new copies.";
+"Open Notes" = "Open Notes";
+"Open Things" = "Open Things";
+"This note changed in Obsidian. The newer version is shown; your edit here was saved as “%@”." = "This note changed in Obsidian. The newer version is shown; your edit here was saved as “%@”.";

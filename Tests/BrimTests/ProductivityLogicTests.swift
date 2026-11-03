@@ -289,6 +289,8 @@ struct NotesLogicTests {
     #expect(model.errorMessage != nil)
     model.merge([IslandNote(id: UUID(), text: "imported", edited: .now)])
     #expect(Set(model.notes.map(\.id)) == Set(full.map(\.id)))
+    // The skipped import is reported, not cleared by the save that follows it.
+    #expect(model.errorMessage?.contains("\(NotesModel.maximumNotes)") == true)
 
     // An empty note makes room for a new one; nothing with text is lost.
     model.update(full[3].id, text: "")
@@ -388,7 +390,13 @@ struct ObsidianVaultTests {
     model.flush()
     #expect(try String(contentsOf: dir.appendingPathComponent("A.md"), encoding: .utf8) == "edited in Obsidian")
     #expect(model.text == "edited in Obsidian")
-    #expect(model.error != nil)
+    #expect(model.error?.contains("A (Brim conflict).md") == true)
+    // The edit that lost is kept next to the note, not thrown away.
+    #expect(try String(contentsOf: dir.appendingPathComponent("A (Brim conflict).md"), encoding: .utf8)
+      == "a typed in the island")
+    #expect(try ObsidianVault(root: dir).conflictCopyPath(for: "Daily/B.md") == "Daily/B (Brim conflict).md")
+    try "x".write(to: dir.appendingPathComponent("Daily/B (Brim conflict).md"), atomically: true, encoding: .utf8)
+    #expect(try ObsidianVault(root: dir).conflictCopyPath(for: "Daily/B.md") == "Daily/B (Brim conflict 2).md")
     // Once the new version is loaded, island edits save again.
     model.text = "edited in Obsidian, then here"
     model.flush()

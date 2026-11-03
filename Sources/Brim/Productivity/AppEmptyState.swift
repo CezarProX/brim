@@ -93,3 +93,25 @@ struct AppEmptyState: View {
     .frame(maxWidth: .infinity, maxHeight: .infinity)
   }
 }
+
+/// A one-line card for a connected app that is closed ("Open Notes to sync"), with the button that opens it,
+/// so a sync that is switched on never just quietly does nothing.
+struct AppClosedRow: View {
+  let symbol: String
+  let message: String
+  let buttonTitle: String
+  let action: () -> Void
+
+  var body: some View {
+    HStack(spacing: IslandSpace.s) {
+      Image(systemName: symbol).font(.system(size: 11, weight: .semibold)).foregroundStyle(IslandInk.tertiary)
+      Text(message).font(IslandFont.label).foregroundStyle(IslandInk.secondary)
+        .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+      Spacer(minLength: 0)
+      Button(buttonTitle, action: action).buttonStyle(IslandPillStyle(compact: true))
+    }
+    .padding(.horizontal, IslandSpace.s).padding(.vertical, 6)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .glassCard(radius: IslandRadius.small)
+  }
+}

@@ -143,7 +143,7 @@ struct PomodoroPanelView: View {
     let streak = store.streak()
     return HStack(spacing: 4) {
       Image(systemName: "flame.fill").font(.system(size: 12)).foregroundStyle(streak > 0 ? tint : IslandInk.tertiary)
-      Text(streak > 0 ? "\(streak) day streak" : "No streak yet").font(IslandFont.body)
+      Text(streak > 0 ? L10n.tr("%lld day streak", streak) : "No streak yet").font(IslandFont.body)
         .foregroundStyle(streak > 0 ? IslandInk.primary : IslandInk.tertiary)
       Text("· \(store.sessionsToday()) today").font(IslandFont.body).foregroundStyle(IslandInk.tertiary)
     }

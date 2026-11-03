@@ -109,17 +109,38 @@ struct ClipboardSaveAndReadTests {
         #expect(store.entries.compactMap(\.text).contains("second"))
     }
 
-    @Test func noLimitStillCapsTheEntryCount() throws {
+    private func items(_ range: ClosedRange<Int>) -> [ClipboardImportItem] {
+        range.map {
+            ClipboardImportItem(text: "item \($0)", date: Date(timeIntervalSince1970: TimeInterval($0)),
+                                copies: 1, isPinned: false, sourceApp: nil)
+        }
+    }
+
+    @Test func noLimitStillCapsTheEntryCountAndSaysSo() throws {
         let root = directory(), pasteboard = board()
         defer { try? FileManager.default.removeItem(at: root); pasteboard.releaseGlobally() }
         let settings = DropletRender.isolatedSettings()
         settings.clipboardHistoryLimit = 0
-        let store = ClipboardStore(directory: root, pasteboard: pasteboard, settings: settings)
-        let items = (0...ClipboardStore.unlimitedCount).map {
-            ClipboardImportItem(text: "item \($0)", date: Date(timeIntervalSince1970: TimeInterval($0)),
-                                copies: 1, isPinned: false, sourceApp: nil)
-        }
-        store.importItems(items)
-        #expect(store.entries.count == ClipboardStore.unlimitedCount)
+        let store = ClipboardStore(directory: root, pasteboard: pasteboard, maxCount: 50, settings: settings)
+        store.importItems(items(1...40))
+        #expect(!store.trimmedForSpace)
+        store.importItems(items(41...60))
+        #expect(store.entries.count == 50)
+        #expect(store.trimmedForSpace)
+    }
+
+    @Test func anExistingHistoryIsKeptAtLaunch() throws {
+        let root = directory(), pasteboard = board()
+        defer { try? FileManager.default.removeItem(at: root); pasteboard.releaseGlobally() }
+        let settings = DropletRender.isolatedSettings()
+        settings.clipboardHistoryLimit = 0
+        let before = ClipboardStore(directory: root, pasteboard: pasteboard, maxCount: 50, settings: settings)
+        before.importItems(items(1...50))
+        let after = ClipboardStore(directory: root, pasteboard: pasteboard, maxCount: 50, settings: settings)
+        #expect(after.entries.count == 50)
+        #expect(!after.trimmedForSpace)
+        // "No limit" keeps the ceiling earlier versions had (1.0.8: 100,000), so an update never trims a
+        // history they allowed. (A 6,000-entry history is too slow to build on the main actor in a test.)
+        #expect(ClipboardStore.unlimitedCount >= 100_000)
     }
 }

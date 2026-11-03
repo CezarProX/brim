@@ -25,10 +25,17 @@ enum CalendarNextMeeting {
   /// A block that has run this long already ("Focus time", "Working hours") steps aside for real meetings.
   static let longBlock: TimeInterval = 4 * 3600
 
-  /// The earliest event that has not ended, skipping long blocks already in progress unless nothing else is left.
-  static func pick<Event>(_ events: [Event], now: Date, start: (Event) -> Date, end: (Event) -> Date) -> Event? {
+  /// The earliest event that has not ended. A meeting in progress (it has a join link) always keeps its card;
+  /// only a long block without one steps aside, and only for an event that starts before the block ends.
+  static func pick<Event>(
+    _ events: [Event], now: Date, start: (Event) -> Date, end: (Event) -> Date, isMeeting: (Event) -> Bool
+  ) -> Event? {
     let open = events.filter { end($0) > now }.sorted { start($0) < start($1) }
-    return open.first { start($0) > now || end($0).timeIntervalSince(start($0)) < longBlock } ?? open.first
+    func yields(_ block: Event) -> Bool {
+      start(block) <= now && end(block).timeIntervalSince(start(block)) >= longBlock && !isMeeting(block)
+        && open.contains { start($0) > now && start($0) < end(block) }
+    }
+    return open.first { !yields($0) } ?? open.first
   }
 }
 
@@ -146,7 +153,8 @@ final class CalendarActivityModel: ObservableObject {
         && !($0.attendees?.contains { $0.isCurrentUser && $0.participantStatus == .declined }
           ?? false)
     }
-    let next = CalendarNextMeeting.pick(candidates, now: now, start: \.startDate, end: \.endDate)
+    let next = CalendarNextMeeting.pick(
+      candidates, now: now, start: \.startDate, end: \.endDate, isMeeting: { self.joinURL(for: $0) != nil })
     let found = next.map {
       CalendarMeeting(
         id: $0.eventIdentifier ?? $0.calendarItemIdentifier,

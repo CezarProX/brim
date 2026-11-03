@@ -19,6 +19,7 @@ struct SettingBinder {
 
 struct ClipboardLibrarySettingsSection: View {
     @State private var tick = 0
+    @ObservedObject private var store = ClipboardStore.shared
     private let settings = AppSettings.shared
     private var binder: SettingBinder { SettingBinder(settings: settings, refresh: { tick += 1 }) }
 
@@ -50,8 +51,8 @@ struct ClipboardLibrarySettingsSection: View {
     }
 
     private var history: some View {
-        Section("History") {
-            Toggle("No limit (up to 5,000 entries and 100 MB)", isOn: Binding(
+        Section {
+            Toggle("No limit (up to 100,000 entries and 100 MB)", isOn: Binding(
                 get: { settings.clipboardHistoryLimit == 0 },
                 set: { settings.clipboardHistoryLimit = $0 ? 0 : 100; tick += 1; ClipboardStore.shared.pruneExpired() }))
             if settings.clipboardHistoryLimit > 0 {
@@ -70,6 +71,11 @@ struct ClipboardLibrarySettingsSection: View {
             Toggle("Reject duplicates (move the existing entry to the top)", isOn: binder.bind(\.clipboardRejectDuplicates))
             Picker("Pinned entries", selection: binder.bind(\.clipboardPinnedPlacement)) {
                 ForEach(ClipboardPinnedPlacement.allCases) { Text($0.title).tag($0) }
+            }
+        } header: { Text("History") } footer: {
+            if settings.clipboardHistoryLimit == 0, store.trimmedForSpace {
+                Label("History is full. The oldest unpinned entries are removed to make room for new copies.",
+                      systemImage: "info.circle")
             }
         }
     }

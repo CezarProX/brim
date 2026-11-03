@@ -14,7 +14,7 @@
 "%@ needs you" = "%@ te așteaptă";
 "%@ remaining" = "%@ rămase";
 "%@ used" = "%@ folosiți";
-"%@ wants to send %lld files" = "%1$@ vrea să trimită %2$lld fișiere";
+"%@ wants to send %lld files" = "%1$@ vrea să trimită %2$lld de fișiere";
 "%@ wants to send 1 file" = "%@ vrea să trimită 1 fișier";
 "%@ was moved or deleted" = "%@ a fost mutat sau șters";
 "%@ · copied" = "%@ · copiat";
@@ -27,35 +27,35 @@
 "%@ · W%lld" = "%1$@ · S%2$lld";
 "%@, %@, %@ to %@" = "%1$@, %2$@, între %3$@ și %4$@";
 "%@, %lld files" = "%1$@, %2$lld fișiere";
-"%@, %lld points" = "%1$@, %2$lld puncte";
+"%@, %lld points" = "%1$@, %2$lld de puncte";
 "%@, %lld unread" = "%1$@, %2$lld necitite";
 "%@’s history wasn’t found on this Mac." = "Istoricul %@ nu a fost găsit pe acest Mac.";
 "%@…" = "%@…";
-"%lld characters" = "%lld caractere";
-"%lld day streak" = "%lld zile la rând";
-"%lld downloads" = "%lld descărcări";
-"%lld events left" = "%lld evenimente rămase";
+"%lld characters" = "%lld de caractere";
+"%lld day streak" = "%lld de zile la rând";
+"%lld downloads" = "%lld de descărcări";
+"%lld events left" = "%lld de evenimente rămase";
 "%lld failed" = "%lld eșuate";
 "%lld file(s) ready to share" = "%lld fișier(e) gata de partajat";
-"%lld files" = "%lld fișiere";
+"%lld files" = "%lld de fișiere";
 "%lld Files" = "%lld fișiere";
-"%lld files · %@" = "%1$lld fișiere · %2$@";
-"%lld files, %@" = "%1$lld fișiere, %2$@";
+"%lld files · %@" = "%1$lld de fișiere · %2$@";
+"%lld files, %@" = "%1$lld de fișiere, %2$@";
 "%lld h %lld min" = "%1$lld h %2$lld min";
 "%lld hr" = "%lld h";
 "%lld hr %lld min" = "%1$lld h %2$lld min";
-"%lld lines" = "%lld rânduri";
+"%lld lines" = "%lld de rânduri";
 "%lld minutes" = "%lld minute";
-"%lld notes" = "%lld note";
-"%lld pages" = "%lld pagini";
+"%lld notes" = "%lld de note";
+"%lld pages" = "%lld de pagini";
 "%lld percent" = "%lld la sută";
 "%lld saved next to the originals" = "%lld salvate lângă originale";
 "%lld saved to Downloads" = "%lld salvate în Descărcări";
 "%lld saved · %lld failed" = "%1$lld salvate · %2$lld eșuate";
 "%lld sec" = "%lld s";
-"%lld settings applied, %lld skipped." = "%1$lld setări aplicate, %2$lld omise.";
-"%lld settings applied." = "%lld setări aplicate.";
-"%lld words" = "%lld cuvinte";
+"%lld settings applied, %lld skipped." = "%1$lld de setări aplicate, %2$lld omise.";
+"%lld settings applied." = "%lld de setări aplicate.";
+"%lld words" = "%lld de cuvinte";
 "%lldd %lldh" = "%1$lldz %2$lldh";
 "%lldd ago" = "acum %lld z";
 "%lldh ago" = "acum %lld h";
@@ -66,7 +66,7 @@
 "30 minutes" = "30 de minute";
 "6 hours" = "6 ore";
 "A Lock Screen that moves." = "Un ecran de blocare care prinde viață.";
-"A note can hold up to %@ characters. The text after that wasn’t saved." = "O notă poate avea cel mult %@ caractere. Textul de după nu a fost salvat.";
+"A note can hold up to %@ characters. The text after that wasn’t saved." = "O notă poate avea cel mult %@ de caractere. Textul de după nu a fost salvat.";
 "A wash of color over the glass." = "O tentă de culoare peste sticlă.";
 "Add to Playlist" = "Adaugă în playlist";
 "Added to %@" = "Adăugat în %@";
@@ -113,9 +113,9 @@
 "Converted %lld to %@" = "%lld convertite în %@";
 "Converted to %@" = "Convertit în %@";
 "Copied %@" = "Copiat %@";
-"Copied %lld files" = "%lld fișiere copiate";
-"Copied %lld items" = "%lld elemente copiate";
-"Copied %lld times" = "Copiat de %lld ori";
+"Copied %lld files" = "%lld de fișiere copiate";
+"Copied %lld items" = "%lld de elemente copiate";
+"Copied %lld times" = "Copiat de %lld de ori";
 "Copied snippet" = "Fragment copiat";
 "Copy all output" = "Copiază tot rezultatul";
 "Copy to" = "Copiază în";
@@ -133,7 +133,7 @@
 "Couldn’t connect Reminders: %@" = "Mementourile nu au putut fi conectate: %@";
 "Couldn’t create a terminal (%@)." = "Terminalul nu a putut fi creat (%@).";
 "Couldn’t listen for LocalSend devices (%@)." = "Nu s-a putut asculta după dispozitive LocalSend (%@).";
-"Couldn’t move %lld originals to the Trash" = "%lld originale nu au putut fi mutate în Coș";
+"Couldn’t move %lld originals to the Trash" = "%lld de originale nu au putut fi mutate în Coș";
 "Couldn’t move 1 original to the Trash" = "1 original nu a putut fi mutat în Coș";
 "Couldn’t open the file: %@" = "Fișierul nu a putut fi deschis: %@";
 "Couldn’t read %@." = "%@ nu a putut fi citit.";
@@ -210,7 +210,7 @@
 "Hold ⌥" = "Ține apăsat ⌥";
 "https://…" = "https://…";
 "https://…{query}" = "https://…{query}";
-"Imported %lld entries from %@." = "Am importat %lld elemente din %@.";
+"Imported %lld entries from %@." = "Am importat %lld de elemente din %@.";
 "Imported 1 entry from %@." = "Am importat 1 element din %@.";
 "In %@, enable Allow JavaScript from Apple Events." = "În %@, activează Allow JavaScript from Apple Events.";
 "in %lld min · %@" = "în %lld min · %@";
@@ -218,7 +218,7 @@
 "Instrumental" = "Instrumental";
 "Join the call" = "Intră în apel";
 "Keep the screen awake %lld min after locking" = "Ține ecranul aprins %lld min după blocare";
-"Kept %lld files" = "%lld fișiere păstrate";
+"Kept %lld files" = "%lld de fișiere păstrate";
 "Keyword" = "Cuvânt-cheie";
 "Larger text" = "Text mai mare";
 "Last checked %@" = "Verificat ultima dată %@";
@@ -238,7 +238,7 @@
 "Mindfulness" = "Mindfulness";
 "Moderate" = "Moderat";
 "Move the divider left of the arrow" = "Mută separatorul în stânga săgeții";
-"Moved %lld files" = "%lld fișiere mutate";
+"Moved %lld files" = "%lld de fișiere mutate";
 "Moved 1 file" = "1 fișier mutat";
 "Moved the review to 3 pm. Same room, bring the new designs." = "Am mutat revizuirea la ora 15. Aceeași sală, adu noile designuri.";
 "Music could not add this track (is it in your library?)." = "Muzică nu a putut adăuga piesa (este în biblioteca ta?).";
@@ -290,18 +290,18 @@
 "Reading %@" = "Citește %@";
 "Reading a file" = "Citește un fișier";
 "Reading page %lld of %lld…" = "Se citește pagina %1$lld din %2$lld…";
-"Received %lld files" = "%lld fișiere primite";
+"Received %lld files" = "%lld de fișiere primite";
 "Received 1 file" = "1 fișier primit";
 "Reminders" = "Mementouri";
 "Remove %@ from Tray" = "Elimină %@ din tavă";
 "Remove Selected" = "Elimină selecția";
 "Removed" = "Eliminat";
-"Removed %lld items" = "%lld elemente eliminate";
+"Removed %lld items" = "%lld de elemente eliminate";
 "Removed background from %lld" = "Fundal eliminat din %lld";
 "Removing background…" = "Se elimină fundalul…";
 "Removing background… %lld of %lld" = "Se elimină fundalul… %1$lld din %2$lld";
 "Renamed a copy; the original is untouched" = "Am redenumit o copie; originalul e neatins";
-"Rendering %lld pages…" = "Se randează %lld pagini…";
+"Rendering %lld pages…" = "Se randează %lld de pagini…";
 "Repeat all" = "Repetă tot";
 "Repeat off" = "Repetare dezactivată";
 "Repeat one" = "Repetă una";
@@ -317,13 +317,13 @@
 "sample text" = "text de probă";
 "Save All (%lld)…" = "Salvează tot (%lld)…";
 "Save All…" = "Salvează tot…";
-"Saved %lld files" = "%lld fișiere salvate";
+"Saved %lld files" = "%lld de fișiere salvate";
 "Saved 1 file" = "1 fișier salvat";
 "Saved next to the original" = "Salvat lângă original";
 "Saved to Downloads" = "Salvat în Descărcări";
 "Screen capture failed: %@" = "Captura ecranului a eșuat: %@";
 "Screenshot uploaded. Link copied to clipboard." = "Captura a fost încărcată. Linkul a fost copiat în clipboard.";
-"Search %lld items" = "Caută în %lld elemente";
+"Search %lld items" = "Caută în %lld de elemente";
 "Search GitHub" = "Caută pe GitHub";
 "Search Maps" = "Caută în Hărți";
 "Search the web for “%@”" = "Caută pe web „%@”";
@@ -339,7 +339,7 @@
 "Sleep" = "Somn";
 "Sleep Display" = "Pune ecranul în repaus";
 "Smaller text" = "Text mai mic";
-"Some notes weren’t imported: the limit is %lld notes." = "Unele note nu au fost importate: limita este de %lld note.";
+"Some notes weren’t imported: the limit is %lld notes." = "Unele note nu au fost importate: limita este de %lld de note.";
 "Start Brim at login" = "Pornește Brim la autentificare";
 "start the audio route" = "porni ruta audio";
 "Starts in 4 min · Work" = "Începe în 4 min · Serviciu";
@@ -368,7 +368,7 @@
 "TOMORROW" = "MÂINE";
 "tr a-z A-Z   (text arrives on stdin)" = "tr a-z A-Z   (textul vine pe stdin)";
 "Track" = "Urmărește";
-"Tracked %lld new files" = "%lld fișiere noi urmărite";
+"Tracked %lld new files" = "%lld de fișiere noi urmărite";
 "Tracked 1 new file" = "1 fișier nou urmărit";
 "Transform any file." = "Transformă orice fișier.";
 "Turn off Low Power Mode" = "Dezactivează Modul consum redus";
@@ -404,7 +404,7 @@
 "Window tint" = "Nuanța ferestrei";
 "Writing %@" = "Scrie %@";
 "Writing a file" = "Scrie un fișier";
-"You have %lld notes. Delete one to make room for a new note." = "Ai %lld note. Șterge una ca să faci loc pentru o notă nouă.";
+"You have %lld notes. Delete one to make room for a new note." = "Ai %lld de note. Șterge una ca să faci loc pentru o notă nouă.";
 "Your music, one glance up." = "Muzica ta, la o privire.";
 "Your notes file couldn’t be read. %@" = "Fișierul cu note nu a putut fi citit. %@";
 "Your notes file couldn’t be read. It was kept as %@." = "Fișierul cu note nu a putut fi citit. A fost păstrat ca %@.";
@@ -494,7 +494,7 @@
 "Add, remove, resize and drag tiles to reorder them." = "Adaugă, elimină, redimensionează și trage tile-urile pentru a le reordona.";
 "Added a note." = "Notă adăugată.";
 "Added to Notes" = "Adăugat în Note";
-"After %lld seconds" = "După %lld secunde";
+"After %lld seconds" = "După %lld de secunde";
 "Again" = "Din nou";
 "Agenda" = "Agendă";
 "Agent" = "Agent";
@@ -556,7 +556,7 @@
 "Apple Music" = "Apple Music";
 "Apple Music did not answer." = "Apple Music nu a răspuns.";
 "Apple Music · Spotify · YouTube Music" = "Apple Music · Spotify · YouTube Music";
-"Apple Notes didn’t answer. Allow Brim to control Notes in System Settings → Privacy & Security → Automation." = "Notele Apple nu au răspuns. Permite Brim să controleze Note în Setări de sistem → Confidențialitate și securitate → Automatizare.";
+"Apple Notes didn’t answer. Allow Brim to control Notes in System Settings → Privacy & Security → Automation." = "Notele Apple nu au răspuns. Permite Brim să controleze Notițe în Setări de sistem → Confidențialitate și securitate → Automatizare.";
 "Apple TV apps can't be read from a Mac: macOS has no public API for that. Rooms and volume work; Now Playing shows what this Mac sends." = "Aplicațiile Apple TV nu pot fi citite de pe un Mac: macOS nu are API public pentru asta. Camerele și volumul funcționează; Now Playing arată ce trimite acest Mac.";
 "Application" = "Aplicație";
 "Approve a command" = "Aprobă o comandă";
@@ -1222,7 +1222,7 @@
 "List upcoming calendar events and due reminders from the next two weeks." = "Listează evenimentele din calendar și mementourile scadente din următoarele două săptămâni.";
 "Listening · On-device" = "Ascultă · Pe dispozitiv";
 "Listening. %lld device found." = "Se ascultă. %lld dispozitiv găsit.";
-"Listening. %lld devices found." = "Se ascultă. %lld dispozitive găsite.";
+"Listening. %lld devices found." = "Se ascultă. %lld de dispozitive găsite.";
 "Live" = "Live";
 "Live Activities" = "Activități live";
 "Live activities" = "Activități live";
@@ -1917,7 +1917,7 @@
 "Stay Awake" = "Menține treaz";
 "Stay awake automatically while on the power adapter" = "Menține treaz automat cât e conectat la adaptor";
 "Stay awake on a schedule" = "Menține treaz după un program";
-"Stay for %lld seconds" = "Rămâne %lld secunde";
+"Stay for %lld seconds" = "Rămâne %lld de secunde";
 "Stop" = "Oprește";
 "Stop and save recording" = "Oprește și salvează înregistrarea";
 "Stop and save screen recording" = "Oprește și salvează înregistrarea ecranului";
@@ -2878,7 +2878,7 @@
 "Open file" = "Deschide fișier";
 "Try a sample" = "Încearcă un exemplu";
 "or just type here" = "sau scrie direct aici";
-"%lld words · ~%lld wpm" = "%lld cuvinte · ~%lld cpm";
+"%lld words · ~%lld wpm" = "%lld de cuvinte · ~%lld cpm";
 "Close the prompter (Esc)" = "Închide prompterul (Esc)";
 "Live progress of Xcode and xcodebuild builds, and how the last one ended." = "Progresul în direct al build-urilor Xcode și xcodebuild și cum s-a încheiat ultimul.";
 "Start watching Xcode's build logs" = "Începe să urmărești jurnalele de build Xcode";
@@ -2893,9 +2893,9 @@
 "Took %@" = "A durat %@";
 "After %@" = "După %@";
 "1 error" = "1 eroare";
-"%lld errors" = "%lld erori";
+"%lld errors" = "%lld de erori";
 "1 warning" = "1 avertisment";
-"%lld warnings" = "%lld avertismente";
+"%lld warnings" = "%lld de avertismente";
 "No coding agents found on this Mac yet." = "Niciun agent de programare găsit pe acest Mac încă.";
 "Found agents are switched off. Tap one to follow it." = "Agenții găsiți sunt opriți. Atinge unul ca să-l urmărești.";
 "Following: %@" = "Urmărit: %@";
@@ -2954,7 +2954,7 @@
 "Open for %lld h" = "Deschisă de %lld h";
 "Open for %lld d" = "Deschisă de %lld z";
 "1 window" = "1 fereastră";
-"%lld windows" = "%lld ferestre";
+"%lld windows" = "%lld de ferestre";
 "Hide" = "Ascunde";
 "Hide Others" = "Ascunde celelalte";
 "Quit" = "Închide";
@@ -3201,10 +3201,10 @@
 "Music could not list your playlists." = "Music nu a putut afișa playlisturile.";
 
 /* Productivity, clipboard, agents */
-"No limit (up to 5,000 entries and 100 MB)" = "Fără limită (până la 5.000 de intrări și 100 MB)";
+"No limit (up to 100,000 entries and 100 MB)" = "Fără limită (până la 100.000 de intrări și 100 MB)";
 "This note changed in Obsidian. The newer version is shown; your last edit here wasn’t saved." = "Notița s-a schimbat în Obsidian. Se vede versiunea nouă; ultima ta modificare de aici nu a fost salvată.";
 "Open Things to see today’s to-dos." = "Deschide Things ca să vezi sarcinile de azi.";
-"Open Notes to sync with Apple Notes." = "Deschide Note ca să sincronizezi cu Notele Apple.";
+"Open Notes to sync with Apple Notes." = "Deschide Notițe ca să sincronizezi notele.";
 
 /* Privacy Ledger and Charge Glance */
 "Plugged in" = "Conectat la priză";
@@ -3249,3 +3249,9 @@
 "Recovered %lld recordings that were cut off" = "Înregistrări întrerupte recuperate: %lld";
 "Couldn't finish saving the recording" = "Înregistrarea nu a putut fi salvată complet";
 "The video was kept. Brim adds it to your recordings the next time it starts." = "Videoclipul a fost păstrat. Brim îl adaugă la înregistrări la următoarea pornire.";
+
+/* Productivity and settings: fix round 3 */
+"History is full. The oldest unpinned entries are removed to make room for new copies." = "Istoricul este plin. Cele mai vechi intrări nefixate se șterg pentru a face loc copiilor noi.";
+"Open Notes" = "Deschide Notițe";
+"Open Things" = "Deschide Things";
+"This note changed in Obsidian. The newer version is shown; your edit here was saved as “%@”." = "Notița s-a schimbat în Obsidian. Se vede versiunea nouă; modificarea ta de aici a fost salvată ca „%@”.";

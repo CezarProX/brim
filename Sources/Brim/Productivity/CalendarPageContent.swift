@@ -4,6 +4,7 @@ import SwiftUI
 struct CalendarPageActions {
   var completeReminder: (String) -> Void = { _ in }
   var completeThings: (ThingsTodo) -> Void = { _ in }
+  var openThings: () -> Void = {}
   var save: (QuickAddPlan) -> Bool = { _ in false }
   var toggleCountdown: (CalendarAgendaItem) -> Void = { _ in }
   var openInCalendar: (CalendarAgendaItem) -> Void = { _ in }
@@ -15,6 +16,8 @@ struct CalendarPageActions {
 struct CalendarPageContent: View {
   let agenda: [CalendarAgendaDay]
   let todos: [ThingsTodo]
+  /// The Things bridge is on but Things is closed: an "Open Things" row stands in for today's to-dos.
+  let thingsClosed: Bool
   let destinations: [QuickAddDestination]
   let calendar: Calendar
   let showWeekNumbers: Bool
@@ -31,13 +34,14 @@ struct CalendarPageContent: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   init(
-    agenda: [CalendarAgendaDay], todos: [ThingsTodo] = [], destinations: [QuickAddDestination] = [],
+    agenda: [CalendarAgendaDay], todos: [ThingsTodo] = [], thingsClosed: Bool = false, destinations: [QuickAddDestination] = [],
     calendar: Calendar = .current, showWeekNumbers: Bool = true, remindersEnabled: Bool = true,
     pinnedEventID: String? = nil, now: Date = .now, actions: CalendarPageActions = .init(),
     adding: Bool = false, draft: String = "", detail: CalendarAgendaItem? = nil, selectedDay: Date? = nil
   ) {
     self.agenda = agenda
     self.todos = todos
+    self.thingsClosed = thingsClosed
     self.destinations = destinations
     self.calendar = calendar
     self.showWeekNumbers = showWeekNumbers
@@ -138,7 +142,11 @@ struct CalendarPageContent: View {
   private var agendaColumn: some View {
     ScrollView {
       LazyVStack(alignment: .leading, spacing: 4) {
-        if (selectedDay == nil || calendar.isDate(selectedDay ?? now, inSameDayAs: now)), !todos.isEmpty {
+        if selectedDay == nil || calendar.isDate(selectedDay ?? now, inSameDayAs: now) {
+          if thingsClosed {
+            AppClosedRow(symbol: "checklist", message: "Open Things to see today’s to-dos.",
+                         buttonTitle: "Open Things", action: actions.openThings)
+          }
           ForEach(todos.prefix(8)) { todo in
             ThingsRow(todo: todo) { actions.completeThings(todo) }.transition(.islandDrop)
           }

@@ -96,7 +96,7 @@ extension AppSettings {
         set { defaults.set(newValue, forKey: ClipboardKey.excludedApps) }
     }
 
-    /// Entry limit (10...500). 0 means "no limit": up to `ClipboardStore.unlimitedCount` entries and 100 MB.
+    /// Entry limit (10...500). 0 means "no limit": up to `ClipboardStore.unlimitedCount` (100,000) entries and 100 MB.
     var clipboardHistoryLimit: Int {
         get {
             guard let value = defaults.object(forKey: ClipboardKey.historyLimit) as? Int else { return 100 }

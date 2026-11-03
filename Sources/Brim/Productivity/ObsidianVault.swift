@@ -78,6 +78,22 @@ struct ObsidianVault {
     return path
   }
 
+  /// A free path next to `relativePath` for an edit that couldn't be saved over a newer version:
+  /// "Folder/Note (Brim conflict).md", numbered when taken.
+  func conflictCopyPath(for relativePath: String) throws -> String {
+    let url = try resolve(relativePath)
+    let folder = (relativePath as NSString).deletingLastPathComponent
+    let name = url.deletingPathExtension().lastPathComponent
+    var number = 1
+    while true {
+      let suffix = number == 1 ? "" : " \(number)"
+      let file = "\(name) (Brim conflict\(suffix)).md"
+      let path = folder.isEmpty ? file : folder + "/" + file
+      if !FileManager.default.fileExists(atPath: try resolve(path).path) { return path }
+      number += 1
+    }
+  }
+
   // MARK: Daily note
 
   /// Folder and date format from `.obsidian/daily-notes.json`, with Obsidian's defaults.
