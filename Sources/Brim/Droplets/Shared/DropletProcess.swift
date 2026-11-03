@@ -7,12 +7,18 @@ enum DropletProcess {
     let output: String
   }
 
-  static func run(_ path: String, _ arguments: [String], timeout: TimeInterval = 30) async -> Result? {
+  /// `environment` is added to the inherited one (for values that must not show up in `ps`).
+  static func run(
+    _ path: String, _ arguments: [String], timeout: TimeInterval = 30, environment: [String: String] = [:]
+  ) async -> Result? {
     await withCheckedContinuation { continuation in
       DispatchQueue.global(qos: .userInitiated).async {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: path)
         process.arguments = arguments
+        if !environment.isEmpty {
+          process.environment = ProcessInfo.processInfo.environment.merging(environment) { $1 }
+        }
         let pipe = Pipe()
         process.standardOutput = pipe
         process.standardError = pipe

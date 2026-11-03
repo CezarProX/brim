@@ -13,6 +13,10 @@ struct LocalSendReceiveSession {
   let id: String
   let sender: LocalSendDevice
   private(set) var files: [String: Expected]
+  /// When the session last saw an upload start or end (or was accepted).
+  private(set) var lastActivity: Date
+  /// Uploads being written right now; a session is never stale while one runs.
+  private(set) var uploading = 0
 
   enum UploadError: Error, Equatable {
     case wrongSession, unknownFile, badToken, alreadyReceived, tooLarge
@@ -23,10 +27,11 @@ struct LocalSendReceiveSession {
   init(
     sender: LocalSendDevice, files metas: [LocalSendFileMeta], folder: URL,
     exists: (URL) -> Bool = { FileManager.default.fileExists(atPath: $0.path) },
-    makeToken: () -> String = { UUID().uuidString }, id: String = UUID().uuidString
+    makeToken: () -> String = { UUID().uuidString }, id: String = UUID().uuidString, now: Date = .now
   ) {
     self.id = id
     self.sender = sender
+    self.lastActivity = now
     var claimed = Set<String>()
     var built: [String: Expected] = [:]
     for meta in metas.sorted(by: { $0.id < $1.id }) {
@@ -56,6 +61,22 @@ struct LocalSendReceiveSession {
   func size(of fileId: String) -> Int64? { files[fileId]?.meta.size }
 
   mutating func markReceived(_ fileId: String) { files[fileId]?.received = true }
+
+  mutating func beginUpload(now: Date = .now) {
+    uploading += 1
+    lastActivity = now
+  }
+
+  mutating func endUpload(now: Date = .now) {
+    uploading = max(0, uploading - 1)
+    lastActivity = now
+  }
+
+  /// True when the sender accepted but went quiet: nothing uploading and no activity for `limit`
+  /// seconds. Such a session is dropped so it cannot answer every later sender with "busy".
+  func isStale(now: Date, limit: TimeInterval) -> Bool {
+    uploading == 0 && now.timeIntervalSince(lastActivity) > limit
+  }
 
   static func unique(folder: URL, name: String, exists: (URL) -> Bool) -> URL {
     var candidate = folder.appendingPathComponent(name)

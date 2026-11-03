@@ -29,6 +29,10 @@ enum LocalSendIdentity {
     let p12 = folder.appendingPathComponent("identity.p12")
     let passphrase = passphraseValue()
     if !FileManager.default.fileExists(atPath: p12.path) { try await generate(into: folder, p12: p12, passphrase: passphrase) }
+    if let loaded = try? material(from: p12, passphrase: passphrase) { return loaded }
+    // The file no longer opens (for example the saved passphrase was reset): make a new one.
+    try? FileManager.default.removeItem(at: p12)
+    try await generate(into: folder, p12: p12, passphrase: passphrase)
     return try material(from: p12, passphrase: passphrase)
   }
 
@@ -59,7 +63,8 @@ enum LocalSendIdentity {
         openssl, ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", cert, "-days", "3650", "-subj", "/CN=Brim LocalSend"]),
       made.status == 0,
       let packed = await DropletProcess.run(
-        openssl, ["pkcs12", "-export", "-inkey", key, "-in", cert, "-out", p12.path, "-passout", "pass:\(passphrase)"]),
+        openssl, ["pkcs12", "-export", "-inkey", key, "-in", cert, "-out", p12.path, "-passout", "env:BRIM_LOCALSEND_PASS"],
+        environment: ["BRIM_LOCALSEND_PASS": passphrase]),
       packed.status == 0
     else { throw Failure.generate }
     try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: p12.path)

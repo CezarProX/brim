@@ -1,3 +1,4 @@
+import CoreServices
 import Foundation
 import Network
 import Security
@@ -15,12 +16,16 @@ struct LocalSendStatus: Error, Equatable, Sendable {
 struct LocalSendServerHandlers: Sendable {
   var info: @Sendable () async -> LocalSendDevice
   var peerSeen: @Sendable (LocalSendDevice, String) async -> Void
-  /// Returns a response when the user accepted, or the HTTP status to answer with.
-  var prepare: @Sendable (LocalSendPrepareRequest) async -> Result<LocalSendPrepareResponse, LocalSendStatus>
+  /// Returns a response when the user accepted, or the HTTP status to answer with. The second
+  /// value is the sender's address. The task is cancelled if the sender hangs up while waiting.
+  var prepare: @Sendable (LocalSendPrepareRequest, String) async -> Result<LocalSendPrepareResponse, LocalSendStatus>
   /// Where an upload goes and its declared size, or the HTTP status to refuse with.
   var destination: @Sendable (String, String, String) async -> Result<(URL, Int64), LocalSendStatus>
   var fileFinished: @Sendable (String, String, Bool) async -> Void
   var cancel: @Sendable (String) async -> Void
+  /// Whether "Receive files" is on. When it is off, prepare-upload and upload get 403 before
+  /// their body is read, so a send-only Mac never asks or writes anything.
+  var receiving: @Sendable () async -> Bool = { true }
 }
 
 /// A small HTTPS server for the LocalSend receive API on top of Network.framework.
@@ -28,9 +33,17 @@ final class LocalSendServer: @unchecked Sendable {
   private let queue = DispatchQueue(label: "brim.localsend.server")
   private var listener: NWListener?
   private let handlers: LocalSendServerHandlers
+  private let idleTimeout: TimeInterval
+  private let gate: LocalSendConnectionGate
   private static let maxJSONBody = 1_000_000
 
-  init(handlers: LocalSendServerHandlers) { self.handlers = handlers }
+  /// `idleTimeout` closes a connection that sends nothing for that long; at most
+  /// `maxConnections` are served at once and the rest are dropped right away.
+  init(handlers: LocalSendServerHandlers, idleTimeout: TimeInterval = 30, maxConnections: Int = 16) {
+    self.handlers = handlers
+    self.idleTimeout = idleTimeout
+    self.gate = LocalSendConnectionGate(limit: maxConnections)
+  }
 
   /// Starts listening with the given identity. Tries the standard port, then any free port;
   /// returns the port that was bound.
@@ -70,9 +83,13 @@ final class LocalSendServer: @unchecked Sendable {
         default: break
         }
       }
-      listener.newConnectionHandler = { [handlers, queue] connection in
+      listener.newConnectionHandler = { [handlers, queue, gate, idleTimeout] connection in
+        guard gate.enter() else { return connection.cancel() }
         connection.start(queue: queue)
-        Task { await LocalSendConnectionHandler(connection: connection, handlers: handlers).run() }
+        Task {
+          await LocalSendConnectionHandler(connection: connection, handlers: handlers, idleTimeout: idleTimeout).run()
+          gate.leave()
+        }
       }
       listener.start(queue: queue)
     }
@@ -98,9 +115,13 @@ final class Locked: @unchecked Sendable {
 struct LocalSendConnectionHandler {
   let connection: NWConnection
   let handlers: LocalSendServerHandlers
+  var idleTimeout: TimeInterval = 30
+  /// The whole request head must arrive within this time, so a slow trickle cannot hold a slot.
+  static let headTimeout: TimeInterval = 15
 
   func run() async {
     defer { connection.cancel() }
+    let deadline = Date().addingTimeInterval(Self.headTimeout)
     var buffer = Data()
     var head: LocalSendRequestHead?
     var consumed = 0
@@ -111,7 +132,8 @@ struct LocalSendConnectionHandler {
         consumed = used
       case .invalid: return await send(400)
       case .needMore:
-        guard let chunk = await receive() else { return }
+        let left = deadline.timeIntervalSinceNow
+        guard left > 0, let chunk = await receive(timeout: min(idleTimeout, left)) else { return }
         buffer.append(chunk)
       }
     }
@@ -129,8 +151,10 @@ struct LocalSendConnectionHandler {
       if let peer = LocalSendCodec.decodeAnnouncement(body) { await handlers.peerSeen(peer, remoteAddress()) }
       await send(200, json: LocalSendCodec.encode(await handlers.info()))
     case ("POST", LocalSendProtocol.Path.prepareUpload):
+      guard await handlers.receiving() else { return await send(403) }
       await prepare(head, leftover: leftover)
     case ("POST", LocalSendProtocol.Path.upload):
+      guard await handlers.receiving() else { return await send(403) }
       await upload(head, leftover: leftover)
     case ("POST", LocalSendProtocol.Path.cancel):
       if let id = head.query["sessionId"] { await handlers.cancel(id) }
@@ -144,7 +168,16 @@ struct LocalSendConnectionHandler {
     guard let body = await readBody(head, leftover: leftover),
       let request = try? JSONDecoder().decode(LocalSendPrepareRequest.self, from: body)
     else { return await send(400) }
-    switch await handlers.prepare(request) {
+    let address = remoteAddress()
+    let decision = Task { await handlers.prepare(request, address) }
+    // The sender now only waits for the answer, so this read ends only when it hangs up (or
+    // the connection closes after we answered). Hanging up withdraws the question.
+    let watcher = Task { [connection] in
+      if await Self.read(connection, timeout: nil) == nil { decision.cancel() }
+    }
+    let result = await decision.value
+    watcher.cancel()
+    switch result {
     case .success(let response):
       if response.files.isEmpty { await send(204) } else { await send(200, json: LocalSendCodec.encode(response)) }
     case .failure(let status): await send(status.code)
@@ -171,6 +204,7 @@ struct LocalSendConnectionHandler {
     guard FileManager.default.createFile(atPath: url.path, contents: nil, attributes: [.posixPermissions: 0o644]),
       let handle = try? FileHandle(forWritingTo: url)
     else { return false }
+    Self.quarantine(url)
     var written = 0
     var ok = true
     do {
@@ -202,15 +236,42 @@ struct LocalSendConnectionHandler {
     return body.prefix(length)
   }
 
+  /// Marks a received file as downloaded from the network, so Gatekeeper checks it on first open
+  /// the same way it checks a browser download.
+  static func quarantine(_ url: URL) {
+    var values = URLResourceValues()
+    values.quarantineProperties = [
+      kLSQuarantineAgentNameKey as String: "Brim LocalSend",
+      kLSQuarantineTypeKey as String: kLSQuarantineTypeOtherDownload as String,
+    ]
+    var target = url
+    try? target.setResourceValues(values)
+  }
+
   private func remoteAddress() -> String {
     if case .hostPort(let host, _) = connection.endpoint { return "\(host)".components(separatedBy: "%").first ?? "" }
     return ""
   }
 
-  private func receive() async -> Data? {
+  private func receive(timeout: TimeInterval? = nil) async -> Data? {
+    await Self.read(connection, timeout: timeout ?? idleTimeout)
+  }
+
+  /// The next chunk, or nil when the peer closed, failed, or sent nothing for `timeout` seconds
+  /// (then the connection is cancelled). A nil timeout waits as long as the connection lives.
+  private static func read(_ connection: NWConnection, timeout: TimeInterval?) async -> Data? {
     await withCheckedContinuation { continuation in
-      connection.receive(minimumIncompleteLength: 1, maximumLength: 256 * 1024) { data, _, isComplete, error in
-        continuation.resume(returning: error == nil && !(data?.isEmpty ?? true) ? data : (isComplete ? nil : nil))
+      let finished = Locked(false)
+      if let timeout {
+        DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
+          guard finished.setTrue() else { return }
+          connection.cancel()
+          continuation.resume(returning: nil)
+        }
+      }
+      connection.receive(minimumIncompleteLength: 1, maximumLength: 256 * 1024) { data, _, _, error in
+        guard finished.setTrue() else { return }
+        continuation.resume(returning: error == nil && !(data?.isEmpty ?? true) ? data : nil)
       }
     }
   }
