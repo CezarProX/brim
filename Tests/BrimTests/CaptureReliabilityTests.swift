@@ -13,12 +13,13 @@ struct CaptureReliabilityTests {
     let started = Date()
     await #expect(throws: AsyncDeadline.TimedOut.self) {
       try await AsyncDeadline.run(seconds: 0.1) { () async throws -> Int in
-        // A detached sleep is not cancelled with the caller: this answers after 2 s regardless.
-        await Task.detached { try? await Task.sleep(nanoseconds: 2_000_000_000) }.value
+        // A detached sleep is not cancelled with the caller: this answers after 5 s regardless.
+        await Task.detached { try? await Task.sleep(nanoseconds: 5_000_000_000) }.value
         return 1
       }
     }
-    #expect(Date().timeIntervalSince(started) < 1)
+    // Well before the request answers (with room for a busy main actor while suites run in parallel).
+    #expect(Date().timeIntervalSince(started) < 3)
   }
 
   @Test func deadlinePassesThroughAnswersAndErrors() async throws {

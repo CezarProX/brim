@@ -153,11 +153,6 @@ final class ShelfStore: ObservableObject {
         return ShelfWrite(preview: preview, oldPNG: oldPNG, oldPreview: oldPreview)
     }
 
-    /// Waits for every `add` made so far to be published.
-    func waitForPendingAdds() async {
-        await pendingAdd?.value
-    }
-
     func remove(_ entry: ShelfEntry) {
         update(entries.filter { $0.id != entry.id })
     }
