@@ -96,16 +96,30 @@ final class DeviceBatteryModel: ObservableObject {
     mSelector: kAudioHardwarePropertyDevices, mScope: kAudioObjectPropertyScopeGlobal,
     mElement: kAudioObjectPropertyElementMain)
 
+  /// The hardware last seen, so Brim's own aggregate devices coming and going do not run the profiler.
+  private var hardwareDevices: Set<AudioObjectID>?
+
   private func listenForAudioDevices() {
     guard readsHardware, deviceListener == nil else { return }
     let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
-      Task { @MainActor in self?.refresh() }
+      let ids = CoreAudioProperty.hardwareDeviceIDs()
+      Task { @MainActor in self?.audioDevicesChanged(ids) }
     }
     var address = Self.devicesAddress
     if AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, Self.listenerQueue,
                                            block) == noErr {
       deviceListener = block
+      Self.listenerQueue.async { [weak self] in
+        let ids = CoreAudioProperty.hardwareDeviceIDs()
+        Task { @MainActor in if self?.hardwareDevices == nil { self?.hardwareDevices = ids } }
+      }
     }
+  }
+
+  private func audioDevicesChanged(_ ids: Set<AudioObjectID>) {
+    guard ids != hardwareDevices else { return }
+    hardwareDevices = ids
+    refresh()
   }
 
   private func stopListeningForAudioDevices() {
@@ -113,6 +127,7 @@ final class DeviceBatteryModel: ObservableObject {
     var address = Self.devicesAddress
     AudioObjectRemovePropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, Self.listenerQueue, block)
     deviceListener = nil
+    hardwareDevices = nil
   }
 
   func refresh() { refresh(force: true) }
