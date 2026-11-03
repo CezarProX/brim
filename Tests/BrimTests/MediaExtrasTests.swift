@@ -49,6 +49,35 @@ struct MediaVisibilityRulesTests {
   }
 }
 
+@MainActor
+struct MediaVisibilityThrottleTests {
+  final class Calls: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = 0
+    var count: Int { lock.withLock { value } }
+    func add() { lock.withLock { value += 1 } }
+  }
+
+  @Test func theSameSongIsNotProbedOnEveryPublish() async throws {
+    let suite = "visibility.tests.\(UUID().uuidString)"
+    let settings = AppSettings(defaults: UserDefaults(suiteName: suite)!)
+    settings.mediaHidePrivateBrowsing = true
+    let calls = Calls()
+    let visibility = MediaVisibility(settings: settings) { _ in calls.add(); return [] }
+    let track = NowPlayingTrack(
+      snapshot: NowPlayingSnapshot(source: .youtubeChrome, title: "Song", artist: "A", album: "",
+                                   duration: 100, position: 1, isPlaying: true), artwork: nil)
+    visibility.update(track: track)
+    for _ in 0..<100 where calls.count == 0 { try await Task.sleep(for: .milliseconds(10)) }
+    try await Task.sleep(for: .milliseconds(50))
+    visibility.update(track: track)
+    visibility.update(track: track)
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(calls.count == 1)
+    visibility.update(track: nil)
+  }
+}
+
 struct DiscordIPCProtocolTests {
   @Test func frameLayoutIsLittleEndianOpcodeLengthJSON() throws {
     let data = DiscordIPCProtocol.frame(.frame, json: Data("{}".utf8))

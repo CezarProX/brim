@@ -2766,3 +2766,7 @@
 "Open current song" = "Deschide piesa curentă";
 
 "Open artist" = "Deschide artistul";
+
+/* Media, HUD and lock screen */
+"Couldn't reach lyrics" = "Versurile nu pot fi încărcate";
+"Music could not list your playlists." = "Music nu a putut afișa playlisturile.";

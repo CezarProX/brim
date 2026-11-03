@@ -3,6 +3,16 @@ import Testing
 
 @MainActor
 struct PlayerVolumeTests {
+    @Test func anUnchangedReadPublishesNothing() {
+        let model = PlayerVolumeModel(read: { .init(level: 0.5, muted: false) }, write: { _ in true })
+        var publishes = 0
+        let watch = model.objectWillChange.sink { publishes += 1 }
+        model.refresh()
+        model.refresh()
+        watch.cancel()
+        #expect(publishes == 0, "the 1 s poll does not re-render the row when nothing changed")
+    }
+
     @Test func sliderClampsAndReadsBackActualVolume() {
         var actual = SystemVolumeControl.State(level: 0.4, muted: false)
         let model = PlayerVolumeModel(read: { actual }, write: { actual.level = $0; return true })

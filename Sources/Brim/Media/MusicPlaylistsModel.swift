@@ -26,7 +26,7 @@ final class MusicPlaylistsModel: ObservableObject {
     guard !isLoading, force || Self.needsRefresh(loadedAt: loadedAt, now: Date()) else { return }
     isLoading = true
     Task {
-      let result = await Self.run(MusicPlaylistScripts.listPlaylists)
+      let result = await Self.run(MusicPlaylistScripts.listPlaylists, failure: "Music could not list your playlists.")
       isLoading = false
       switch result {
       case .success(let descriptor):
@@ -42,7 +42,8 @@ final class MusicPlaylistsModel: ObservableObject {
 
   func add(to playlist: String) {
     Task {
-      switch await Self.run(MusicPlaylistScripts.addCurrentTrack(to: playlist)) {
+      switch await Self.run(MusicPlaylistScripts.addCurrentTrack(to: playlist),
+                            failure: "Music could not add this track (is it in your library?).") {
       case .success: outcome = .added(playlist)
       case .notRunning: outcome = .failed("Open Music and play the song first.")
       case .failure(let message): outcome = .failed(message)
@@ -71,7 +72,8 @@ final class MusicPlaylistsModel: ObservableObject {
       .contains { !$0.isTerminated }
   }
 
-  private static func run(_ source: String) async -> RunResult {
+  /// `failure` is what the user reads when Music answers with an error other than a denied permission.
+  private static func run(_ source: String, failure: String) async -> RunResult {
     guard canRun else { return .notRunning }
     return await Task.detached(priority: .userInitiated) {
       var info: NSDictionary?
@@ -80,7 +82,7 @@ final class MusicPlaylistsModel: ObservableObject {
       if let info {
         let number = info[NSAppleScript.errorNumber] as? Int ?? 0
         if number == -1743 { return .failure("Allow Brim to control Music in Automation settings.") }
-        return .failure("Music could not add this track (is it in your library?).")
+        return .failure(failure)
       }
       return .success(descriptor)
     }.value

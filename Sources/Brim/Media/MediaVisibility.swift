@@ -10,6 +10,9 @@ final class MediaVisibility {
   static let shared = MediaVisibility()
   private var privateKey: String?
   private var checking = false
+  /// The song last checked and when: track publishes arrive far more often than windows change.
+  private var lastCheck: (key: String, at: Date)?
+  static let recheckInterval: TimeInterval = 5
   private var timer: Timer?
   private let probe: @Sendable (String) -> [BrowserWindowInfo]
   private let settings: AppSettings
@@ -30,21 +33,25 @@ final class MediaVisibility {
   func update(track: NowPlayingTrack?) {
     guard settings.mediaHidePrivateBrowsing, let snapshot = track?.snapshot, snapshot.source.isBrowser else {
       timer?.invalidate(); timer = nil
+      lastCheck = nil
       if privateKey != nil { privateKey = nil; NowPlayingModel.shared.objectWillChange.send() }
       return
     }
     if timer == nil {
-      timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
+      timer = Timer.scheduledTimer(withTimeInterval: Self.recheckInterval, repeats: true) { [weak self] _ in
         Task { @MainActor in self?.update(track: NowPlayingModel.shared.track) }
       }
     }
     check(snapshot)
   }
 
-  private func check(_ snapshot: NowPlayingSnapshot) {
+  private func check(_ snapshot: NowPlayingSnapshot, now: Date = .now) {
+    let key = Self.key(snapshot)
+    if let lastCheck, lastCheck.key == key, now.timeIntervalSince(lastCheck.at) < Self.recheckInterval - 0.5 { return }
     guard !checking else { return }
     checking = true
-    let bundle = snapshot.source.bundleID, title = snapshot.title, key = Self.key(snapshot)
+    lastCheck = (key, now)
+    let bundle = snapshot.source.bundleID, title = snapshot.title
     let probe = self.probe
     Task.detached(priority: .utility) { [weak self] in
       let isPrivate = MediaVisibilityRules.isPrivateMedia(trackTitle: title, windows: probe(bundle))

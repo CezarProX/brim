@@ -2766,3 +2766,7 @@
 "Open current song" = "Open current song";
 
 "Open artist" = "Open artist";
+
+/* Media, HUD and lock screen */
+"Couldn't reach lyrics" = "Couldn't reach lyrics";
+"Music could not list your playlists." = "Music could not list your playlists.";
