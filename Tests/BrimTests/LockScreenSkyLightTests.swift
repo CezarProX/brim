@@ -183,6 +183,23 @@ struct LockScreenControllerResyncTests {
         #expect(controller.cardsOnScreen)
     }
 
+    @Test func watchdogDismissesAfterAMissedUnlock() {
+        let (controller, effects) = make()
+        controller.handle(.locked)
+        effects.log.removeAll()
+        controller.verifySessionLock(sessionLocked: false)
+        #expect(effects.log == ["dismiss(false)"])
+        #expect(!controller.cardsOnScreen)
+    }
+
+    @Test func watchdogLeavesAMatchingSessionAlone() {
+        let (controller, effects) = make()
+        controller.handle(.locked)
+        effects.log.removeAll()
+        controller.verifySessionLock(sessionLocked: true)
+        #expect(effects.log.isEmpty, "no window refresh on every tick")
+    }
+
     @Test func disabledControllerIgnoresResync() {
         let settings = freshSettings()
         settings.lockScreenEnabled = false

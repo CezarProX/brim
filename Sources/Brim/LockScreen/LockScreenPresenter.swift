@@ -45,7 +45,12 @@ final class LockScreenPresenter {
     private var lyricsPanel: LockScreenPanel?
     private var artworkPanel: LockScreenPanel?
     private var defaultsObserver: NSObjectProtocol?
+    private var sleepObservers: [NSObjectProtocol] = []
     private var watchdog: Timer?
+    /// The kinds the cards panel was last built for; its root view is replaced only when they change.
+    private var cardKinds: [LockCardKind]?
+    /// Called on every watchdog tick (the controller re-checks the real session lock state).
+    var onWatchdog: (() -> Void)?
     private var generation = 0
     private(set) var isPresented = false
     private(set) var redelegations = 0
@@ -72,11 +77,37 @@ final class LockScreenPresenter {
                 self.relayout()
             }
         }
+        startWatchdog()
+        observeDisplaySleep()
+        return true
+    }
+
+    private func startWatchdog() {
         watchdog?.invalidate()
         watchdog = Timer.scheduledTimer(withTimeInterval: Self.watchdogInterval, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.tick() }
         }
-        return true
+    }
+
+    /// Nothing is seen while the display sleeps, so the watchdog stops; display wake runs `resync()`
+    /// through the controller and the watchdog starts again.
+    private func observeDisplaySleep() {
+        guard sleepObservers.isEmpty else { return }
+        let center = NSWorkspace.shared.notificationCenter
+        sleepObservers = [
+            center.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in
+                    self?.watchdog?.invalidate()
+                    self?.watchdog = nil
+                }
+            },
+            center.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in
+                    guard let self, self.isPresented, self.watchdog == nil else { return }
+                    self.startWatchdog()
+                }
+            },
+        ]
     }
 
     func dismiss(animated: Bool) {
@@ -86,6 +117,8 @@ final class LockScreenPresenter {
         watchdog = nil
         defaultsObserver.map(NotificationCenter.default.removeObserver)
         defaultsObserver = nil
+        sleepObservers.forEach(NSWorkspace.shared.notificationCenter.removeObserver)
+        sleepObservers = []
         viewModel.artworkSceneOpen = false
         EdgeSliderController.shared.hide()
         generation += 1
@@ -109,6 +142,9 @@ final class LockScreenPresenter {
     /// Runs every `watchdogInterval` seconds while presented: refreshes data and repairs the windows.
     func tick() {
         guard isPresented else { return }
+        onWatchdog?()
+        // The session check may have dismissed the cards.
+        guard isPresented else { return }
         viewModel.refresh()
         relayout()
         repairIfNeeded()
@@ -125,7 +161,9 @@ final class LockScreenPresenter {
         let layout = LockScreenLayout.plan(viewModel.inputs, screen: screen.frame)
         let kinds = layout.cards.map(\.kind)
         let scene = viewModel.artworkSceneOpen && viewModel.content.media != nil
-        update(&cardsPanel, frame: scene ? nil : layout.cardsFrame, panelRoot: AnyView(
+        let kindsChanged = kinds != cardKinds
+        cardKinds = kinds
+        update(&cardsPanel, frame: scene ? nil : layout.cardsFrame, rebuild: kindsChanged, panelRoot: AnyView(
             LockCardsHost(model: viewModel, kinds: kinds)))
         update(&statusPanel, frame: scene ? nil : layout.statusRow, panelRoot: AnyView(StatusRowHost(model: viewModel)))
         let lyricsFrame = !scene && viewModel.showsLyrics
@@ -138,8 +176,10 @@ final class LockScreenPresenter {
     /// exact size clips them into a hard-edged dark box.
     static let shadowBleed: CGFloat = 40
 
+    /// The hosts observe the view model themselves, so an existing panel's root view is replaced only
+    /// when `rebuild` says its inputs changed.
     private func update(_ panel: inout LockScreenPanel?, frame content: CGRect?, bleed: CGFloat = shadowBleed,
-                        panelRoot root: AnyView) {
+                        rebuild: Bool = false, panelRoot root: AnyView) {
         guard let content else {
             panel?.orderOut(nil)
             return
@@ -150,7 +190,7 @@ final class LockScreenPresenter {
             let created = LockScreenPanel(frame: frame)
             created.contentView = LockScreenHostingView(rootView: panelRoot)
             panel = created
-        } else if let host = panel?.contentView as? NSHostingView<AnyView> {
+        } else if rebuild, let host = panel?.contentView as? NSHostingView<AnyView> {
             host.rootView = panelRoot
         }
         guard let panel else { return }
@@ -206,6 +246,7 @@ final class LockScreenPresenter {
         statusPanel = nil
         lyricsPanel = nil
         artworkPanel = nil
+        cardKinds = nil
         bridge.teardown()
     }
 }

@@ -19,6 +19,8 @@ final class EdgeSliderController: ObservableObject {
     private var session = EdgeSliderSession()
     private var panel: LockScreenPanel?
     private var hideTimer: Timer?
+    /// Bumped by every show and hide, so a fade that finishes after a new press leaves the panel up.
+    private var fadeGeneration = 0
     private var settings: AppSettings { .shared }
 
     /// Whether a key press should be shown as an edge slider instead of the notch HUD.
@@ -39,6 +41,7 @@ final class EdgeSliderController: ObservableObject {
 
     func hide() {
         hideTimer?.invalidate()
+        fadeGeneration += 1
         panel?.orderOut(nil)
     }
 
@@ -56,9 +59,20 @@ final class EdgeSliderController: ObservableObject {
         guard let panel else { return }
         if panel.frame != frame { panel.setFrame(frame, display: true) }
         panel.level = lockBridge == nil ? .statusBar : LockScreenPanel.desiredLevel
-        panel.alphaValue = 1
+        cancelFade()
         panel.orderFrontRegardless()
         if let lockBridge { _ = lockBridge.delegate(panel) }
+    }
+
+    /// Stops a running fade-out: its completion no longer hides the panel, and the alpha goes back to 1
+    /// through the animator, so the running fade is replaced instead of finishing at 0.
+    private func cancelFade() {
+        fadeGeneration += 1
+        guard let panel else { return }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0
+            panel.animator().alphaValue = 1
+        }
     }
 
     private func scheduleHide() {
@@ -70,13 +84,20 @@ final class EdgeSliderController: ObservableObject {
 
     private func fadeOut() {
         guard let panel else { return }
+        let token = fadeGeneration
         NSAnimationContext.runAnimationGroup({ $0.duration = 0.25; panel.animator().alphaValue = 0 },
-                                             completionHandler: { Task { @MainActor in panel.orderOut(nil) } })
+                                             completionHandler: { [weak self] in
+            Task { @MainActor in
+                guard self?.fadeGeneration == token else { return }
+                panel.orderOut(nil)
+            }
+        })
     }
 
     /// Slider dragged by the user.
     fileprivate func dragged(_ value: Double) {
         level = value
+        cancelFade()
         switch kind {
         case .volume: _ = SystemVolumeControl.setLevel(value)
         case .brightness: _ = DisplayBrightnessControl.shared.setLevel(value, display: DisplayBrightnessControl.targetDisplay())
