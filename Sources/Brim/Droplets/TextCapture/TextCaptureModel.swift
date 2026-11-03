@@ -43,6 +43,10 @@ final class TextCaptureModel: ObservableObject {
       // Without it the selection tool returns only the wallpaper, which reads as "no text found".
       needsScreenAccess = true
       notice = nil
+      // The hint above lives in the Text Capture view, which a hotkey press never shows.
+      IslandFlashCenter.shared.show(
+        "Allow Screen Recording for Text Capture", symbol: "text.viewfinder", tint: .orange,
+        detail: "System Settings > Privacy & Security > Screen Recording")
       _ = CGRequestScreenCaptureAccess()
       return
     }
