@@ -162,7 +162,9 @@ final class LockScreenPresenter {
         let kinds = layout.cards.map(\.kind)
         let scene = viewModel.artworkSceneOpen && viewModel.content.media != nil
         let kindsChanged = kinds != cardKinds
-        cardKinds = kinds
+        // `cardKinds` is what the cards root was built with. While the scene hides the panel it is not
+        // rebuilt, so forget the kinds: closing the scene then rebuilds with the current ones.
+        cardKinds = scene ? nil : kinds
         update(&cardsPanel, frame: scene ? nil : layout.cardsFrame, rebuild: kindsChanged, panelRoot: AnyView(
             LockCardsHost(model: viewModel, kinds: kinds)))
         update(&statusPanel, frame: scene ? nil : layout.statusRow, panelRoot: AnyView(StatusRowHost(model: viewModel)))
