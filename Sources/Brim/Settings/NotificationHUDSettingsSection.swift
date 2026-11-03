@@ -31,7 +31,7 @@ struct NotificationHUDSettingsSection: View {
           .onChange(of: showBody) { _, value in commit { $0.notificationHUDShowBody = value } }
         Toggle("Hide while screen sharing", isOn: $hideWhileSharing)
           .onChange(of: hideWhileSharing) { _, value in commit { $0.notificationHUDHideWhileSharing = value } }
-        Stepper("Stay for \(Int(duration)) seconds", value: $duration, in: 2...20)
+        Stepper(L10n.tr("Stay for %lld seconds", Int(duration)), value: $duration, in: 2...20)
           .onChange(of: duration) { _, value in commit { $0.notificationHUDDuration = value } }
         Toggle(isOn: $fallback) {
           Text("Read the notification database instead (Full Disk Access)")

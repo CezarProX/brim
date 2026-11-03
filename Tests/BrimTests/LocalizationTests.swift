@@ -194,6 +194,25 @@ struct LocalizationTests {
     }
   }
 
+  @Test func romanianPutsDeBetweenTwentyOrMoreAndTheNoun() throws {
+    #expect([0, 1, 2, 19, 101, 119, 1_015].allSatisfy { !L10n.takesDe($0) })
+    #expect([20, 25, 99, 100, 120, 500, 1_000, 200_000].allSatisfy(L10n.takesDe))
+    let ro = try #require(Tables.bundle("ro"))
+    L10n.$bundle.withValue(ro) {
+      #expect(L10n.tr("You have %lld notes. Delete one to make room for a new note.", 500).hasPrefix("Ai 500 de note."))
+      #expect(L10n.tr("%lld files", 3) == "3 fișiere")
+      #expect(L10n.tr("%lld files", 20) == "20 de fișiere")
+      #expect(L10n.tr("%lld files", 101) == "101 fișiere")
+      // Positional arguments, and an earlier "de" that is not about the count.
+      #expect(L10n.tr("%@ wants to send %lld files", "Ana", 40) == "Ana vrea să trimită 40 de fișiere")
+      #expect(L10n.tr("%@ wants to send %lld files", "Ana", 4) == "Ana vrea să trimită 4 fișiere")
+      #expect(L10n.tr("Copied %lld times", 3) == "Copiat de 3 ori")
+      #expect(L10n.tr("Copied %lld times", 30) == "Copiat de 30 de ori")
+    }
+    // English has no "de" to drop.
+    #expect(L10n.fittingCounts("%lld files", [3]) == "%lld files")
+  }
+
   @Test func languageChoiceMapsToAppleLanguages() {
     #expect(AppLanguage.system.appleLanguages == nil)
     #expect(AppLanguage.romanian.appleLanguages == ["ro"])

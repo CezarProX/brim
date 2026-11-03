@@ -186,7 +186,7 @@ struct ClipboardCard<Preview: View>: View {
       if let copies = item.clipboardEntry?.copies {
         Label("\(copies)", systemImage: "line.3.horizontal")
           .labelStyle(.titleAndIcon).monospacedDigit()
-          .help(copies == 1 ? "Copied once" : "Copied \(copies) times")
+          .help(copies == 1 ? "Copied once" : L10n.tr("Copied %lld times", copies))
       }
     }
     .font(IslandFont.caption).foregroundStyle(IslandInk.secondary)

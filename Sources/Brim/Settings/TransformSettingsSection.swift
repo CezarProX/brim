@@ -132,7 +132,7 @@ struct TransformSettingsSection: View {
         .onChange(of: switcher) { _, value in AppSettings.shared.floatingTraySwitcher = value }
       Picker("Hide empty trays", selection: $autoHide) {
         Text("Never").tag(0)
-        ForEach([3, 5, 10, 30], id: \.self) { Text("After \($0) seconds").tag($0) }
+        ForEach([3, 5, 10, 30], id: \.self) { Text(L10n.tr("After %lld seconds", $0)).tag($0) }
       }
       .onChange(of: autoHide) { _, value in
         AppSettings.shared.floatingTrayAutoHideSeconds = value
