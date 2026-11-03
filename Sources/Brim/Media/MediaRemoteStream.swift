@@ -64,11 +64,15 @@ extension MediaRemoteStreamMessage.Payload {
 
     func snapshot(source: NowPlayingSource, previous: NowPlayingSnapshot?) -> NowPlayingSnapshot {
         let sameSong = previous.map { $0.source == source && $0.title == title && $0.artist == artist } ?? false
+        // MediaRemote carries none of these: shuffle and repeat are the player's own state, so they
+        // survive a new song from the same player; the heart belongs to the song. Polls refresh them.
+        let samePlayer = previous?.source == source
         var snapshot = NowPlayingSnapshot(
             source: source, title: title, artist: artist, album: album, duration: duration,
             position: elapsed, isPlaying: isPlaying, artworkData: artwork,
-            isFavorite: sameSong ? previous?.isFavorite : nil, isShuffling: sameSong ? previous?.isShuffling : nil)
+            isFavorite: sameSong ? previous?.isFavorite : nil, isShuffling: samePlayer ? previous?.isShuffling : nil)
         snapshot.playbackRate = rate
+        if samePlayer { snapshot.repeatMode = previous?.repeatMode }
         if sameSong {
             snapshot.pageURL = previous?.pageURL
             snapshot.artistURL = previous?.artistURL

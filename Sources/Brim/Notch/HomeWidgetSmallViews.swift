@@ -191,8 +191,9 @@ struct HomeNotesSmallWidget: View {
   }
 
   private func open(_ note: IslandNote?) {
-    let target = note ?? model.create()
-    NotesWindowController.shared.show(noteID: target.id)
+    // At the note limit no new note is made; the window opens on the latest one and says why.
+    let target = note ?? model.create() ?? model.notes.first
+    NotesWindowController.shared.show(noteID: target?.id)
     NotchShelfController.shared.dismissShelf()
   }
 }

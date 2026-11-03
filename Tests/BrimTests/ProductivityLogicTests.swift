@@ -259,6 +259,44 @@ struct NotesLogicTests {
     #expect(NotesModel.ordered([a, b]).first == b)
   }
 
+  @MainActor @Test func unreadableNotesFileIsKeptAsideNotOverwritten() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("notes-unreadable-\(UUID())")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let broken = Data("[{\"id\": broken".utf8)
+    try broken.write(to: dir.appendingPathComponent("notes.json"))
+
+    let model = NotesModel(directory: dir)
+    #expect(model.notes.isEmpty)
+    #expect(model.errorMessage != nil)
+    _ = model.create()
+
+    let kept = try FileManager.default.contentsOfDirectory(atPath: dir.path).filter { $0.hasPrefix("notes-unreadable-") }
+    #expect(kept.count == 1)
+    #expect(try Data(contentsOf: dir.appendingPathComponent(kept[0])) == broken)
+  }
+
+  @MainActor @Test func notesAtTheLimitAreNeverDeletedToMakeRoom() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("notes-limit-\(UUID())")
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let full = (0..<NotesModel.maximumNotes).map { IslandNote(id: UUID(), text: "note \($0)", edited: .now) }
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    try JSONEncoder().encode(full).write(to: dir.appendingPathComponent("notes.json"))
+
+    let model = NotesModel(directory: dir)
+    #expect(model.create() == nil)
+    #expect(model.notes.count == NotesModel.maximumNotes)
+    #expect(model.errorMessage != nil)
+    model.merge([IslandNote(id: UUID(), text: "imported", edited: .now)])
+    #expect(Set(model.notes.map(\.id)) == Set(full.map(\.id)))
+
+    // An empty note makes room for a new one; nothing with text is lost.
+    model.update(full[3].id, text: "")
+    #expect(model.create() != nil)
+    #expect(model.notes.count == NotesModel.maximumNotes)
+    #expect(model.notes.filter { !$0.text.isEmpty }.count == NotesModel.maximumNotes - 1)
+  }
+
   @Test func oldNotesDecodeWithoutPinField() throws {
     let json = #"[{"id":"\#(UUID().uuidString)","text":"hi","edited":0}]"#
     let notes = try JSONDecoder().decode([IslandNote].self, from: Data(json.utf8))

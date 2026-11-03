@@ -114,7 +114,9 @@ final class MCPAppService {
   private func notes(_ args: [String: Any]) -> MCPToolOutcome {
     let model = NotesModel.shared
     if let text = args["add_text"] as? String, !text.isEmpty {
-      let note = model.create()
+      guard let note = model.create() else {
+        return MCPToolOutcome(text: model.errorMessage ?? "The note couldn’t be added.", isError: true)
+      }
       model.update(note.id, text: text)
       return MCPToolOutcome(text: "Added a note.")
     }

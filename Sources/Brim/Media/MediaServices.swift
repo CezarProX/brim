@@ -13,8 +13,9 @@ final class MediaServices {
     guard !started else { return }
     let nowPlaying = nowPlaying ?? .shared
     started = true
+    // @Published sends in willSet: the property still holds the old song here, so use the sent one.
     nowPlaying.$track
-      .sink { [weak self] _ in self?.sync(nowPlaying) }
+      .sink { [weak self] track in self?.sync(nowPlaying, track: track) }
       .store(in: &cancellables)
     NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
       .debounce(for: .milliseconds(250), scheduler: RunLoop.main)
@@ -32,8 +33,11 @@ final class MediaServices {
   /// Settings changes call this too (the Media section does after toggling).
   func sync(_ model: NowPlayingModel? = nil) {
     let nowPlaying = model ?? .shared
+    sync(nowPlaying, track: nowPlaying.track)
+  }
+
+  private func sync(_ nowPlaying: NowPlayingModel, track: NowPlayingTrack?) {
     let settings = AppSettings.shared
-    let track = nowPlaying.track
     LiveAudioMonitor.shared.update(
       bundleID: track?.snapshot.source.bundleID, isPlaying: track?.isPlaying == true,
       enabled: settings.liveVisualizerEnabled)

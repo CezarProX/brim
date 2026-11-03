@@ -105,6 +105,9 @@ struct NotesWindowView: View {
         TextField("Search", text: $query).textFieldStyle(.plain).font(.system(size: 12)).focused($searchFocused)
       }
       .padding(.horizontal, 8).frame(height: 26).glassCard(radius: 7)
+      if let error = notes.errorMessage {
+        Text(error).font(.system(size: 11)).foregroundStyle(.orange).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+      }
       ScrollView {
         LazyVStack(alignment: .leading, spacing: 2) {
           ForEach(shown) { note in row(note) }

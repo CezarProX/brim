@@ -25,6 +25,25 @@ struct PomodoroTimerTests {
     #expect(model.remaining(at: focusEnd.addingTimeInterval(5 * 60)) == 25 * 60)
   }
 
+  @Test func wakingFromSleepEndsOnePhaseInsteadOfReplayingEveryMissedOne() {
+    let counts = HookCounts()
+    let model = FocusTimerModel(
+      flashes: nil, hooks: .init(sessionCompleted: { _ in counts.sessions += 1 }, phaseEnded: { counts.chimes += 1 }))
+    defer { model.stop() }
+    let start = Date(timeIntervalSinceReferenceDate: 1_000)
+    model.startPomodoro(focusMinutes: 25, breakMinutes: 5, now: start)
+
+    // The lid stayed closed for eight hours; the 1 s ticker fires a few times after wake.
+    let wake = start.addingTimeInterval(8 * 3600)
+    for second in 0..<20 { model.tick(now: wake.addingTimeInterval(TimeInterval(second))) }
+
+    #expect(counts.sessions == 1)
+    #expect(counts.chimes == 1)
+    #expect(model.completedSessions == 1)
+    #expect(model.phase == .rest)
+    #expect(model.remaining(at: wake) == 5 * 60)
+  }
+
   @Test func plainTimerAcceptsLongDurationsFromTheDial() {
     let model = FocusTimerModel(flashes: nil)
     defer { model.stop() }
@@ -48,4 +67,10 @@ struct TimerDialMathTests {
     #expect(TimerDialMath.label(minutes: 25) == "25:00")
     #expect(TimerDialMath.label(minutes: 290) == "4:50:00")
   }
+}
+
+@MainActor
+private final class HookCounts {
+  var sessions = 0
+  var chimes = 0
 }

@@ -14,7 +14,8 @@ final class MeetingHotkey {
   @discardableResult
   func register(settings: AppSettings = .shared) -> Bool {
     unregister()
-    guard settings.muteAllMicsHotkeyEnabled else { return false }
+    // A removed shortcut is saved as key 0 (the A key) with no modifiers: never register that as a hotkey.
+    guard settings.muteAllMicsHotkeyEnabled, settings.muteAllMicsModifiers != 0 else { return false }
     installHandlerIfNeeded()
     var ref: EventHotKeyRef?
     let status = RegisterEventHotKey(

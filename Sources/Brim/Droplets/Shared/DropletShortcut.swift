@@ -41,7 +41,7 @@ enum DropletID: UInt32, CaseIterable, Sendable {
 @MainActor
 final class DropletHotkeyCenter {
   static let shared = DropletHotkeyCenter()
-  fileprivate static let signature = OSType(0x51_53_44_52)  // "QSDR"
+  nonisolated static let signature = OSType(0x51_53_44_52)  // "QSDR"
 
   private var refs: [UInt32: EventHotKeyRef] = [:]
   private var handlers: [UInt32: () -> Void] = [:]

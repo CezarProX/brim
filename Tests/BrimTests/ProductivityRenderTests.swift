@@ -87,9 +87,9 @@ struct ProductivityRenderTests {
   @Test func notesPanel() async throws {
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent("notes-render-\(UUID())")
     let notes = NotesModel(directory: dir)
-    let a = notes.create()
+    let a = notes.create()!
     notes.update(a.id, text: "# Launch checklist\n- [x] Draft copy\n- [ ] **Record** the demo\n> ship Friday\nSee `notes.md` and *italics*")
-    let b = notes.create()
+    let b = notes.create()!
     notes.update(b.id, text: "Groceries\nmilk, eggs")
     notes.togglePin(b.id)
     notes.selectedID = a.id

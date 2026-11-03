@@ -40,8 +40,10 @@ struct IslandNote: Codable, Identifiable, Equatable {
 @MainActor
 final class NotesModel: ObservableObject {
   static let shared = NotesModel()
-  static let maximumNotes = 50
-  static let maximumLength = 20_000
+  static let maximumNotes = 500
+  static let maximumLength = 200_000
+  /// A notes file larger than this is not loaded (it is kept aside, never overwritten).
+  static let maximumFileBytes = 64_000_000
   @Published private(set) var notes: [IslandNote] = []
   @Published var selectedID: UUID?
   @Published private(set) var errorMessage: String?
@@ -53,20 +55,44 @@ final class NotesModel: ObservableObject {
       ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
       .appendingPathComponent("Brim", isDirectory: true)
     url = folder.appendingPathComponent("notes.json")
-    if let data = try? Data(contentsOf: url), data.count < 5_000_000,
-      let decoded = try? JSONDecoder().decode([IslandNote].self, from: data)
-    {
-      notes = Array(decoded.prefix(Self.maximumNotes))
+    if let data = try? Data(contentsOf: url) {
+      if data.count <= Self.maximumFileBytes, let decoded = try? JSONDecoder().decode([IslandNote].self, from: data) {
+        notes = decoded
+      } else {
+        keepUnreadableFile()
+      }
     }
     selectedID = notes.first?.id
   }
 
+  /// An unreadable notes file is moved aside, so the next save can't replace the only copy.
+  private func keepUnreadableFile() {
+    let stamp = Int(Date().timeIntervalSince1970)
+    let aside = url.deletingLastPathComponent().appendingPathComponent("notes-unreadable-\(stamp).json")
+    do {
+      try FileManager.default.moveItem(at: url, to: aside)
+      errorMessage = "Your notes file couldn’t be read. It was kept as \(aside.lastPathComponent)."
+    } catch {
+      errorMessage = "Your notes file couldn’t be read. \(error.localizedDescription)"
+    }
+  }
+
   var selected: IslandNote? { notes.first { $0.id == selectedID } }
 
+  /// A new empty note on top. At the limit an empty note makes room; otherwise nothing is deleted
+  /// and nil is returned with an explanation in `errorMessage`.
   @discardableResult
-  func create(now: Date = .now) -> IslandNote {
+  func create(now: Date = .now) -> IslandNote? {
+    var existing = notes
+    if existing.count >= Self.maximumNotes {
+      guard let empty = existing.lastIndex(where: { !$0.pinned && $0.text.isEmpty }) else {
+        errorMessage = "You have \(Self.maximumNotes) notes. Delete one to make room for a new note."
+        return nil
+      }
+      existing.remove(at: empty)
+    }
     let note = IslandNote(id: UUID(), text: "", edited: now)
-    save(Self.ordered(Array(([note] + notes).prefix(Self.maximumNotes))))
+    save(Self.ordered([note] + existing))
     selectedID = note.id
     return note
   }
@@ -81,6 +107,9 @@ final class NotesModel: ObservableObject {
     // The note being edited floats to the top of its group, like the Notes app.
     next.remove(at: index)
     save(Self.ordered([note] + next))
+    if text.count > Self.maximumLength {
+      errorMessage = "A note can hold up to \(Self.maximumLength.formatted()) characters. The text after that wasn’t saved."
+    }
   }
 
   func togglePin(_ id: UUID) {
@@ -98,8 +127,11 @@ final class NotesModel: ObservableObject {
   }
 
   /// Imports notes from elsewhere (Apple Notes), skipping ones already mirrored.
+  /// Existing notes are never dropped to make room; imports past the limit are skipped.
   func merge(_ incoming: [IslandNote]) {
-    save(Self.ordered(Array((incoming + notes).prefix(Self.maximumNotes))))
+    let room = max(0, Self.maximumNotes - notes.count)
+    if incoming.count > room { errorMessage = "Some notes weren’t imported: the limit is \(Self.maximumNotes) notes." }
+    save(Self.ordered(Array(incoming.prefix(room)) + notes))
   }
 
   /// Pinned notes first; the rest keep their order.

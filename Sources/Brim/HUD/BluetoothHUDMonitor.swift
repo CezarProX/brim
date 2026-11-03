@@ -41,6 +41,16 @@ enum BluetoothHUDRules {
     return events
   }
 
+  /// The accessories in a `system_profiler SPBluetoothDataType -json` report, or nil when there is no
+  /// report (timeout, spawn failure, other output): that is no reading, not "everything disconnected".
+  static func devices(fromReport data: Data?) -> [Device]? {
+    guard let data, data.count <= 1_048_576,
+      let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+      root["SPBluetoothDataType"] is [[String: Any]]
+    else { return nil }
+    return devices(from: BluetoothBatteryProbe.decode(data))
+  }
+
   /// Collapses the probe's per-part readings (left, right, case) into one entry per accessory.
   static func devices(from batteries: [DeviceBattery]) -> [Device] {
     var order: [String] = []
@@ -138,10 +148,11 @@ final class BluetoothHUDMonitor {
       let data = BluetoothBatteryProbe.boundedOutput(
         executable: "/usr/sbin/system_profiler",
         arguments: ["SPBluetoothDataType", "-json", "-detailLevel", "basic", "-timeout", "4"], timeout: 5)
-      let devices = BluetoothHUDRules.devices(from: data.map(BluetoothBatteryProbe.decode) ?? [])
+      let devices = BluetoothHUDRules.devices(fromReport: data)
       await MainActor.run { [weak self] in
         self?.polling = false
-        self?.apply(devices)
+        // A failed read keeps the last known devices instead of announcing every one as disconnected.
+        if let devices { self?.apply(devices) }
         if let data { AirPodsModeMonitor.shared.ingest(data) }
       }
     }

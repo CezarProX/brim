@@ -459,9 +459,11 @@ final class NowPlayingModel: ObservableObject {
         return task
     }
 
-    /// One quick confirmation read after a control, for when no stream event will report it.
+    /// One quick confirmation read after a control, for when no stream event will report it. The stream
+    /// never carries favorite, shuffle or repeat, so those are read back even while it is alive.
     private func nudgeRefresh() {
-        guard !streamAlive else { return }
+        let streamCannotConfirm = overlay.favorite != nil || overlay.shuffle != nil || overlay.repeatMode != nil
+        guard !streamAlive || streamCannotConfirm else { return }
         nudgeTask?.cancel()
         nudgeTask = Task { [weak self] in
             for delay in [0.25, 0.6] as [Double] {

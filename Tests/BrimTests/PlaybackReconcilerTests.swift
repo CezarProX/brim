@@ -420,6 +420,42 @@ struct StreamIngestTests {
         #expect(model.track?.position(at: now.addingTimeInterval(30)) == 31)
     }
 
+    @Test func streamEventsKeepThePlayersRepeatAndShuffleState() {
+        var previous = NowPlayingSnapshot(source: .music, title: "Song", artist: "Artist", album: "Album",
+            duration: 200, position: 30, isPlaying: true, isFavorite: true, isShuffling: true)
+        previous.repeatMode = .all
+        guard case .nowPlaying(let same) = payload(playing: false, at: Date()),
+              case .nowPlaying(let next) = payload(playing: true, title: "Next", at: Date()) else { return }
+        let paused = same.snapshot(source: .music, previous: previous)
+        #expect(paused.repeatMode == .all)
+        #expect(paused.isShuffling == true)
+        #expect(paused.isFavorite == true)
+        // Repeat and shuffle belong to the player, so a new song keeps them; the heart is per song.
+        let changed = next.snapshot(source: .music, previous: previous)
+        #expect(changed.repeatMode == .all)
+        #expect(changed.isShuffling == true)
+        #expect(changed.isFavorite == nil)
+    }
+
+    @Test func aFavoriteTapIsConfirmedByAReadWhileTheStreamIsAlive() async throws {
+        let provider = StubNowPlayingProvider()
+        let model = NowPlayingModel(provider: provider, enabledSources: [.music], stream: nil)
+        await provider.set([NowPlayingSnapshot(source: .music, title: "Song", artist: "Artist", album: "Album",
+            duration: 200, position: 31, isPlaying: true, isFavorite: false)])
+        // A new song in the stream triggers one read, which brings the heart.
+        model.handleStream(payload(playing: true, at: Date()))
+        for _ in 0..<100 where model.track?.snapshot.isFavorite == nil { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(model.track?.snapshot.isFavorite == false)
+
+        // The player takes the heart; the stream never reports favorites, so only a read can confirm it.
+        await provider.set([NowPlayingSnapshot(source: .music, title: "Song", artist: "Artist", album: "Album",
+            duration: 200, position: 32, isPlaying: true, isFavorite: true)])
+        await model.command(.setFavorite(true))?.value
+        try await Task.sleep(for: .seconds(2))
+        #expect(model.track?.snapshot.isFavorite == true)
+        model.stop()
+    }
+
     @Test func aPollWithoutCoverKeepsTheCoverTheStreamDelivered() async throws {
         let bitmap = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 2, pixelsHigh: 2,
             bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,

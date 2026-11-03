@@ -277,6 +277,16 @@ struct DriveAndBluetoothRulesTests {
     #expect(BluetoothHUDRules.events(previous: [pods], current: [low]) == [.lowBattery(name: "Pods", percent: 18)])
     #expect(BluetoothHUDRules.events(previous: [low], current: [low]).isEmpty)
   }
+
+  @Test func aFailedBluetoothReadIsNotAnEmptyDeviceList() {
+    // system_profiler timed out, or printed something that isn't its report: no reading at all.
+    #expect(BluetoothHUDRules.devices(fromReport: nil) == nil)
+    #expect(BluetoothHUDRules.devices(fromReport: Data("garbage".utf8)) == nil)
+    #expect(BluetoothHUDRules.devices(fromReport: Data(#"{"other":[]}"#.utf8)) == nil)
+    // A real report with nothing connected is an empty list, so disconnects still show.
+    let empty = Data(#"{"SPBluetoothDataType":[{"controller_properties":{}}]}"#.utf8)
+    #expect(BluetoothHUDRules.devices(fromReport: empty) == [])
+  }
 }
 
 struct HUDSettingsTests {

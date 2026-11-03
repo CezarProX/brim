@@ -64,6 +64,9 @@ private struct NotesIslandPane: View {
         AppSearchField(text: $query)
         AppIconButton(symbol: "square.and.pencil", label: "New note", tint: tint) { query = ""; notes.create() }
       }
+      if let error = notes.errorMessage {
+        Text(error).font(IslandFont.label).foregroundStyle(.orange).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+      }
       let shown = NotesModel.filter(notes.notes, query: query)
       ScrollView {
         LazyVStack(alignment: .leading, spacing: 2) {

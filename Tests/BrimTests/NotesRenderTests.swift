@@ -24,10 +24,10 @@ struct NotesRenderTests {
   private func store() -> (NotesModel, URL) {
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent("notes-surface-\(UUID())")
     let notes = NotesModel(directory: dir)
-    let other = notes.create()
+    let other = notes.create()!
     notes.update(other.id, text: "Groceries\nmilk, eggs")
     notes.togglePin(other.id)
-    let main = notes.create()
+    let main = notes.create()!
     notes.update(main.id, text: Self.sample)
     notes.selectedID = main.id
     return (notes, dir)

@@ -3,9 +3,11 @@ import Foundation
 
 /// A global shortcut owned by a Droplet. Uses Carbon hot keys with its own signature so it
 /// coexists with `HotkeyManager`; a clash with another app leaves it unregistered.
+/// Its ids count from 1 like `DropletHotkeyCenter`'s, so the two must never share a signature:
+/// each handler would take the other's presses and fire its own action with the same id.
 @MainActor
 final class DropletHotkey {
-  private static let signature = OSType(0x51_53_44_52)  // "QSDR"
+  nonisolated static let signature = OSType(0x51_53_44_4B)  // "QSDK"
   private static var nextID: UInt32 = 1
   private static var handlers: [UInt32: () -> Void] = [:]
   private static var handlerRef: EventHandlerRef?
@@ -60,7 +62,7 @@ private func dropletHotKeyHandler(
   let status = GetEventParameter(
     event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil,
     MemoryLayout<EventHotKeyID>.size, nil, &pressed)
-  guard status == noErr, pressed.signature == OSType(0x51_53_44_52) else {
+  guard status == noErr, pressed.signature == DropletHotkey.signature else {
     return OSStatus(eventNotHandledErr)
   }
   let id = pressed.id

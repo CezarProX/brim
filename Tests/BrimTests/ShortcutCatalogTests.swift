@@ -13,6 +13,20 @@ struct ShortcutCatalogTests {
     return AppSettings(defaults: defaults)
   }
 
+  @Test func dropletHotkeySystemsNeverShareACarbonSignature() {
+    // Both number their ids from 1; a shared signature made each fire the other's shortcuts.
+    #expect(DropletHotkey.signature != DropletHotkeyCenter.signature)
+  }
+
+  @Test func aRemovedMuteShortcutIsNotRegisteredAsTheAKey() {
+    let settings = isolated()
+    settings.muteAllMicsHotkeyEnabled = true
+    settings.muteAllMicsKeyCode = 0
+    settings.muteAllMicsModifiers = 0
+    #expect(!MeetingHotkey.shared.register(settings: settings))
+    MeetingHotkey.shared.unregister()
+  }
+
   @Test func defaultsAreUniqueAndValid() {
     let all = Dictionary(uniqueKeysWithValues: ShortcutID.allCases.map { ($0, ShortcutCatalog.defaultBinding($0)) })
     #expect(ShortcutCatalog.duplicates(in: all).isEmpty)

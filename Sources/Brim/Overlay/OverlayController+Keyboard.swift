@@ -23,8 +23,14 @@ extension OverlayController {
     /// further).
     func handleKeyEvent(_ event: NSEvent) -> Bool {
         guard event.type == .keyDown else { return false }
+        let keyCode = Int(event.keyCode)
+        // While a text mark is being typed, the field owns every key but Esc and Return:
+        // Backspace fixes a typo instead of deleting the mark, ⌘C/⌘Z/⌘A act on the text.
+        if session?.isEditingText == true, ![kVKEscape, kVKReturn, kVKKeypadEnter].contains(keyCode) {
+            return false
+        }
 
-        switch Int(event.keyCode) {
+        switch keyCode {
         case kVKEscape:
             // Esc is the one shortcut that acts even with no selection.
             if session?.isEditingText == true {

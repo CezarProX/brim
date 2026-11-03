@@ -872,6 +872,9 @@ final class NotchShelfController: NSObject {
             p.expandedForNotification = p.geometry.route == .notification && p.selectedActivity == nil
                 && !p.isShowingLibrary && !p.isShowingActivities && !p.isShowingCalendar && p.convertURLs.isEmpty
             p.restorePage(surface.lastNavigation, closedOnMusic: p.geometry.route == .activity(.music))
+            // A widget a plain hover brings back (Termi-Notch, Launcher…) waits for a click before it takes
+            // the keyboard: a hover must never steal keystrokes or pin the island open. Shortcuts still focus.
+            if !surface.pinnedOpen { surface.focusedWidget = p.navigation.openedWidget }
         }
         (surface.panel as? IslandPanel)?.keyAllowed = expanded
         withAnimation(animation, completionCriteria: .removed) {

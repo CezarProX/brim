@@ -122,7 +122,10 @@ final class FocusTimerModel: ObservableObject {
       }
       hooks.phaseEnded()
       phase = phase == .focus ? .rest : .focus
-      begin(phase == .focus ? focusLength : restLength, now: deadline)
+      let length = phase == .focus ? focusLength : restLength
+      // Back-to-back phases chain from the old deadline so they keep time. After a sleep longer than the
+      // next phase, start it from now: replaying every missed phase would chime and log sessions per tick.
+      begin(length, now: now.timeIntervalSince(deadline) >= length ? now : deadline)
       if !autoStartNext() { holdForPlay() }
       flashes?.show(
         phase == .rest ? "Break time" : "Back to focus", symbol: phase == .rest ? "cup.and.saucer.fill" : "hourglass",

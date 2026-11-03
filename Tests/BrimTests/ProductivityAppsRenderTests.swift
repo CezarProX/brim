@@ -77,8 +77,8 @@ struct ProductivityAppsRenderTests {
     let empty = NotesModel(directory: tempDir())
     try await render(.notes, "notes-empty") { NotesPanelView(notes: empty, obsidian: ObsidianModel(vaultPath: nil, obsidianConfig: nil), mode: .notes) }
     let model = NotesModel(directory: tempDir())
-    let a = model.create(); model.update(a.id, text: "Groceries\nmilk, eggs"); model.togglePin(a.id)
-    let b = model.create(); model.update(b.id, text: "# Launch checklist\nShip **Friday** with care.\n\n- [x] Draft copy\n- [ ] Record the demo\n- plain bullet")
+    let a = model.create()!; model.update(a.id, text: "Groceries\nmilk, eggs"); model.togglePin(a.id)
+    let b = model.create()!; model.update(b.id, text: "# Launch checklist\nShip **Friday** with care.\n\n- [x] Draft copy\n- [ ] Record the demo\n- plain bullet")
     model.selectedID = b.id
     try await render(.notes, "notes-working") { NotesPanelView(notes: model, obsidian: ObsidianModel(vaultPath: nil, obsidianConfig: nil), mode: .notes) }
   }
