@@ -23,7 +23,14 @@ final class LiveThumbnailServices: ThumbnailServices {
   }
 
   func save(_ image: NSImage) async -> Bool {
-    await ThumbnailSaver.save(image) != nil
+    let onDesktop = ThumbnailSaver.chosenFolderIsMissing()
+    guard await ThumbnailSaver.save(image) != nil else { return false }
+    // The card says "Saved"; say where, so the user doesn't look in the usual folder for nothing.
+    if onDesktop {
+      IslandFlashCenter.shared.show(L10n.tr("Your save folder isn’t available, so this was saved to the Desktop"),
+                                    symbol: "folder.badge.questionmark", tint: .orange)
+    }
+    return true
   }
 
   /// Same contract as editing from the island: edits come back to Captures as a new entry.

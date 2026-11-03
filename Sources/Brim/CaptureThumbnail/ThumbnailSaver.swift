@@ -15,6 +15,11 @@ enum ThumbnailSaver {
       ?? files.homeDirectoryForCurrentUser.appendingPathComponent("Desktop", isDirectory: true)
   }
 
+  /// A folder was chosen but is gone, so "Save" writes to the Desktop instead and should say so.
+  static func chosenFolderIsMissing(settings: AppSettings = .shared, files: FileManager = .default) -> Bool {
+    settings.defaultSaveFolder.map { !SaveFolder.isAvailable($0, files: files) } ?? false
+  }
+
   /// `base.ext`, then `base 2.ext`, `base 3.ext`… until the name is free.
   static func uniqueURL(in folder: URL, baseName: String, ext: String, files: FileManager = .default) -> URL {
     var candidate = folder.appendingPathComponent(baseName).appendingPathExtension(ext)
@@ -26,6 +31,9 @@ enum ThumbnailSaver {
     return candidate
   }
 
+  /// How many names a save tries when others keep taking them first.
+  private static let maxNameAttempts = 8
+
   /// Writes the image in the default format (encoded off the main thread) and records it in
   /// History. Returns the file, or nil.
   @discardableResult
@@ -35,18 +43,28 @@ enum ThumbnailSaver {
     let settings = AppSettings.shared
     let folder = folder ?? saveFolder()
     let format: ImageEncoder.Format = settings.defaultImageFormat == "jpg" ? .jpg : .png
-    let destination = uniqueURL(in: folder, baseName: AppSettings.defaultFileName(date: date), ext: format.fileExtension)
-    guard destination.deletingLastPathComponent().standardizedFileURL == folder.standardizedFileURL,
-          let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+    let baseName = AppSettings.defaultFileName(date: date)
+    guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
     do {
       try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-      try await ImageEncoder.write(
-        cgImage, format: format,
-        preserveTransparency: settings.preserveTransparency, jpgQuality: settings.jpgQuality,
-        to: destination, options: .withoutOverwriting)
-      let entry = HistoryEntry(kind: .save, fileURL: destination, pixelSize: ImageEncoder.pixelSizeString(of: image))
-      if let record { record(entry) } else { HistoryStore.shared.add(entry) }
-      return destination
+      // The name is picked before the encode finishes, so another save can take it meanwhile:
+      // then the next free name is used rather than failing.
+      for _ in 0..<maxNameAttempts {
+        let destination = uniqueURL(in: folder, baseName: baseName, ext: format.fileExtension)
+        guard destination.deletingLastPathComponent().standardizedFileURL == folder.standardizedFileURL else { return nil }
+        do {
+          try await ImageEncoder.write(
+            cgImage, format: format,
+            preserveTransparency: settings.preserveTransparency, jpgQuality: settings.jpgQuality,
+            to: destination, options: .withoutOverwriting)
+        } catch CocoaError.fileWriteFileExists {
+          continue
+        }
+        let entry = HistoryEntry(kind: .save, fileURL: destination, pixelSize: ImageEncoder.pixelSizeString(of: image))
+        if let record { record(entry) } else { HistoryStore.shared.add(entry) }
+        return destination
+      }
+      throw CocoaError(.fileWriteFileExists)
     } catch {
       NSLog("Brim: couldn't save the capture thumbnail: \(error.localizedDescription)")
       return nil
