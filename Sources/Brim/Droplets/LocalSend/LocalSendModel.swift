@@ -258,14 +258,18 @@ final class LocalSendModel: ObservableObject {
       DispatchQueue.main.async { if NSApp.modalWindow === alert.window { NSApp.abortModal() } }
     }
     return await withTaskCancellationHandler {
-      guard !Task.isCancelled else { return false }
-      let timer = Timer(timeInterval: promptTimeout, repeats: false) { _ in dismiss() }
-      RunLoop.main.add(timer, forMode: .modalPanel)
-      defer { timer.invalidate() }
-      NSApp.activate(ignoringOtherApps: true)
-      return alert.runModal() == .alertFirstButtonReturn
+      runPrompt(alert, dismiss: dismiss)
     } onCancel: {
       dismiss()
     }
+  }
+
+  private static func runPrompt(_ alert: NSAlert, dismiss: @escaping @Sendable () -> Void) -> Bool {
+    guard !Task.isCancelled else { return false }
+    let timer = Timer(timeInterval: promptTimeout, repeats: false) { _ in dismiss() }
+    RunLoop.main.add(timer, forMode: .modalPanel)
+    defer { timer.invalidate() }
+    NSApp.activate(ignoringOtherApps: true)
+    return alert.runModal() == .alertFirstButtonReturn
   }
 }
