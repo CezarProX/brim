@@ -197,8 +197,14 @@ struct AppIcon: View {
     }
   }
 
-  static func icon(for bundleID: String) -> NSImage? {
-    NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID).map { NSWorkspace.shared.icon(forFile: $0.path) }
+  /// Resolved once per app: rows re-render on every refresh, and the Launch Services lookup is not free.
+  @MainActor private static var cache: [String: NSImage] = [:]
+
+  @MainActor static func icon(for bundleID: String) -> NSImage? {
+    if let cached = cache[bundleID] { return cached }
+    let icon = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID).map { NSWorkspace.shared.icon(forFile: $0.path) }
+    if let icon { cache[bundleID] = icon }
+    return icon
   }
 }
 

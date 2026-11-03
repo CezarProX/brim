@@ -69,6 +69,19 @@ final class AudioControlModel: ObservableObject {
     if active { refresh() }
   }
 
+  /// The 2 s poll catches apps starting or stopping sound for the open panel. With it closed, the
+  /// Core Audio listeners (processes appearing, devices changing) are enough to keep taps applied.
+  private func updatePolling() {
+    if isActive, timer == nil {
+      timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+        Task { @MainActor in self?.refresh() }
+      }
+    } else if !isActive {
+      timer?.invalidate()
+      timer = nil
+    }
+  }
+
   /// Re-applies remembered volumes at launch so a saved setting works before the panel is ever opened.
   func start() {
     guard isSupported else { return }
@@ -84,8 +97,11 @@ final class AudioControlModel: ObservableObject {
   }
 
   func refresh() {
-    outputs = directory.devices().filter { $0.isOutput && !$0.isAggregate }
-    defaultOutputUID = directory.defaultDevice(input: false)?.uid
+    // Assigned only on change: every publish re-renders the panel's rows.
+    let devices = directory.devices().filter { $0.isOutput && !$0.isAggregate }
+    if devices != outputs { outputs = devices }
+    let defaultUID = directory.defaultDevice(input: false)?.uid
+    if defaultUID != defaultOutputUID { defaultOutputUID = defaultUID }
     let processes = lister.processes()
     let pinned = Set(adjustments.filter { !$0.value.isNeutral }.keys).union(engine.activeAppIDs)
     let entries = AudioProcessGrouping.entries(
@@ -93,13 +109,14 @@ final class AudioControlModel: ObservableObject {
       includeSystemSounds: settings.audioIncludeSystemSounds,
       excluding: ownBundleID.map { [$0] } ?? [], alwaysInclude: pinned, name: appName)
     let previous = Dictionary(rows.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-    rows = entries.map { entry in
+    let next = entries.map { entry in
       let saved = adjustments[entry.id]
       return AudioAppRow(
         entry: entry, slider: min(saved?.slider ?? 1, maxSlider), muted: saved?.muted ?? false,
         outputUID: saved?.outputUID, error: previous[entry.id]?.error,
         needsPermission: previous[entry.id]?.needsPermission ?? false)
     }
+    if next != rows { rows = next }
     for index in rows.indices {
       // A route that just failed is not retried every poll; it retries when the app's processes change.
       if let old = previous[rows[index].id], old.error != nil,
@@ -173,10 +190,7 @@ final class AudioControlModel: ObservableObject {
   // MARK: Watching
 
   private func startWatching() {
-    guard timer == nil else { return }
-    timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
-      Task { @MainActor in self?.refresh() }
-    }
+    updatePolling()
     guard listeners.isEmpty else { return }
     for selector in [kAudioHardwarePropertyProcessObjectList, kAudioHardwarePropertyDefaultOutputDevice, kAudioHardwarePropertyDevices] {
       var address = CoreAudioProperty.address(selector)
@@ -193,7 +207,7 @@ final class AudioControlModel: ObservableObject {
   }
 
   private func stopWatchingIfIdle() {
-    if engine.activeAppIDs.isEmpty { stopWatching() }
+    if engine.activeAppIDs.isEmpty { stopWatching() } else { updatePolling() }
   }
 
   private func stopWatching() {
