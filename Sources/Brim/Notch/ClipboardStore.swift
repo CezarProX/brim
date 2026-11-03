@@ -175,7 +175,7 @@ final class ClipboardStore: ObservableObject {
     static let shared = ClipboardStore(saveDelay: 1.5)
     /// "No limit" still stops here (and at 100 MB). It matches the ceiling earlier versions used, so an
     /// update never trims a history the user already has.
-    static let unlimitedCount = 100_000
+    nonisolated static let unlimitedCount = 100_000
     @Published private(set) var entries: [ClipboardEntry] = []
     /// True once "No limit" had to drop old unpinned entries to make room; Settings says so.
     @Published private(set) var trimmedForSpace = false
