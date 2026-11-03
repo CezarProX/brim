@@ -3239,3 +3239,6 @@
 "Clear this history?" = "Clear this history?";
 "The list is emptied. Saved files are not deleted, and uploaded links stay online." = "The list is emptied. Saved files are not deleted, and uploaded links stay online.";
 "This file was moved or deleted." = "This file was moved or deleted.";
+
+/* Notch and droplets, fix round 3 */
+"Couldn’t reach lyrics" = "Couldn’t reach lyrics";

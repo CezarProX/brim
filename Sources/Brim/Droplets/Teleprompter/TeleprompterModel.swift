@@ -89,7 +89,7 @@ final class TeleprompterModel: ObservableObject {
     do {
       let data = try Data(contentsOf: url, options: .mappedIfSafe)
       guard data.count <= TeleprompterMath.maxScriptLength * 4 else {
-        loadError = "That file is too large for a script."
+        loadError = L10n.tr("That file is too large for a script.")
         return
       }
       // RTF is offered in the file picker, so read its text instead of its control words.
@@ -97,7 +97,7 @@ final class TeleprompterModel: ObservableObject {
         ? (try? NSAttributedString(data: data, options: [.documentType: NSAttributedString.DocumentType.rtf], documentAttributes: nil))?.string
         : nil
       guard let text = rtf ?? String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) else {
-        loadError = "That file isn’t text."
+        loadError = L10n.tr("That file isn’t text.")
         return
       }
       script = String(text.prefix(TeleprompterMath.maxScriptLength))

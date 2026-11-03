@@ -20,7 +20,7 @@ struct HomeLyricsWidget: View {
     case .ready(let lyrics): synced(lyrics)
     case .loading: message("Finding lyrics…")
     case .none: message("No lyrics")
-    case .unavailable: message("Couldn't reach lyrics")
+    case .unavailable: message("Couldn’t reach lyrics")
     case .off: off
     }
   }

@@ -3239,3 +3239,6 @@
 "Clear this history?" = "Golești acest istoric?";
 "The list is emptied. Saved files are not deleted, and uploaded links stay online." = "Lista se golește. Fișierele salvate nu se șterg, iar linkurile încărcate rămân online.";
 "This file was moved or deleted." = "Fișierul a fost mutat sau șters.";
+
+/* Notch and droplets, fix round 3 */
+"Couldn’t reach lyrics" = "Versurile nu pot fi încărcate";
