@@ -173,9 +173,12 @@ struct ClipboardEntry: Codable, Identifiable, Equatable {
 final class ClipboardStore: ObservableObject {
     /// History writes are coalesced for 1.5 s on the live store; quit flushes them.
     static let shared = ClipboardStore(saveDelay: 1.5)
-    /// "No limit" still stops here, so every save and search stays small.
-    static let unlimitedCount = 5_000
+    /// "No limit" still stops here (and at 100 MB). It matches the ceiling earlier versions used, so an
+    /// update never trims a history the user already has.
+    static let unlimitedCount = 100_000
     @Published private(set) var entries: [ClipboardEntry] = []
+    /// True once "No limit" had to drop old unpinned entries to make room; Settings says so.
+    @Published private(set) var trimmedForSpace = false
     @Published private(set) var errorMessage: String?
     @Published private(set) var isMonitoring = false
 
@@ -227,7 +230,7 @@ final class ClipboardStore: ObservableObject {
     }
 
     init(directory: URL? = nil, pasteboard: NSPasteboard = .general,
-         maxCount: Int = 100_000, maxBytes: Int = 100 * 1024 * 1024, maxTextBytes: Int = 100_000,
+         maxCount: Int = ClipboardStore.unlimitedCount, maxBytes: Int = 100 * 1024 * 1024, maxTextBytes: Int = 100_000,
          recognizeText: @escaping @Sendable (CGImage) -> String? = { ClipboardOCR.recognize($0) },
          settings: AppSettings = .shared,
          saveDelay: TimeInterval = 0,
@@ -535,7 +538,15 @@ final class ClipboardStore: ObservableObject {
     }
 
     private func bounded(_ candidates: [ClipboardEntry]) -> [ClipboardEntry] {
-        ClipboardPolicy.retain(candidates, limit: effectiveLimit, maxBytes: maxBytes, keepFor: policy.keepFor)
+        let policy = policy
+        let kept = ClipboardPolicy.retain(candidates, limit: effectiveLimit, maxBytes: maxBytes, keepFor: policy.keepFor)
+        if policy.limit == nil, !trimmedForSpace {
+            // Entries past "Keep entries for" leave by the user's choice; anything else left for lack of room.
+            let cutoff = policy.keepFor.maxAge.map { Date().addingTimeInterval(-$0) }
+            let unexpired = candidates.count(where: { entry in entry.isPinned || cutoff.map { entry.date >= $0 } ?? true })
+            if kept.count < unexpired { trimmedForSpace = true }
+        }
+        return kept
     }
 
     /// Drops unpinned entries that outlived "Keep entries for", or exceed a lowered limit.

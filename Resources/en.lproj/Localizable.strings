@@ -3202,7 +3202,7 @@
 "Music could not list your playlists." = "Music could not list your playlists.";
 
 /* Productivity, clipboard, agents */
-"No limit (up to 5,000 entries and 100 MB)" = "No limit (up to 5,000 entries and 100 MB)";
+"No limit (up to 100,000 entries and 100 MB)" = "No limit (up to 100,000 entries and 100 MB)";
 "This note changed in Obsidian. The newer version is shown; your last edit here wasn’t saved." = "This note changed in Obsidian. The newer version is shown; your last edit here wasn’t saved.";
 "Open Things to see today’s to-dos." = "Open Things to see today’s to-dos.";
 "Open Notes to sync with Apple Notes." = "Open Notes to sync with Apple Notes.";
@@ -3239,3 +3239,6 @@
 "Clear this history?" = "Clear this history?";
 "The list is emptied. Saved files are not deleted, and uploaded links stay online." = "The list is emptied. Saved files are not deleted, and uploaded links stay online.";
 "This file was moved or deleted." = "This file was moved or deleted.";
+
+/* Productivity and settings: fix round 3 */
+"History is full. The oldest unpinned entries are removed to make room for new copies." = "History is full. The oldest unpinned entries are removed to make room for new copies.";
