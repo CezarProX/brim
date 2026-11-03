@@ -317,6 +317,15 @@ struct HUDPillCardWidthTests {
   }
 }
 
+@MainActor
+struct BluetoothPollIntervalTests {
+  @Test func pollSlowsDownWithNothingConnected() {
+    #expect(BluetoothHUDMonitor.pollInterval(connectedDevices: 0) == BluetoothHUDMonitor.idlePollInterval)
+    #expect(BluetoothHUDMonitor.pollInterval(connectedDevices: 2) == BluetoothHUDMonitor.pollInterval)
+    #expect(BluetoothHUDMonitor.idlePollInterval > BluetoothHUDMonitor.pollInterval)
+  }
+}
+
 struct ExternalVolumePolicyTests {
   private let now = Date(timeIntervalSinceReferenceDate: 1_000)
   private let half = SystemVolumeControl.State(level: 0.5, muted: false)

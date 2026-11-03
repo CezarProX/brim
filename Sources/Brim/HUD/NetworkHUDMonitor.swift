@@ -20,10 +20,13 @@ final class NetworkHUDMonitor {
     let wanted = settings.hudWiFi || settings.hudOffline || settings.hudVPN
     if wanted, monitor == nil {
       let monitor = NWPathMonitor()
+      // Runs on the monitor's own queue, so the SSID and VPN reads stay off the main thread.
       monitor.pathUpdateHandler = { [weak self] path in
         let satisfied = path.status == .satisfied
         let wifi = path.usesInterfaceType(.wifi)
-        Task { @MainActor in self?.pathChanged(satisfied: satisfied, wifi: wifi) }
+        let snapshot = NetworkHUDRules.Snapshot(
+          satisfied: satisfied, usesWiFi: wifi, ssid: wifi ? Self.currentSSID() : nil, vpnName: Self.activeVPNName())
+        Task { @MainActor in self?.pathChanged(snapshot) }
       }
       monitor.start(queue: DispatchQueue(label: "brim.hud.network"))
       self.monitor = monitor
@@ -35,12 +38,10 @@ final class NetworkHUDMonitor {
     }
   }
 
-  private func pathChanged(satisfied: Bool, wifi: Bool) {
-    let snapshot = NetworkHUDRules.Snapshot(
-      satisfied: satisfied, usesWiFi: wifi, ssid: wifi ? Self.currentSSID() : nil, vpnName: Self.activeVPNName())
+  private func pathChanged(_ snapshot: NetworkHUDRules.Snapshot) {
     defer { previous = snapshot }
     for event in NetworkHUDRules.events(previous: previous, current: snapshot) { present(event, snapshot: snapshot) }
-    if satisfied { offlineWork?.cancel() }
+    if snapshot.satisfied { offlineWork?.cancel() }
   }
 
   private func present(_ event: NetworkHUDRules.Event, snapshot: NetworkHUDRules.Snapshot) {

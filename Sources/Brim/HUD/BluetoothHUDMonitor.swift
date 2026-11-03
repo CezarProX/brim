@@ -81,7 +81,11 @@ enum BluetoothHUDRules {
 final class BluetoothHUDMonitor {
   static let shared = BluetoothHUDMonitor()
   static let pollInterval: TimeInterval = 20
+  /// With no battery-reporting device connected the poll slows down: headphones arrive through the
+  /// audio-device listener at once, so only keyboards, mice and the like wait for it.
+  static let idlePollInterval: TimeInterval = 60
   private var timer: Timer?
+  private var timerInterval: TimeInterval = 0
   private var previous: [BluetoothHUDRules.Device]?
   private var polling = false
   private var audioListener: AudioObjectPropertyListenerBlock?
@@ -93,16 +97,27 @@ final class BluetoothHUDMonitor {
     if AppSettings.shared.hudBluetooth, timer == nil {
       listenForAudioDevices()
       poll()
-      timer = Timer.scheduledTimer(withTimeInterval: Self.pollInterval, repeats: true) { [weak self] _ in
-        Task { @MainActor in self?.poll() }
-      }
-      timer?.tolerance = 3
+      schedulePolling(every: Self.pollInterval)
     } else if !AppSettings.shared.hudBluetooth {
       timer?.invalidate()
       timer = nil
       previous = nil
       stopListeningForAudioDevices()
     }
+  }
+
+  static func pollInterval(connectedDevices: Int) -> TimeInterval {
+    connectedDevices == 0 ? idlePollInterval : pollInterval
+  }
+
+  private func schedulePolling(every interval: TimeInterval) {
+    guard timer == nil || interval != timerInterval else { return }
+    timer?.invalidate()
+    timerInterval = interval
+    timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
+      Task { @MainActor in self?.poll() }
+    }
+    timer?.tolerance = interval / 6
   }
 
   private static var devicesAddress = AudioObjectPropertyAddress(
@@ -169,6 +184,7 @@ final class BluetoothHUDMonitor {
     let known = BluetoothDevicePrefs.remember(settings.bluetoothKnownDevices, devices: devices)
     if known != settings.bluetoothKnownDevices { settings.bluetoothKnownDevices = known }
     previous = devices
+    if timer != nil { schedulePolling(every: Self.pollInterval(connectedDevices: devices.count)) }
     for event in prefs.filter(events, ids: ids) { present(event, devices: devices) }
   }
 

@@ -29,6 +29,9 @@ final class DownloadProgressModel: ObservableObject {
     private var tracked: [String: Tracked] = [:]
     private var primed = false
     private var timer: Timer?
+    /// A folder scan is in flight; bumped by `stop()` so a late result is dropped.
+    private var scanning = false
+    private var scanGeneration = 0
     private let folder: () -> URL?
     private let flashes = IslandFlashCenter.shared
 
@@ -45,7 +48,7 @@ final class DownloadProgressModel: ObservableObject {
         guard settings.downloadFlashesEnabled else { stop(); return }
         guard timer == nil else { return }
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.poll() }
+            Task { @MainActor in self?.pollInBackground() }
         }
         timer?.tolerance = 0.3
     }
@@ -53,6 +56,8 @@ final class DownloadProgressModel: ObservableObject {
     func stop() {
         timer?.invalidate()
         timer = nil
+        scanGeneration += 1
+        scanning = false
         tracked = [:]
         primed = false
         if active != nil { active = nil }
@@ -61,6 +66,21 @@ final class DownloadProgressModel: ObservableObject {
     func poll(now: Date = .now) {
         guard let folder = folder() else { return }
         apply(DownloadScanner.scan(folder: folder), in: folder, now: now)
+    }
+
+    /// The watcher's scan: listing a large Downloads folder every second stays off the main thread.
+    private func pollInBackground() {
+        guard !scanning, let folder = folder() else { return }
+        scanning = true
+        let generation = scanGeneration
+        Task.detached(priority: .utility) { [weak self] in
+            let entries = DownloadScanner.scan(folder: folder)
+            await MainActor.run { [weak self] in
+                guard let self, self.scanGeneration == generation else { return }
+                self.scanning = false
+                self.apply(entries, in: folder, now: .now)
+            }
+        }
     }
 
     /// Core state update, separated from file access so tests can drive it.
