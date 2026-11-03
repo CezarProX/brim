@@ -26,12 +26,14 @@ final class CallActivityModel: ObservableObject {
     private let accessibilityTrusted: () -> Bool
     private let requestPermission: () -> Void
     private let scan: @Sendable ([CallProcess]) -> CallSnapshot?
-    private let microphoneInUse: () -> Bool
+    private let microphoneInUse: @MainActor () -> Bool
 
+    /// The microphone flag comes from `SystemSignalsMonitor`, which reads CoreAudio off the main thread;
+    /// reading it here every 3 s could stall the island while coreaudiod is busy.
     init(settings: AppSettings = .shared,
          accessibilityTrusted: @escaping () -> Bool = { AXIsProcessTrusted() },
          requestPermission: (() -> Void)? = nil,
-         microphoneInUse: @escaping () -> Bool = { SystemSignalsMonitor.microphoneRunning() },
+         microphoneInUse: @escaping @MainActor () -> Bool = { SystemSignalsMonitor.shared.microphoneInUse },
          scan: @escaping @Sendable ([CallProcess]) -> CallSnapshot? = { CallAccessibilityBridge.scan($0) }) {
         self.microphoneInUse = microphoneInUse
         self.settings = settings
@@ -88,7 +90,9 @@ final class CallActivityModel: ObservableObject {
     }
 
     func refresh() {
-        MicrophoneMuteController.shared.refresh()
+        // Enumerating every input device is a run of CoreAudio calls on the main thread: only worth it
+        // while a microphone is live, when a call app can flip the mute. The audio panel reads it on open.
+        if microphoneInUse() { MicrophoneMuteController.shared.refresh() }
         updateAvailability()
         guard isDetectionEnabled, !needsAccessibilityPermission else {
             authorization.invalidate()

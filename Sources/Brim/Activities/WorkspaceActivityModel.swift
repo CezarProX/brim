@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 
 /// Observe only app identity and system events; never infer AI token usage from a running app.
 @MainActor
@@ -13,6 +14,7 @@ final class WorkspaceActivityModel: ObservableObject {
   @Published private(set) var systemUntil = Date.distantPast
   private var observer: NSObjectProtocol?
   private var timer: Timer?
+  private var capsMonitors: [Any] = []
   private var started = false
   private var lastCaps: Bool?
   var workspaceEnabled: Bool { AppSettings.shared.workspaceActivityEnabled }
@@ -50,25 +52,45 @@ final class WorkspaceActivityModel: ObservableObject {
       NSWorkspace.shared.notificationCenter.removeObserver(observer)
       self.observer = nil
     }
-    if !systemEnabled {
-      timer?.invalidate()
-      timer = nil
+    if !systemEnabled { stopWatchingCaps() }
+    guard systemEnabled, timer == nil, capsMonitors.isEmpty else { return }
+    lastCaps = NSEvent.modifierFlags.contains(.capsLock)
+    // A modifier monitor costs nothing while idle, but seeing keys outside Brim needs Accessibility;
+    // without it, Caps Lock is checked twice a second instead.
+    if AXIsProcessTrusted() {
+      let global = NSEvent.addGlobalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
+        let caps = event.modifierFlags.contains(.capsLock)
+        Task { @MainActor in self?.capsChanged(caps) }
+      }
+      let local = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
+        let caps = event.modifierFlags.contains(.capsLock)
+        Task { @MainActor in self?.capsChanged(caps) }
+        return event
+      }
+      capsMonitors = [global, local].compactMap { $0 }
+      return
     }
-    guard systemEnabled, timer == nil else { return }
     timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
       Task { @MainActor in
         guard let self, AppSettings.shared.systemActivityEnabled else { return }
         self.capsChanged(NSEvent.modifierFlags.contains(.capsLock))
       }
     }
+    timer?.tolerance = 0.2
+  }
+
+  private func stopWatchingCaps() {
+    timer?.invalidate()
+    timer = nil
+    capsMonitors.forEach(NSEvent.removeMonitor)
+    capsMonitors = []
   }
 
   func stop() {
     started = false
     if let observer { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
     observer = nil
-    timer?.invalidate()
-    timer = nil
+    stopWatchingCaps()
   }
 
   private func updateApp() {

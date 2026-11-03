@@ -35,9 +35,10 @@ final class AudioOutputModel: ObservableObject {
     private var monitoringTask: Task<Void, Never>?
     private var explicitRequestGeneration = 0
 
+    /// CoreAudio reports device and default-output changes, so the poll is only a slow backstop.
     init(
         provider: any AudioOutputProviding = CoreAudioOutputProvider(),
-        pollingInterval: Duration = .seconds(1)
+        pollingInterval: Duration = .seconds(15)
     ) {
         self.provider = provider
         self.pollingInterval = max(pollingInterval, .milliseconds(10))
@@ -48,6 +49,7 @@ final class AudioOutputModel: ObservableObject {
     /// Keep the route current even when the picker has never been opened.
     func start() {
         guard monitoringTask == nil else { return }
+        listenForRouteChanges()
         let interval = pollingInterval
         monitoringTask = Task { [weak self] in
             while !Task.isCancelled {
@@ -60,6 +62,34 @@ final class AudioOutputModel: ObservableObject {
     func stop() {
         monitoringTask?.cancel()
         monitoringTask = nil
+        stopListening()
+    }
+
+    private static let listenerQueue = DispatchQueue(label: "io.github.cezarprox.brim.audio-output", qos: .utility)
+    private var listeners: [(address: AudioObjectPropertyAddress, block: AudioObjectPropertyListenerBlock)] = []
+
+    private func listenForRouteChanges() {
+        guard listeners.isEmpty else { return }
+        for selector in [kAudioHardwarePropertyDevices, kAudioHardwarePropertyDefaultOutputDevice] {
+            var address = AudioObjectPropertyAddress(
+                mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+            let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+                Task { @MainActor in await self?.refreshInBackground() }
+            }
+            if AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address,
+                                                   Self.listenerQueue, block) == noErr {
+                listeners.append((address, block))
+            }
+        }
+    }
+
+    private func stopListening() {
+        for listener in listeners {
+            var address = listener.address
+            AudioObjectRemovePropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address,
+                                                   Self.listenerQueue, listener.block)
+        }
+        listeners = []
     }
 
     private func refreshInBackground() async {

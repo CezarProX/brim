@@ -1,3 +1,4 @@
+import CoreAudio
 import Foundation
 import IOKit
 import IOKit.ps
@@ -68,26 +69,68 @@ final class DeviceBatteryModel: ObservableObject {
   }
   private let readsHardware: Bool
 
+  /// `system_profiler` is a whole child process: the timer runs it every 30 s while a Bluetooth accessory
+  /// reports a battery, and only every 5 minutes while none does. An audio device appearing (AirPods
+  /// connecting) and opening a battery view read it at once.
+  static let idleProfilerInterval: TimeInterval = 300
+  private var lastProfilerRead = Date.distantPast
+  private var profilerFoundAccessories = false
+  private var deviceListener: AudioObjectPropertyListenerBlock?
+
   func start() {
     guard timer == nil else { return }
     refresh()
     timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
-      Task { @MainActor in self?.refresh() }
+      Task { @MainActor in self?.refresh(force: false) }
     }
+    listenForAudioDevices()
   }
   func stop() {
     timer?.invalidate()
     timer = nil
+    stopListeningForAudioDevices()
   }
 
-  func refresh() {
+  private static let listenerQueue = DispatchQueue(label: "io.github.cezarprox.brim.battery-devices", qos: .utility)
+  private static let devicesAddress = AudioObjectPropertyAddress(
+    mSelector: kAudioHardwarePropertyDevices, mScope: kAudioObjectPropertyScopeGlobal,
+    mElement: kAudioObjectPropertyElementMain)
+
+  private func listenForAudioDevices() {
+    guard readsHardware, deviceListener == nil else { return }
+    let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+      Task { @MainActor in self?.refresh() }
+    }
+    var address = Self.devicesAddress
+    if AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, Self.listenerQueue,
+                                           block) == noErr {
+      deviceListener = block
+    }
+  }
+
+  private func stopListeningForAudioDevices() {
+    guard let block = deviceListener else { return }
+    var address = Self.devicesAddress
+    AudioObjectRemovePropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, Self.listenerQueue, block)
+    deviceListener = nil
+  }
+
+  func refresh() { refresh(force: true) }
+
+  private func refresh(force: Bool) {
     guard readsHardware, !refreshing else { return }
     refreshing = true
     isRefreshing = true
+    let readsProfiler = force || profilerFoundAccessories
+      || Date().timeIntervalSince(lastProfilerRead) >= Self.idleProfilerInterval
     Task {
       let next = await Task.detached(priority: .utility) {
-        Self.read() + BluetoothBatteryProbe.read()
+        Self.read() + (readsProfiler ? BluetoothBatteryProbe.read() : [])
       }.value
+      if readsProfiler {
+        lastProfilerRead = .now
+        profilerFoundAccessories = next.contains { $0.accessoryID.hasPrefix("bluetooth:") }
+      }
       if loaded, let id = Self.announcement(previous: devices, next: next) {
         announced = BatteryAccessory.group(next.filter { $0.accessoryID == id }).first
         announcementUntil = .now.addingTimeInterval(6)

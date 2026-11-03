@@ -20,7 +20,7 @@ struct AudioControlView: View {
     }
     .frame(maxWidth: Self.preferredSize.width)
     .frame(height: Self.preferredSize.height, alignment: .top)
-    .onAppear { model.setActive(true) }
+    .onAppear { model.setActive(true); microphones.refresh() }
     .onDisappear { model.setActive(false) }
     .preferredColorScheme(.dark)
   }
