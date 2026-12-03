@@ -46,7 +46,7 @@ enum AnnotationRenderer {
         case .highlighter:
             drawHighlighter(annotation)
         case .text:
-            drawText(annotation)
+            TextLayout.draw(annotation, bounds: context.canvasBounds)
         case .curvedArrow:
             drawCurvedArrow(annotation)
         case .ellipse:
@@ -194,25 +194,10 @@ enum AnnotationRenderer {
 
     // MARK: - Text
 
-    private static func drawText(_ annotation: Annotation) {
-        guard !annotation.text.isEmpty else { return }
-        let font = NSFont.systemFont(ofSize: annotation.style.fontSize, weight: .medium)
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font: font,
-            .foregroundColor: annotation.style.color
-        ]
-        annotation.text.draw(at: annotation.rect.origin, withAttributes: attributes)
-    }
-
-    /// Measures the on-canvas bounding size a text annotation would occupy,
-    /// used for hit-testing and for sizing the inline edit field.
-    static func textSize(for annotation: Annotation) -> CGSize {
-        let font = NSFont.systemFont(ofSize: annotation.style.fontSize, weight: .medium)
-        let measured = (annotation.text as NSString).size(withAttributes: [.font: font])
-        return CGSize(
-            width: max(measured.width, 10),
-            height: max(measured.height, annotation.style.fontSize)
-        )
+    /// The on-canvas box a text annotation occupies (see `TextLayout`), used for
+    /// hit-testing, handles and sizing the inline editor.
+    static func textSize(for annotation: Annotation, canvasBounds: CGRect = .zero) -> CGSize {
+        TextLayout.layout(for: annotation, bounds: canvasBounds).box.size
     }
 
     // MARK: - Flattened export
@@ -222,7 +207,10 @@ enum AnnotationRenderer {
     /// keeping its original point size. `canvasSize` is the point size the
     /// annotations were authored against (the live canvas view's bounds),
     /// used to scale annotation coordinates onto the image's pixel grid.
-    static func render(_ annotations: [Annotation], over image: NSImage, canvasSize: CGSize) -> NSImage {
+    ///   - layoutBounds: where text labels are kept and wrapped; the visible
+    ///     canvas rect (defaults to the whole `canvasSize`).
+    static func render(_ annotations: [Annotation], over image: NSImage, canvasSize: CGSize,
+                       layoutBounds: CGRect? = nil) -> NSImage {
         let pixelSize = pixelDimensions(of: image)
         let pixelsWide = max(1, Int(pixelSize.width.rounded()))
         let pixelsHigh = max(1, Int(pixelSize.height.rounded()))
@@ -267,7 +255,7 @@ enum AnnotationRenderer {
         let renderContext = AnnotationRenderContext(
             source: image.cgImage(forProposedRect: nil, context: nil, hints: nil),
             sourceFrame: CGRect(origin: .zero, size: canvasSize),
-            canvasBounds: CGRect(origin: .zero, size: canvasSize)
+            canvasBounds: layoutBounds ?? CGRect(origin: .zero, size: canvasSize)
         )
         context.cgContext.saveGState()
         context.cgContext.scaleBy(x: scaleX, y: scaleY)
