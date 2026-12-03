@@ -61,8 +61,8 @@ import Testing
 
   @Test func formatsTimeLeft() {
     #expect(DownloadETA.format(0.2) == "1 sec")
-    #expect(DownloadETA.format(4.2) == "5 sec")
-    #expect(DownloadETA.format(59) == "59 sec")
+    #expect(DownloadETA.format(4.2) == "5 secs")
+    #expect(DownloadETA.format(59) == "59 secs")
     #expect(DownloadETA.format(61) == "2 min")
     #expect(DownloadETA.format(3600) == "1 hr")
     #expect(DownloadETA.format(5400) == "1 hr 30 min")
@@ -108,7 +108,7 @@ import Testing
     model.apply([entry(0)], in: folder, now: t0)
     model.apply([entry(100)], in: folder, now: t0 + 1)
     #expect(model.active?.fraction == 0.1)
-    #expect(model.active?.timeLeftText == "9 sec")
+    #expect(model.active?.timeLeftText == "9 secs")
     model.apply([], in: folder, now: t0 + 2)
     #expect(model.active == nil)
   }

@@ -1,44 +1,77 @@
 import SwiftUI
 
-/// Compact live activity for a running download: a progress ring (spinning when the browser does not
-/// expose the total) on the leading wing and the time left ("5 sec") on the trailing wing.
-struct DownloadRingView: View {
-    let fraction: Double?
-    var size: CGFloat = 20
-    var tint: Color = Color(red: 0.25, green: 0.55, blue: 1)
-    @State private var spin = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+/// Sizes of the compact download activity. Both wings get `wingContent` points: the left holds the
+/// arrow and the time left ("59 secs"), the right a thin bar and the percent ("100").
+enum DownloadCompactMetrics {
+    static let glyphGap: CGFloat = 6
+    static let barWidth: CGFloat = 48
+    static let barHeight: CGFloat = 4
+    static let wingContent: CGFloat = 92
+}
 
+/// Left of the camera, first part: a plain down arrow while the file arrives, a check once it is in.
+struct DownloadCompactLeading: View {
+    let snapshot: DownloadSnapshot
     var body: some View {
-        ZStack {
-            Circle().stroke(tint.opacity(0.25), lineWidth: 2.4)
-            Circle().trim(from: 0, to: fraction ?? 0.28)
-                .stroke(tint, style: StrokeStyle(lineWidth: 2.4, lineCap: .round))
-                .rotationEffect(.degrees(-90 + (fraction == nil && spin ? 360 : 0)))
-            Image(systemName: "arrow.down").font(.system(size: size * 0.42, weight: .bold)).foregroundStyle(tint)
-        }
-        .frame(width: size, height: size)
-        .animation(.spring(duration: 0.4, bounce: 0), value: fraction)
-        .onAppear {
-            guard fraction == nil, !reduceMotion else { return }
-            withAnimation(.linear(duration: 1.1).repeatForever(autoreverses: false)) { spin = true }
-        }
-        .accessibilityLabel(fraction.map { L10n.tr("Download %lld percent", Int($0 * 100)) } ?? "Downloading")
+        Image(systemName: snapshot.percent == 100 ? "checkmark.circle" : "arrow.down")
+            .font(.system(size: CompactLayout.glyphSize, weight: .semibold))
+            .foregroundStyle(IslandInk.primary)
+            .contentTransition(.symbolEffect(.replace))
+            .accessibilityHidden(true)
     }
 }
 
-struct DownloadCompactLeading: View {
+/// Left of the camera, beside the arrow: the time left from the observed rate ("2 secs"); nothing
+/// while there is no rate to go by.
+struct DownloadCompactTimeLeft: View {
     let snapshot: DownloadSnapshot
-    var body: some View { DownloadRingView(fraction: snapshot.fraction) }
+    var body: some View {
+        if let text = snapshot.leadingText {
+            Text(text)
+                .font(CompactLayout.labelFont).monospacedDigit().foregroundStyle(IslandInk.primary)
+                .lineLimit(1).minimumScaleFactor(CompactLayout.labelMinimumScale)
+                .contentTransition(.numericText(countsDown: true))
+                .animation(.spring(duration: 0.3, bounce: 0), value: text)
+        }
+    }
 }
 
+/// The thin white progress line with a soft glow on its filled part.
+struct DownloadThinBar: View {
+    let fraction: Double
+    var height: CGFloat = DownloadCompactMetrics.barHeight
+
+    var body: some View {
+        GeometryReader { proxy in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.white.opacity(0.2))
+                Capsule().fill(Color.white)
+                    .frame(width: max(height, proxy.size.width * min(1, max(0, fraction))))
+                    .shadow(color: .white.opacity(0.55), radius: 3)
+            }
+        }
+        .frame(height: height)
+        .animation(.spring(duration: 0.45, bounce: 0), value: fraction)
+    }
+}
+
+/// Right of the camera: the bar and the percent, or the size so far when the total is unknown.
 struct DownloadCompactTrailing: View {
     let snapshot: DownloadSnapshot
     var body: some View {
-        Text(snapshot.trailingText)
-            .font(.system(size: 14, weight: .semibold)).monospacedDigit().foregroundStyle(IslandInk.primary)
-            .lineLimit(1).contentTransition(.numericText(countsDown: true))
-            .animation(.spring(duration: 0.3, bounce: 0), value: snapshot.trailingText)
+        HStack(spacing: CompactLayout.barSpacing) {
+            if let fraction = snapshot.fraction {
+                DownloadThinBar(fraction: fraction).frame(width: DownloadCompactMetrics.barWidth)
+            }
+            Text(snapshot.trailingText)
+                .font(CompactLayout.labelFont).monospacedDigit().foregroundStyle(IslandInk.primary)
+                .lineLimit(1).minimumScaleFactor(CompactLayout.labelMinimumScale)
+                .frame(minWidth: snapshot.percent == nil ? nil : CompactLayout.percentWidth, alignment: .trailing)
+                .contentTransition(.numericText())
+                .animation(.spring(duration: 0.3, bounce: 0), value: snapshot.trailingText)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(snapshot.percent.map { L10n.tr("Download %lld percent", $0) } ?? snapshot.trailingText)
     }
 }
 
@@ -47,29 +80,51 @@ struct DownloadCompactView: View {
     @ObservedObject var model: DownloadProgressModel
     var notchWidth: CGFloat = 190
     var body: some View {
-        if let snapshot = model.active {
-            HStack(spacing: 0) {
-                DownloadCompactLeading(snapshot: snapshot).frame(width: HUDMetrics.wing)
-                Spacer(minLength: notchWidth)
-                DownloadCompactTrailing(snapshot: snapshot).frame(width: HUDMetrics.wing)
+        if let snapshot = model.active { DownloadCompactRow(snapshot: snapshot, notchWidth: notchWidth) }
+    }
+}
+
+/// The compact activity for one snapshot: arrow and time left, the camera gap, bar and percent.
+struct DownloadCompactRow: View {
+    let snapshot: DownloadSnapshot
+    var notchWidth: CGFloat = 190
+    var body: some View {
+        CompactWingsRow(
+            leftWing: CompactLayout.wing(content: DownloadCompactMetrics.wingContent),
+            rightWing: CompactLayout.wing(content: DownloadCompactMetrics.wingContent),
+            notchWidth: notchWidth
+        ) {
+            HStack(spacing: DownloadCompactMetrics.glyphGap) {
+                DownloadCompactLeading(snapshot: snapshot)
+                    .frame(width: NotchGeometry.compactGlyph, height: NotchGeometry.compactGlyph)
+                DownloadCompactTimeLeft(snapshot: snapshot)
             }
+        } trailing: {
+            DownloadCompactTrailing(snapshot: snapshot)
         }
     }
 }
 
-/// The open island's view of a running download: a large ring, the file name and what is left.
+/// The open island's view of a running download: the file name, the bar and what is left.
 struct DownloadActivityCard: View {
     let snapshot: DownloadSnapshot
 
     var body: some View {
-        HStack(spacing: IslandSpace.l) {
-            DownloadRingView(fraction: snapshot.fraction, size: 52)
-            VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: IslandSpace.s) {
+            HStack(spacing: IslandSpace.s) {
+                Image(systemName: "arrow.down").font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(IslandInk.primary)
                 Text(snapshot.name).font(IslandFont.title).foregroundStyle(IslandInk.primary).lineLimit(1)
-                Text(detail).font(IslandFont.caption).foregroundStyle(IslandInk.secondary).monospacedDigit()
-                    .contentTransition(.numericText(countsDown: true))
+                    .truncationMode(.middle)
+                Spacer(minLength: 0)
+                if let percent = snapshot.percent {
+                    Text("\(percent)%").font(IslandFont.headline).monospacedDigit().foregroundStyle(IslandInk.primary)
+                        .contentTransition(.numericText())
+                }
             }
-            Spacer(minLength: 0)
+            if let fraction = snapshot.fraction { DownloadThinBar(fraction: fraction, height: 5) }
+            Text(detail).font(IslandFont.caption).foregroundStyle(IslandInk.secondary).monospacedDigit()
+                .contentTransition(.numericText(countsDown: true))
         }
         .padding(IslandSpace.l)
         .glassCard(radius: IslandRadius.medium)

@@ -3255,3 +3255,22 @@
 "Open Notes" = "Open Notes";
 "Open Things" = "Open Things";
 "This note changed in Obsidian. The newer version is shown; your edit here was saved as “%@”." = "This note changed in Obsidian. The newer version is shown; your edit here was saved as “%@”.";
+
+/* Droppy parity: download live activity and the Messages banner (voice messages, photo, attach) */
+"%lld secs" = "%lld secs";
+"Allow Brim to use the microphone in System Settings" = "Allow Brim to use the microphone in System Settings";
+"Recording too short to send" = "Recording too short to send";
+"Couldn't record a voice message" = "Couldn't record a voice message";
+"You" = "You";
+"Audio message" = "Audio message";
+"Photo" = "Photo";
+"Hide photo" = "Hide photo";
+"Show photo" = "Show photo";
+"Open photo" = "Open photo";
+"Close photo" = "Close photo";
+"Pause audio message" = "Pause audio message";
+"Play audio message" = "Play audio message";
+"Record a voice message" = "Record a voice message";
+"Attach a file" = "Attach a file";
+"Discard voice message" = "Discard voice message";
+"Send voice message" = "Send voice message";

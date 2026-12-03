@@ -42,6 +42,7 @@ struct NotchGeometry {
         case nil, .music, .call: 23
         case .system: 56
         case .dictation: DictationCompactTrailing.width
+        case .download: DownloadCompactMetrics.wingContent
         default: 44
         }
     }

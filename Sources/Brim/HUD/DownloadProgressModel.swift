@@ -6,15 +6,20 @@ import Foundation
 struct DownloadSnapshot: Equatable {
     let name: String
     let bytes: Int64
-    /// nil when the browser does not expose the total (Chrome, Firefox): the ring spins instead.
+    /// nil when the browser does not expose the total (Chrome, Firefox): no bar and no percent then.
     let fraction: Double?
+    /// From the observed rate only; nil until two samples arrived, or while the download stalls.
     let secondsLeft: TimeInterval?
     let count: Int
 
     var timeLeftText: String? { secondsLeft.map(DownloadETA.format) }
-    /// Text beside the ring: time left, else the size so far.
+    /// Whole percent, rounded down so only a finished file reads 100.
+    var percent: Int? { fraction.map { min(100, max(0, Int(($0 * 100).rounded(.down)))) } }
+    /// Left of the camera, beside the arrow: the time left; nothing while the rate is unknown.
+    var leadingText: String? { timeLeftText }
+    /// Right of the camera, beside the bar: the percent, else the size so far.
     var trailingText: String {
-        timeLeftText ?? ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+        percent.map { "\($0)" } ?? ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
     }
 }
 
@@ -100,10 +105,10 @@ final class DownloadProgressModel: ObservableObject {
             if primed { finished(item, folder: folder, now: now) }
         }
         primed = true
-        publish()
+        publish(now: now)
     }
 
-    private func publish() {
+    private func publish(now: Date) {
         guard AppSettings.shared.downloadProgressRing,
               let lead = tracked.values.max(by: { $0.last.bytes < $1.last.bytes }) else {
             if active != nil { active = nil }
@@ -113,16 +118,21 @@ final class DownloadProgressModel: ObservableObject {
         let snapshot = DownloadSnapshot(
             name: entry.finalName, bytes: entry.bytes,
             fraction: DownloadETA.fraction(bytes: entry.bytes, total: entry.totalBytes),
-            secondsLeft: lead.eta.secondsLeft(bytes: entry.bytes, total: entry.totalBytes), count: tracked.count)
+            secondsLeft: lead.eta.secondsLeft(bytes: entry.bytes, total: entry.totalBytes, now: now), count: tracked.count)
         if snapshot != active { active = snapshot }
     }
 
     private func finished(_ item: Tracked, folder: URL, now: Date) {
         let target = folder.appendingPathComponent(item.last.finalName)
         guard FileManager.default.fileExists(atPath: target.path) else { return }
+        // The landed file: its name, then its real size and the folder it went to.
+        let size = (try? target.resourceValues(forKeys: [.fileSizeKey, .isDirectoryKey]))
+            .flatMap { $0.isDirectory == true ? nil : $0.fileSize.map(Int64.init) }
+        let landing = DownloadLanding.detail(
+            bytes: size, folderName: FileManager.default.displayName(atPath: folder.path))
         flashes.show(
-            item.last.finalName, symbol: "checkmark.circle.fill", tint: .blue, duration: 6, kind: .general,
-            detail: "Downloaded", action: HUDAction(title: "Open", symbol: "arrow.up.forward.app") {
+            item.last.finalName, symbol: "checkmark.circle", tint: .white, duration: 6, kind: .general,
+            detail: landing, action: HUDAction(title: "Open", symbol: "arrow.up.forward.app") {
                 NSWorkspace.shared.open(target)
             },
             secondaryAction: HUDAction(title: "Show in Finder", symbol: "magnifyingglass") {
