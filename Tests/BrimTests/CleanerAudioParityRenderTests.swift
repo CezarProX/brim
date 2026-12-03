@@ -174,6 +174,13 @@ struct CleanerAudioParityRenderTests {
             "the filled part of each pill is drawn")
   }
 
+  @Test func audioUntouched() async throws {
+    let four = audioModel(boost: false, ids: ["com.apple.Music", "com.apple.FaceTime", "com.apple.Safari", "com.apple.podcasts"])
+    try await render(.audioControl, "audio-control-untouched") { AudioControlView(model: four, showsTitle: false) }
+    let two = audioModel(boost: false, ids: ["com.apple.Music", "com.apple.Safari"])
+    try await render(.audioControl, "audio-control-untouched-two") { AudioControlView(model: two, showsTitle: false) }
+  }
+
   @Test func audioWithBoostMuteAndRouting() async throws {
     let model = audioModel(boost: true, ids: ["com.apple.Music", "com.apple.FaceTime", "com.apple.Safari", "com.apple.podcasts", "com.apple.TV"])
     model.setSlider("com.apple.Music", 0.35)

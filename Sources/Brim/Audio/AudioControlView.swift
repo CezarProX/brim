@@ -109,9 +109,12 @@ struct AudioControlView: View {
     }
   }
 
+  /// The first-drag hint shows only while nothing is adjusted and it does not push a pill out of view.
+  private var showsHint: Bool { model.isUntouched && model.rows.count <= 3 }
+
   /// Fades the bottom edge only when more apps play than fit, so a short list keeps its corners.
   private var listMask: some View {
-    let footer: CGFloat = model.needsPermission ? 34 + 10 : model.isUntouched ? 18 + 10 : 0
+    let footer: CGFloat = model.needsPermission ? 34 + 10 : showsHint ? 18 + 10 : 0
     let room = Self.preferredSize.height - AudioHeaderGlyph.size - 10 - footer
     let rows = CGFloat(model.rows.count)
     let overflows = rows * AudioVolumePill.height + (rows - 1) * Self.rowSpacing > room + 0.5
@@ -134,7 +137,7 @@ struct AudioControlView: View {
       }
       .padding(.horizontal, IslandSpace.m).frame(height: 34)
       .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: AudioVolumePill.radius, style: .continuous))
-    } else if model.isUntouched {
+    } else if showsHint {
       Text("Drag across an app to change its volume. macOS asks once to allow System Audio Recording.")
         .font(Self.note).foregroundStyle(IslandInk.tertiary).lineLimit(1).minimumScaleFactor(0.85)
         .frame(height: 18)
