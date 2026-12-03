@@ -1,8 +1,19 @@
 import SwiftUI
 
-/// Interruptible springs tuned to the elastic compact/expanded transition shown in Apple’s demos.
-/// These are Brim tuning values; Apple does not publish its animation constants.
+/// Interruptible springs for the island. The shell's open and close springs are fitted to the
+/// reference films frame by frame (docs/ISLAND-MOTION-REFERENCE.md); the rest are Brim tuning.
 enum NotchMotion {
+    /// A spring in `response` / `dampingFraction` terms.
+    struct Spring: Equatable {
+        var response: Double
+        var damping: Double
+
+        /// Open: reaches 90% in ~11 frames at 60 Hz, overshoots ~2%, settles by ~23 frames.
+        static let open = Spring(response: 0.38, damping: 0.77)
+        /// Close: no visible overshoot, ~13 frames to the closed size.
+        static let close = Spring(response: 0.34, damping: 0.8)
+    }
+
     /// Scales a spring's duration by the Animation speed preset. Bounce is a ratio, so it stays.
     static func spring(duration: Double, bounce: Double, speed: ShellAnimationSpeed = AppSettings.shared.shellAnimationSpeed) -> Animation {
         .spring(duration: duration * speed.durationScale, bounce: bounce)
@@ -13,11 +24,12 @@ enum NotchMotion {
         .spring(response: response * speed.durationScale, dampingFraction: damping)
     }
 
-    /// Shell springs: open response 0.5 s, damping 0.625 (a slight overshoot);
-    /// close response 0.40 s, critically damped. Reduce Motion swaps both for a 0.3 s critically damped spring.
+    /// Shell springs (`Spring.open` / `Spring.close`). Content handoffs ride the same transaction
+    /// (`IslandMorphTiming`). Reduce Motion swaps both for a 0.3 s critically damped spring.
     static func expansion(_ expanded: Bool, reduceMotion: Bool) -> Animation? {
         if reduceMotion { return .spring(response: 0.3, dampingFraction: 1) }
-        return expanded ? spring(response: 0.5, damping: 0.625) : spring(response: 0.40, damping: 1)
+        let shell = expanded ? Spring.open : Spring.close
+        return spring(response: shell.response, damping: shell.damping)
     }
 
     /// State and layout changes inside the open island (response 0.5 s, damping 0.75).

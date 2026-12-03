@@ -71,6 +71,7 @@ struct NotchShelfView: View {
   var clipboard: ClipboardStore?
   private var glass: Bool { theme.effectiveSurface.usesGlass }
   @State private var dropTargeted = false
+  @State private var contentMount: Task<Void, Never>?
   /// Playing Next column beside the Home player (open by default).
   @State var musicQueueOpen = true
   @State var musicLyricsOpen = false
@@ -152,7 +153,7 @@ struct NotchShelfView: View {
     let expanded = presentation.isExpanded
     VStack(spacing: IslandNavigationLayout.gap) {
       shell(geometry: geometry, expanded: expanded)
-      if expanded && !isDropMode && !isNotificationOpen && geometry.showsNavigation {
+      if expanded && presentation.contentMounted && !isDropMode && !isNotificationOpen && geometry.showsNavigation {
         IslandNavigationCapsule(
           page: page, trayCount: tray.items.count, unreadCount: notifications.inbox.unreadTotal,
           pages: visiblePages,
@@ -224,6 +225,7 @@ struct NotchShelfView: View {
     .onChange(of: visibleCompanions, initial: true) { _, companions in
       presentation.setBubbles(companions, route: route)
     }
+    .onChange(of: presentation.isExpanded, initial: true) { was, open in mountContent(open, opening: open && !was) }
     .onChange(of: isMusicHome, initial: true) { _, _ in
       presentation.geometry.compactMusicLayout = false
     }
@@ -268,23 +270,26 @@ struct NotchShelfView: View {
         size: CGSize(width: surfaceWidth, height: surfaceHeight), expansion: shapeExpansion(expanded, geometry),
         floating: geometry.isFloating, closedHeight: geometry.notchHeight)))
       if expanded {
-        expandedContent
-          .padding(contentInsets(geometry))
-          .frame(width: natural.width, height: natural.height, alignment: .top)
-          .scaleEffect(scale, anchor: .top)
-          .frame(width: geometry.expandedSize.width, height: geometry.expandedSize.height, alignment: .top)
-          .offset(x: presentation.pageDrag)
-          .transition(.islandContent)
+        // Mounted once the open spring reaches the arrival window (see `contentMounted`).
+        if presentation.contentMounted {
+          expandedContent
+            .padding(contentInsets(geometry))
+            .frame(width: natural.width, height: natural.height, alignment: .top)
+            .scaleEffect(scale, anchor: .top)
+            .frame(width: geometry.expandedSize.width, height: geometry.expandedSize.height, alignment: .top)
+            .offset(x: presentation.pageDrag)
+            .transition(.islandMountedContent)
+        }
       } else {
         compactContent
           .frame(width: geometry.collapsedSize.width, height: geometry.collapsedSize.height)
-          .transition(.islandCompact)
+          .transition(.islandMorphCompact)
       }
     }
     .frame(width: surfaceWidth, height: surfaceHeight, alignment: .top)
     .clipShape(NotchSurfaceShape(expansion: shapeExpansion(expanded, geometry), floating: geometry.isFloating, closedHeight: geometry.notchHeight))
     .background(alignment: .top) {
-      if expanded && theme.showsProgressiveBlur {
+      if expanded && presentation.contentMounted && theme.showsProgressiveBlur {
         ProgressiveBlurHalo(size: CGSize(width: surfaceWidth, height: surfaceHeight), floating: geometry.isFloating)
           .transition(.islandHalo)
       }
@@ -310,8 +315,9 @@ struct NotchShelfView: View {
           .stroke(.white.opacity(expanded ? 0.08 : 0.14), lineWidth: 0.75)
       }
     }
-    .overlay(alignment: .topLeading) { bubble(.leading, geometry: geometry) }
-    .overlay(alignment: .topTrailing) { bubble(.trailing, geometry: geometry) }
+    // Behind the shell, so a bubble splits out from under the island's edge and merges back under it.
+    .background(alignment: .topLeading) { bubble(.leading, geometry: geometry) }
+    .background(alignment: .topTrailing) { bubble(.trailing, geometry: geometry) }
     .overlay(alignment: .top) { if !expanded { pillGlances(geometry) } }
     .offset(x: expanded ? 0 : geometry.collapsedMainOffset)
     .animation(NotchMotion.layout(reduceMotion: reduceMotion), value: activities)
@@ -349,7 +355,8 @@ struct NotchShelfView: View {
       .transition(.islandContent)
     } else {
       pageContent
-        .transition(.islandContent)
+        .id(MorphContentKey(page: page, activity: selectedActivity))
+        .transition(.islandMorphContent)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
   }
@@ -397,6 +404,30 @@ struct NotchShelfView: View {
     updater.checkInteractively()
   }
 
+  /// The open card's content arrives when the open spring reaches `IslandMorphTiming.arrival`, as in
+  /// the reference: the shell grows empty, then the content blurs in. Content hosted in AppKit or
+  /// drawn in layers of its own (the Home shelf's scroll view) takes its opacity from the transaction
+  /// it is inserted in rather than frame by frame, so windowing the shell's transaction showed it at
+  /// once, cropped by the growing shell; it is inserted at that moment instead. On close the
+  /// controller takes it down first (`NotchPresentation.unmountContent`). Open on appear: no wait.
+  private func mountContent(_ open: Bool, opening: Bool) {
+    contentMount?.cancel()
+    guard open else {
+      presentation.unmountContent()
+      return
+    }
+    guard opening, !reduceMotion else {
+      presentation.contentMounted = true
+      return
+    }
+    let delay = IslandMorphTiming.arrivalDelay(speedScale: AppSettings.shared.shellAnimationSpeed.durationScale)
+    contentMount = Task { @MainActor in
+      try? await Task.sleep(for: .seconds(delay))
+      guard !Task.isCancelled, presentation.isExpanded else { return }
+      withAnimation(.easeOut(duration: IslandMorphTiming.arrivalFade)) { presentation.contentMounted = true }
+    }
+  }
+
   /// The shape's corner/shoulder blend: open, or part-way for the HUD card so it reads as a card.
   private func shapeExpansion(_ expanded: Bool, _ geometry: NotchGeometry) -> CGFloat {
     if expanded { return 1 }
@@ -423,7 +454,10 @@ struct NotchShelfView: View {
       case .idle:
         glanceWings(geometry)
       case .activity:
+        // A new owner swaps the row out whole: the old activity blurs away before the new one arrives.
         activityRow(geometry)
+          .id(activities.primary)
+          .transition(.islandMorphCompact)
       }
     }
     .frame(width: geometry.collapsedSize.width, height: geometry.collapsedSize.height,
@@ -658,23 +692,30 @@ struct NotchShelfView: View {
     if let activity = presentation.bubbles.activity(on: side), !route.isHUD, route != .notification {
       let size = geometry.secondarySize
       let travel = size.width + NotchGeometry.bubbleGap
-      Button {
-        selectActivity(activity)
-      } label: {
-        minimalGlyph(activity, diameter: size.height)
-          .frame(width: size.width, height: size.height)
-          .background(.black, in: Circle())
-          .overlay {
-            // External displays draw the island with a hairline edge; the bubble matches it.
-            if geometry.isSimulatedNotch { Circle().strokeBorder(.white.opacity(0.14), lineWidth: 0.75) }
-          }
-          .contentShape(Circle())
+      let bridge = presentation.isExpanded ? nil : IslandBubbleBridge(
+        restGap: NotchGeometry.bubbleGap, islandCap: geometry.isFloating ? size.height / 2 : 0)
+      // A different activity in this slot merges the old bubble into the island and pinches the new
+      // one off it, on the layout spring, instead of the glyph cutting over in place.
+      IslandBubbleSlot(activity: activity, side: side, travel: travel, bridge: bridge,
+                       animation: NotchMotion.layout(reduceMotion: reduceMotion)) { shown in
+        Button {
+          selectActivity(shown)
+        } label: {
+          minimalGlyph(shown, diameter: size.height)
+            .frame(width: size.width, height: size.height)
+            .background(.black, in: Circle())
+            .overlay {
+              // External displays draw the island with a hairline edge; the bubble matches it.
+              if geometry.isSimulatedNotch { Circle().strokeBorder(.white.opacity(0.14), lineWidth: 0.75) }
+            }
+            .contentShape(Circle())
+        }
+        .buttonStyle(IslandPressStyle(pressedScale: 0.9))
+        .accessibilityLabel("Show \(L10n.tr(shown.title))")
+        .help(shown.title)
       }
-      .buttonStyle(IslandPressStyle(pressedScale: 0.9))
-      .accessibilityLabel("Show \(L10n.tr(activity.title))")
-      .help(activity.title)
+      .transition(.islandBubble(side, travel: travel, reduceMotion: reduceMotion, bridge: bridge))
       .offset(x: side == .trailing ? travel : -travel)
-      .transition(.islandBubble(side, travel: travel, reduceMotion: reduceMotion))
     }
   }
 

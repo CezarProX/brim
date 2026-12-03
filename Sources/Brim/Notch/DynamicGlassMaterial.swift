@@ -21,6 +21,15 @@ struct DynamicGlassShellBackdrop: View {
   /// The close spring has settled well within this; the blur leaves once the black has hidden it.
   static let blurHoldAfterClose: Duration = .milliseconds(600)
 
+  /// The island's frost falls off faster than the clarity slider's straight line, so mid-range
+  /// settings already read as the reference's clear glass: frost 0.5·(1 − clarity)², i.e. 0.125 at
+  /// the default clarity and none at full clarity. The veil's readability floor is computed for
+  /// this clarity, so text contrast still holds on a white wallpaper.
+  static func shellClarity(_ clarity: Double) -> Double {
+    let fog = 1 - min(1, max(0, clarity))
+    return 1 - 0.5 * fog * fog
+  }
+
   var body: some View {
     GeometryReader { proxy in
       ZStack(alignment: .top) {
@@ -30,7 +39,11 @@ struct DynamicGlassShellBackdrop: View {
           // open, the shell was see-through. It joins at the start of the open and leaves only
           // after the close, both times beneath the black.
           if expanded || blurHeld {
-            IslandBackdropBlur(liquid: style == .liquidGlass, tinted: tinted, clarity: clarity, light: light)
+            // Both glass styles are clear Liquid Glass (macOS 26) under a dark veil, as in the
+            // reference: the wallpaper keeps its colour, darkened, and bends at the edges. The frosted
+            // HUD material turned every wallpaper grey. Light mode keeps its pale frost.
+            IslandBackdropBlur(liquid: !light, tinted: tinted, clarity: light ? clarity : Self.shellClarity(clarity),
+                               light: light)
           }
           if let windowTint {
             windowTint.opacity(0.28).blendMode(.plusLighter).opacity(expanded ? 1 : 0)

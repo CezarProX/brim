@@ -244,33 +244,3 @@ struct IslandBubbleContent<Fallback: View>: View {
   }
 }
 
-/// The bubble pinching off the island's side, like iPhone's: it grows out from under the edge,
-/// stretched a little along the split, and settles round. Reduce Motion fades it instead.
-struct IslandBubbleSplit: ViewModifier {
-  let progress: CGFloat
-  let side: IslandBubbleSide
-  /// How far the bubble travels out from the island (its own width plus the gap).
-  let travel: CGFloat
-
-  func body(content: Content) -> some View {
-    let remaining = 1 - progress
-    let direction: CGFloat = side == .trailing ? 1 : -1
-    content
-      .scaleEffect(x: 0.45 + 0.55 * progress + 0.25 * remaining * progress, y: 0.45 + 0.55 * progress,
-                   anchor: side == .trailing ? .leading : .trailing)
-      .offset(x: -direction * travel * remaining)
-      .blur(radius: 3 * remaining)
-      .opacity(Double(min(1, progress * 2)))
-  }
-}
-
-extension AnyTransition {
-  static func islandBubble(_ side: IslandBubbleSide, travel: CGFloat, reduceMotion: Bool) -> AnyTransition {
-    if reduceMotion { return .opacity }
-    return .asymmetric(
-      insertion: .modifier(active: IslandBubbleSplit(progress: 0, side: side, travel: travel),
-                           identity: IslandBubbleSplit(progress: 1, side: side, travel: travel)),
-      removal: .modifier(active: IslandBubbleSplit(progress: 0, side: side, travel: travel * 0.6),
-                         identity: IslandBubbleSplit(progress: 1, side: side, travel: travel * 0.6)))
-  }
-}

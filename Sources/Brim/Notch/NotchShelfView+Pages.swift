@@ -210,6 +210,7 @@ extension NotchShelfView {
     else { return }
     withAnimation(NotchMotion.layout(reduceMotion: reduceMotion)) {
       presentation.navigate(to: .showing(destination))
+      presentation.refreshBubbles()
     }
   }
 
@@ -241,6 +242,7 @@ extension NotchShelfView {
       presentation.navigate(to: .showing(.home))
       presentation.homeTapped = false
       presentation.selectedActivity = activity
+      presentation.refreshBubbles()
     }
   }
 }
