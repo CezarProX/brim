@@ -23,12 +23,17 @@ final class AudioControlModel: ObservableObject {
   @Published private(set) var rows: [AudioAppRow] = []
   @Published private(set) var outputs: [AudioDeviceRef] = []
   @Published private(set) var defaultOutputUID: String?
+  /// Microphones (and headsets) for the header's input menu.
+  @Published private(set) var inputs: [AudioDeviceRef] = []
+  @Published private(set) var defaultInputUID: String?
   @Published private(set) var globalError: String?
 
   /// Some row could not be routed because System Audio Recording is not allowed yet.
   var needsPermission: Bool { rows.contains { $0.needsPermission } }
   /// No app carries a volume change yet: the first-run hint is worth showing.
   var isUntouched: Bool { rows.allSatisfy(\.isNeutral) }
+  /// Some app carries a change the reset button can undo.
+  var canResetAll: Bool { !isUntouched }
 
   var isSupported: Bool { if #available(macOS 14.2, *) { return true } else { return false } }
   var maxSlider: Double { settings.audioAllowBoost ? AudioGainMath.maxSlider : 1 }
@@ -98,10 +103,15 @@ final class AudioControlModel: ObservableObject {
 
   func refresh() {
     // Assigned only on change: every publish re-renders the panel's rows.
-    let devices = directory.devices().filter { $0.isOutput && !$0.isAggregate }
+    let all = directory.devices().filter { !$0.isAggregate }
+    let devices = all.filter(\.isOutput)
     if devices != outputs { outputs = devices }
+    let microphones = all.filter(\.isInput)
+    if microphones != inputs { inputs = microphones }
     let defaultUID = directory.defaultDevice(input: false)?.uid
     if defaultUID != defaultOutputUID { defaultOutputUID = defaultUID }
+    let defaultInput = directory.defaultDevice(input: true)?.uid
+    if defaultInput != defaultInputUID { defaultInputUID = defaultInput }
     let processes = lister.processes()
     let pinned = Set(adjustments.filter { !$0.value.isNeutral }.keys).union(engine.activeAppIDs)
     let entries = AudioProcessGrouping.entries(
@@ -140,6 +150,34 @@ final class AudioControlModel: ObservableObject {
   func setOutput(_ id: String, uid: String?) { mutate(id) { $0.outputUID = uid } }
 
   func reset(_ id: String) { mutate(id) { $0.slider = 1; $0.muted = false; $0.outputUID = nil } }
+
+  /// Every app back to 100%, unmuted, on the system output; nothing stays remembered.
+  func resetAll() {
+    for index in rows.indices {
+      rows[index].slider = 1
+      rows[index].muted = false
+      rows[index].outputUID = nil
+      rows[index].error = nil
+      rows[index].needsPermission = false
+      engine.release(appID: rows[index].id)
+    }
+    adjustments = [:]
+    settings.audioSavedAppSettings = [:]
+    for id in engine.activeAppIDs { engine.release(appID: id) }
+  }
+
+  /// Makes `device` the Mac's output (the header's speaker menu).
+  func setSystemOutput(_ device: AudioDeviceRef) {
+    guard directory.setDefault(device, input: false) else { return }
+    defaultOutputUID = device.uid
+    engine.defaultOutputChanged()
+  }
+
+  /// Makes `device` the Mac's microphone (the header's microphone menu).
+  func setSystemInput(_ device: AudioDeviceRef) {
+    guard directory.setDefault(device, input: true) else { return }
+    defaultInputUID = device.uid
+  }
 
   /// Called when the Natural/Linear curve changes.
   func curveChanged() { for index in rows.indices { applyToEngine(index) } }

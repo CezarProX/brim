@@ -112,7 +112,8 @@ enum IslandWidgetTile: String, CaseIterable, Identifiable, Hashable {
     case .agents: 322
     case .termiNotch: 316
     case .textCapture, .teleprompter: 306
-    case .audioControl, .airPlayRooms: 272
+    case .audioControl: 300
+    case .airPlayRooms: 272
     case .dropClip: 300
     case .stats, .keepAwake, .devices, .frontApp, .recording: 262
     case .timer: 252
