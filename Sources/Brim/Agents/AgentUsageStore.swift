@@ -1,70 +1,141 @@
 import Foundation
 import SwiftUI
 
-/// Plan-usage rings: Claude Code from the local 5-hour token window, Codex from the `rate_limits` it logs.
+/// Where each agent's plan usage is read from. Replaced in tests so they never touch the keychain,
+/// the network or a `codex` process.
+struct AgentUsageSources: Sendable {
+  var claude: @Sendable () async -> AgentUsageState
+  var codex: @Sendable () async -> AgentUsageState
+  var consumeCodexReset: @Sendable () async -> CodexResetOutcome
+
+  static let live = AgentUsageSources(
+    claude: { await ClaudeUsageSource.fetch() },
+    codex: { await CodexUsageSource.fetch() },
+    consumeCodexReset: { await CodexUsageSource.consumeReset() })
+}
+
+/// Plan usage per agent, as each agent reports it for the signed-in account: Claude from Anthropic's usage
+/// endpoint with Claude Code's own sign-in, Codex from `codex app-server`. Nothing is asked until the user
+/// turns live usage on.
 @MainActor
 final class AgentUsageStore: ObservableObject {
   static let shared = AgentUsageStore()
-  @Published private(set) var claude: UsageReading?
-  @Published private(set) var codex: UsageReading?
+  /// Agents Brim can read plan usage for.
+  static let supported: [CodingAgentSession.Tool] = [.claude, .codex]
+  /// Automatic reads are at least this far apart; the refresh button skips the wait.
+  static let minimumGap: TimeInterval = 60
+  /// How often usage is read while the HUD runs.
+  static let interval: TimeInterval = 300
+
+  @Published private(set) var states: [CodingAgentSession.Tool: AgentUsageState] = [:]
+  @Published private(set) var refreshing = false
+  let settings: AppSettings
+  private let sources: AgentUsageSources
+  private let installed: (CodingAgentSession.Tool) -> Bool
+  private let clock: () -> Date
+  private var lastRead: Date?
   private var alerted: [CodingAgentSession.Tool: Set<Double>] = [:]
   private var timer: Timer?
-  private var reading = false
-  private let queue = DispatchQueue(label: "Brim.AgentUsage", qos: .utility)
-  private let cache = SampleCache()
+
+  init(
+    settings: AppSettings = .shared, sources: AgentUsageSources = .live,
+    installed: @escaping (CodingAgentSession.Tool) -> Bool = { AgentDetection.isInstalled($0) }, clock: @escaping () -> Date = { .now }
+  ) {
+    self.settings = settings
+    self.sources = sources
+    self.installed = installed
+    self.clock = clock
+  }
+
+  /// The agents the usage view shows: supported, followed, and present on this Mac.
+  var tools: [CodingAgentSession.Tool] {
+    Self.supported.filter { settings.agentEnabled($0.settingsID) && installed($0) }
+  }
+
+  func state(for tool: CodingAgentSession.Tool) -> AgentUsageState {
+    guard settings.agentLiveUsageEnabled else { return .off }
+    return states[tool] ?? .loading
+  }
+
+  /// The compact ring around an agent's icon: the used share of its tightest window.
+  func reading(for tool: CodingAgentSession.Tool) -> UsageReading? {
+    guard settings.agentUsageRingEnabled, case .ready(let usage) = state(for: tool) else { return nil }
+    return usage.reading(now: clock())
+  }
 
   func start() {
     guard timer == nil else { return }
     refresh()
-    timer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
-      Task { @MainActor in self?.refresh() }
+    timer = Timer.scheduledTimer(withTimeInterval: Self.minimumGap, repeats: true) { [weak self] _ in
+      Task { @MainActor in await self?.tick() }
     }
   }
 
   func stop() {
     timer?.invalidate()
     timer = nil
-    claude = nil
-    codex = nil
   }
 
-  func reading(for tool: CodingAgentSession.Tool) -> UsageReading? {
-    guard AppSettings.shared.agentUsageRingEnabled else { return nil }
-    switch tool {
-    case .claude: return claude
-    case .codex: return codex
-    default: return nil
+  /// Fire-and-forget read for settings and buttons.
+  func refresh(force: Bool = false) {
+    Task { await refresh(force: force) }
+  }
+
+  /// A read is due when the interval passed or a window the user is looking at has reset.
+  var isDue: Bool {
+    guard let lastRead else { return true }
+    let now = clock()
+    if now.timeIntervalSince(lastRead) >= Self.interval { return true }
+    let passedReset = states.values.contains { if case .ready(let usage) = $0 { usage.hasPassedReset(now: now) } else { false } }
+    return passedReset && now.timeIntervalSince(lastRead) >= Self.minimumGap
+  }
+
+  func tick() async {
+    guard isDue else { return }
+    await refresh(force: true)
+  }
+
+  func refresh(force: Bool) async {
+    guard settings.agentLiveUsageEnabled else {
+      states = [:]
+      return
     }
-  }
-
-  func refresh() {
-    guard !reading else { return }
-    reading = true
-    let settings = AppSettings.shared
-    let limit = settings.claudeTokenLimit
-    let hasLimit = settings.hasClaudeTokenLimit
-    let wantClaude = settings.agentEnabled("claude")
-    let wantCodex = settings.agentEnabled("codex")
-    let cache = cache
-    queue.async { [weak self] in
-      let home = FileManager.default.homeDirectoryForCurrentUser
-      let now = Date()
-      let claude = wantClaude && hasLimit ? AgentUsageMath.reading(cache.claudeSamples(home: home, now: now), limit: limit, now: now) : nil
-      let codex = wantCodex ? Self.codexReading(home: home, now: now) : nil
-      Task { @MainActor in
-        guard let self else { return }
-        self.reading = false
-        if self.claude != claude { self.claude = claude }
-        if self.codex != codex { self.codex = codex }
-        self.raiseAlerts()
+    let now = clock()
+    if !force, let lastRead, now.timeIntervalSince(lastRead) < Self.minimumGap { return }
+    guard !refreshing else { return }
+    refreshing = true
+    lastRead = now
+    defer { refreshing = false }
+    let tools = tools
+    let sources = sources
+    var next: [CodingAgentSession.Tool: AgentUsageState] = [:]
+    await withTaskGroup(of: (CodingAgentSession.Tool, AgentUsageState).self) { group in
+      for tool in tools {
+        group.addTask {
+          switch tool {
+          case .claude: return (tool, await sources.claude())
+          case .codex: return (tool, await sources.codex())
+          default: return (tool, .unavailable(""))
+          }
+        }
       }
+      for await (tool, state) in group { next[tool] = state }
     }
+    if states != next { states = next }
+    raiseAlerts()
+  }
+
+  /// Spends one banked Codex reset, then reads again so the rings show the fresh windows.
+  func useCodexReset() async -> CodexResetOutcome {
+    let outcome = await sources.consumeCodexReset()
+    if outcome == .reset { await refresh(force: true) }
+    return outcome
   }
 
   private func raiseAlerts() {
-    guard AppSettings.shared.agentUsageAlertsEnabled else { return }
-    for (tool, reading) in [(CodingAgentSession.Tool.claude, claude), (.codex, codex)] {
-      guard let reading else { alerted[tool] = []; continue }
+    guard settings.agentUsageAlertsEnabled else { return }
+    for tool in Self.supported {
+      guard let reading = reading(for: tool) else { alerted[tool] = []; continue }
       let outcome = UsageAlertPolicy.evaluate(fraction: reading.fraction, alerted: alerted[tool] ?? [])
       alerted[tool] = outcome.alerted
       guard let level = outcome.fire else { continue }
@@ -74,57 +145,34 @@ final class AgentUsageStore: ObservableObject {
         tint: critical ? .red : .orange, value: reading.fraction, duration: 4)
     }
   }
+}
 
-  nonisolated private static func codexReading(home: URL, now: Date) -> UsageReading? {
-    let files = SampleCache.recent(in: home.appendingPathComponent(".codex/sessions"), within: AgentUsageMath.windowLength, now: now)
-    guard let newest = files.max(by: { $0.modified < $1.modified }) else { return nil }
-    let reading = AgentUsageMath.codexReading(lines: CodingAgentModel.tail(of: newest.url, bytes: 256 * 1024))
-    // A window that already reset reports a stale percentage.
-    if let reset = reading?.resetsAt, reset < now { return nil }
-    return reading
+/// Transcript files changed recently, for the Codex log fallback.
+enum AgentSessionFiles {
+  struct File { let url: URL; let modified: Date }
+
+  static func recent(in root: URL, within seconds: TimeInterval, now: Date) -> [File] {
+    guard
+      let enumerator = FileManager.default.enumerator(
+        at: root, includingPropertiesForKeys: [.contentModificationDateKey], options: [.skipsHiddenFiles])
+    else { return [] }
+    var files: [File] = []
+    for case let url as URL in enumerator where url.pathExtension == "jsonl" {
+      if let modified = try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
+        now.timeIntervalSince(modified) < seconds
+      {
+        files.append(File(url: url, modified: modified))
+      }
+    }
+    return files
   }
+}
 
-  /// Parsed samples per transcript, reused until the file changes. Only touched on the usage queue.
-  final class SampleCache: @unchecked Sendable {
-    private var entries: [String: (modified: Date, samples: [UsageSample])] = [:]
-
-    struct File { let url: URL; let modified: Date }
-
-    func claudeSamples(home: URL, now: Date) -> [UsageSample] {
-      let files = Self.recent(in: home.appendingPathComponent(".claude/projects"), within: AgentUsageMath.windowLength, now: now)
-      let paths = Set(files.map(\.url.path))
-      entries = entries.filter { paths.contains($0.key) }
-      return files.flatMap { file -> [UsageSample] in
-        if let cached = entries[file.url.path], cached.modified == file.modified { return cached.samples }
-        let samples = Self.samples(in: file.url)
-        entries[file.url.path] = (file.modified, samples)
-        return samples
-      }
-    }
-
-    static func samples(in url: URL) -> [UsageSample] {
-      guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { return [] }
-      let marker = Data("\"usage\"".utf8)
-      return data.split(separator: UInt8(ascii: "\n")).compactMap { line in
-        let slice = Data(line)
-        return slice.range(of: marker) == nil ? nil : AgentUsageMath.sample(line: slice)
-      }
-    }
-
-    static func recent(in root: URL, within seconds: TimeInterval, now: Date) -> [File] {
-      guard
-        let enumerator = FileManager.default.enumerator(
-          at: root, includingPropertiesForKeys: [.contentModificationDateKey], options: [.skipsHiddenFiles])
-      else { return [] }
-      var files: [File] = []
-      for case let url as URL in enumerator where url.pathExtension == "jsonl" {
-        if let modified = try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
-          now.timeIntervalSince(modified) < seconds
-        {
-          files.append(File(url: url, modified: modified))
-        }
-      }
-      return files
-    }
+extension AppSettings {
+  /// Ask Claude and Codex for this account's plan limits. Off until the user turns it on, because it
+  /// contacts each vendor with the agent's own sign-in.
+  var agentLiveUsageEnabled: Bool {
+    get { defaults.bool(forKey: "agents.usage.live") }
+    set { defaults.set(newValue, forKey: "agents.usage.live") }
   }
 }
