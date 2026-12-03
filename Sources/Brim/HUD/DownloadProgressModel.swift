@@ -137,7 +137,7 @@ final class DownloadProgressModel: ObservableObject {
             },
             secondaryAction: HUDAction(title: "Show in Finder", symbol: "magnifyingglass") {
                 NSWorkspace.shared.activateFileViewerSelecting([target])
-            }, shortTitle: "Downloaded")
+            }, shortTitle: "Downloaded", autoOpenCard: 4)
         LongTaskNotifier.shared.finished(
             title: "Download finished", body: item.last.finalName, duration: now.timeIntervalSince(item.startedAt))
     }

@@ -7,25 +7,37 @@
 // nothing and the chip stays hidden.
 //
 // Matching: the notification names a contact, the database only handles, so the lookup goes by time.
-// It takes incoming image attachments from just before the notification; if they all belong to one
-// chat (or one is a group named like the notification) the newest is it, otherwise nothing is shown
-// rather than someone else's photo.
+// The newest incoming message (of any kind) up to the notification is the one it announced. Its
+// picture is an image in the same chat sent with it (a photo and its caption are separate rows a moment
+// apart). If messages from two chats arrived together it is unclear which one the banner is about, so
+// nothing is shown rather than someone else's photo; a text-only message shows no photo either.
 
 import Foundation
 import SQLite3
 
 enum MessagesAttachmentLookup {
+  /// One incoming message, with its attachment when it has one.
   struct Row: Equatable, Sendable {
-    let path: String
+    let path: String?
     let mime: String?
     let date: Date
     let chatID: Int64
     let chatName: String?
+
+    init(path: String?, mime: String?, date: Date, chatID: Int64, chatName: String?) {
+      self.path = path
+      self.mime = mime
+      self.date = date
+      self.chatID = chatID
+      self.chatName = chatName
+    }
   }
 
-  /// How far before (a slow banner) and after (clock skew) the notification an attachment may be.
+  /// How far before the notification its message may be (a slow banner), and after it (the two clocks).
   static let lookBack: TimeInterval = 90
-  static let lookAhead: TimeInterval = 15
+  static let lookAhead: TimeInterval = 3
+  /// Rows this close to the announced message belong to the same send (photo plus caption).
+  static let sameSend: TimeInterval = 5
 
   static var databaseURL: URL {
     FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Messages/chat.db")
@@ -43,9 +55,9 @@ enum MessagesAttachmentLookup {
   static func find(for content: NotificationContent, database: URL = databaseURL) -> URL? {
     guard content.bundleID == NotificationApps.messages, isReadable(database),
       let rows = try? query(database: database, around: content.date),
-      let row = pick(rows, title: content.title, around: content.date)
+      let path = pick(rows, title: content.title, around: content.date)?.path
     else { return nil }
-    let url = URL(fileURLWithPath: expand(row.path))
+    let url = URL(fileURLWithPath: expand(path))
     return FileManager.default.isReadableFile(atPath: url.path) ? url : nil
   }
 
@@ -53,22 +65,25 @@ enum MessagesAttachmentLookup {
   static func expand(_ path: String) -> String { (path as NSString).expandingTildeInPath }
 
   static func isImage(_ row: Row) -> Bool {
+    guard let path = row.path else { return false }
     if let mime = row.mime?.lowercased(), !mime.isEmpty { return mime.hasPrefix("image/") }
-    let ext = (row.path as NSString).pathExtension.lowercased()
+    let ext = (path as NSString).pathExtension.lowercased()
     return ["jpg", "jpeg", "png", "heic", "heif", "gif", "tiff", "webp"].contains(ext)
   }
 
   static func pick(_ rows: [Row], title: String, around date: Date) -> Row? {
-    let near = rows.filter {
-      isImage($0) && $0.date >= date - lookBack && $0.date <= date + lookAhead
-    }
+    let near = rows.filter { $0.date >= date - lookBack && $0.date <= date + lookAhead }
+    // A group named like the notification narrows it to that chat.
     let named = near.filter { $0.chatName != nil && $0.chatName == title }
     let pool = named.isEmpty ? near : named
-    guard Set(pool.map(\.chatID)).count == 1 else { return nil }
-    return pool.max { $0.date < $1.date }
+    guard let announced = pool.max(by: { $0.date < $1.date }) else { return nil }
+    let send = pool.filter { abs($0.date.timeIntervalSince(announced.date)) <= sameSend }
+    guard Set(send.map(\.chatID)).count == 1 else { return nil }
+    return send.filter(isImage).max { $0.date < $1.date }
   }
 
-  /// Incoming attachments in the window, newest first. Opens the live database read-only.
+  /// Incoming messages in the window with their attachments, newest first. Opens the live database
+  /// read-only.
   static func query(database: URL, around date: Date) throws -> [Row] {
     var db: OpaquePointer?
     guard sqlite3_open_v2(database.path, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else {
@@ -77,16 +92,6 @@ enum MessagesAttachmentLookup {
     }
     defer { sqlite3_close(db) }
     sqlite3_busy_timeout(db, 500)
-    let sql = """
-      SELECT a.filename, a.mime_type, m.date, j.chat_id, c.display_name
-      FROM message m
-      JOIN message_attachment_join maj ON maj.message_id = m.ROWID
-      JOIN attachment a ON a.ROWID = maj.attachment_id
-      JOIN chat_message_join j ON j.message_id = m.ROWID
-      LEFT JOIN chat c ON c.ROWID = j.chat_id
-      WHERE m.is_from_me = 0 AND a.filename IS NOT NULL AND m.date BETWEEN ? AND ?
-      ORDER BY m.date DESC LIMIT 20
-      """
     var statement: OpaquePointer?
     guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else {
       throw NSError(domain: "MessagesAttachments", code: 2)
@@ -96,9 +101,8 @@ enum MessagesAttachmentLookup {
     sqlite3_bind_int64(statement, 2, appleNanos(date + lookAhead))
     var rows: [Row] = []
     while sqlite3_step(statement) == SQLITE_ROW {
-      guard let path = sqlite3_column_text(statement, 0).map({ String(cString: $0) }) else { continue }
       rows.append(Row(
-        path: path,
+        path: sqlite3_column_text(statement, 0).map { String(cString: $0) },
         mime: sqlite3_column_text(statement, 1).map { String(cString: $0) },
         date: Self.date(fromApple: sqlite3_column_int64(statement, 2)),
         chatID: sqlite3_column_int64(statement, 3),
@@ -106,6 +110,17 @@ enum MessagesAttachmentLookup {
     }
     return rows
   }
+
+  static let sql = """
+    SELECT a.filename, a.mime_type, m.date, j.chat_id, c.display_name
+    FROM message m
+    JOIN chat_message_join j ON j.message_id = m.ROWID
+    LEFT JOIN chat c ON c.ROWID = j.chat_id
+    LEFT JOIN message_attachment_join maj ON maj.message_id = m.ROWID
+    LEFT JOIN attachment a ON a.ROWID = maj.attachment_id
+    WHERE m.is_from_me = 0 AND m.date BETWEEN ? AND ?
+    ORDER BY m.date DESC LIMIT 40
+    """
 
   /// `message.date` is nanoseconds since 2001 on current macOS (seconds on very old databases).
   static func appleNanos(_ date: Date) -> Int64 { Int64(date.timeIntervalSinceReferenceDate * 1_000_000_000) }

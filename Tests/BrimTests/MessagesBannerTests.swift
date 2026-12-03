@@ -197,7 +197,8 @@ private func message(_ body: String, from title: String = "Sam", date: Date = Da
   private static func appleNanos(_ date: Date) -> Int64 { Int64(date.timeIntervalSinceReferenceDate * 1_000_000_000) }
 
   /// A chat.db with the tables and columns the lookup reads.
-  private static func fixture(_ rows: [(chat: Int64, chatName: String?, fromMe: Bool, date: Date, path: String, mime: String)]) throws -> URL {
+  /// A row with `path == nil` is a text-only message.
+  private static func fixture(_ rows: [(chat: Int64, chatName: String?, fromMe: Bool, date: Date, path: String?, mime: String)]) throws -> URL {
     let url = FileManager.default.temporaryDirectory.appendingPathComponent("chat-\(UUID().uuidString).db")
     var db: OpaquePointer?
     try #require(sqlite3_open(url.path, &db) == SQLITE_OK)
@@ -213,11 +214,16 @@ private func message(_ body: String, from title: String = "Sam", date: Date = Da
     for (index, row) in rows.enumerated() {
       let id = index + 1
       let name = row.chatName.map { "'\($0)'" } ?? "NULL"
+      let attachment = row.path.map { path in
+        """
+        INSERT INTO attachment VALUES (\(id), '\(path)', '\(row.mime)', 'IMG.heic');
+        INSERT INTO message_attachment_join VALUES (\(id), \(id));
+        """
+      } ?? ""
       let sql = """
         INSERT OR IGNORE INTO chat VALUES (\(row.chat), \(name));
-        INSERT INTO message VALUES (\(id), NULL, \(row.fromMe ? 1 : 0), \(appleNanos(row.date)));
-        INSERT INTO attachment VALUES (\(id), '\(row.path)', '\(row.mime)', 'IMG.heic');
-        INSERT INTO message_attachment_join VALUES (\(id), \(id));
+        INSERT INTO message VALUES (\(id), 'text', \(row.fromMe ? 1 : 0), \(appleNanos(row.date)));
+        \(attachment)
         INSERT INTO chat_message_join VALUES (\(row.chat), \(id), \(appleNanos(row.date)));
         """
       try #require(sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK)
@@ -235,9 +241,42 @@ private func message(_ body: String, from title: String = "Sam", date: Date = Da
     defer { try? FileManager.default.removeItem(at: db) }
     let rows = try MessagesAttachmentLookup.query(database: db, around: now)
     #expect(rows.count == 1)
-    let picked = try #require(MessagesAttachmentLookup.pick(rows, title: "Sam", around: now))
-    #expect(picked.path.hasSuffix("beach.heic"))
-    #expect(MessagesAttachmentLookup.expand(picked.path).hasPrefix(NSHomeDirectory()))
+    let picked = try #require(MessagesAttachmentLookup.pick(rows, title: "Sam", around: now)?.path)
+    #expect(picked.hasSuffix("beach.heic"))
+    #expect(MessagesAttachmentLookup.expand(picked).hasPrefix(NSHomeDirectory()))
+  }
+
+  @Test func aTextOnlyMessageDoesNotBorrowAnotherChatsRecentPhoto() throws {
+    // Ana sent a photo a minute ago; the banner is Sam's text.
+    let db = try Self.fixture([
+      (2, nil, false, now - 60, "~/a/ana.jpg", "image/jpeg"),
+      (1, nil, false, now - 1, nil, ""),
+    ])
+    defer { try? FileManager.default.removeItem(at: db) }
+    let rows = try MessagesAttachmentLookup.query(database: db, around: now)
+    #expect(rows.count == 2)
+    #expect(MessagesAttachmentLookup.pick(rows, title: "Sam", around: now) == nil)
+  }
+
+  @Test func aLaterTextInTheSameChatDoesNotReshowItsEarlierPhoto() throws {
+    let db = try Self.fixture([
+      (1, nil, false, now - 40, "~/a/beach.jpg", "image/jpeg"),
+      (1, nil, false, now - 1, nil, ""),
+    ])
+    defer { try? FileManager.default.removeItem(at: db) }
+    let rows = try MessagesAttachmentLookup.query(database: db, around: now)
+    #expect(MessagesAttachmentLookup.pick(rows, title: "Sam", around: now) == nil)
+  }
+
+  @Test func aPhotoWithItsCaptionIsFound() throws {
+    // Messages stores the caption and the picture as two rows a moment apart.
+    let db = try Self.fixture([
+      (1, nil, false, now - 2, "~/a/beach.jpg", "image/jpeg"),
+      (1, nil, false, now - 1, nil, ""),
+    ])
+    defer { try? FileManager.default.removeItem(at: db) }
+    let rows = try MessagesAttachmentLookup.query(database: db, around: now)
+    #expect(MessagesAttachmentLookup.pick(rows, title: "Sam", around: now)?.path == "~/a/beach.jpg")
   }
 
   @Test func ignoresSentPhotosAndNonImages() throws {

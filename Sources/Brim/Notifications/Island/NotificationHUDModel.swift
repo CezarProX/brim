@@ -9,7 +9,12 @@ import Combine
 
 @MainActor
 final class NotificationHUDModel: ObservableObject {
-  static let shared = NotificationHUDModel()
+  /// The app's model: the only one that reads Messages' database for pictures.
+  static let shared: NotificationHUDModel = {
+    let model = NotificationHUDModel()
+    model.attachmentLookup = { MessagesAttachmentLookup.find(for: $0) }
+    return model
+  }()
 
   @Published private(set) var queue = NotificationQueue()
   @Published private(set) var needsAccessibility = false
@@ -29,8 +34,9 @@ final class NotificationHUDModel: ObservableObject {
   /// The card's voice message recorder and the player for sent ones.
   let voice: VoiceNoteRecorder
   let player = VoiceNotePlayer()
-  /// Finds a card's picture; runs off the main thread. Injectable for tests.
-  var attachmentLookup: @Sendable (NotificationContent) -> URL? = { MessagesAttachmentLookup.find(for: $0) }
+  /// Finds a card's picture; runs off the main thread. Off for every model but `shared`, so tests,
+  /// the tour and previews never open the user's Messages database.
+  var attachmentLookup: @Sendable (NotificationContent) -> URL? = { _ in nil }
   /// Looks again a little later: the banner can arrive before Messages has saved the picture.
   static let attachmentRetries: [Double] = [0, 1.5, 4]
 
