@@ -163,8 +163,9 @@ enum CodexAppServer {
   }
 
   /// Spends one banked reset. Only called from the user's own confirmed tap.
-  static func consumeReset(executable: URL, timeout: TimeInterval = 20) async -> CodexResetOutcome {
-    let request = CodexUsageProtocol.consumeReset(id: 2, idempotencyKey: UUID().uuidString)
+  /// `idempotencyKey` names one logical attempt: a retry after a timeout reuses it, so Codex never spends two.
+  static func consumeReset(executable: URL, idempotencyKey: String, timeout: TimeInterval = 20) async -> CodexResetOutcome {
+    let request = CodexUsageProtocol.consumeReset(id: 2, idempotencyKey: idempotencyKey)
     guard let reply = try? await exchange(executable: executable, request: request, requestID: 2, timeout: timeout),
       let result = reply["result"] as? [String: Any]
     else { return .failed }
@@ -234,14 +235,14 @@ enum CodexUsageSource {
     return fromLogs(home: home).map { .ready($0) } ?? .unavailable(L10n.tr("Codex is not installed."))
   }
 
-  static func consumeReset(home: URL = FileManager.default.homeDirectoryForCurrentUser,
+  static func consumeReset(idempotencyKey: String, home: URL = FileManager.default.homeDirectoryForCurrentUser,
                            environment: [String: String] = ProcessInfo.processInfo.environment) async -> CodexResetOutcome {
     guard let codex = CodexAppServer.locate(home: home, environment: environment) else { return .failed }
-    return await CodexAppServer.consumeReset(executable: codex)
+    return await CodexAppServer.consumeReset(executable: codex, idempotencyKey: idempotencyKey)
   }
 
   private static func fromLogs(home: URL) -> AgentPlanUsage? {
-    let files = AgentSessionFiles.recent(in: home.appendingPathComponent(".codex/sessions"), within: 7 * 86400, now: .now)
+    let files = AgentSessionFiles.recent(in: home.appendingPathComponent(".codex/sessions"), within: AgentUsageMath.windowLength, now: .now)
     guard let newest = files.max(by: { $0.modified < $1.modified }) else { return nil }
     return CodexUsageProtocol.usage(logLines: CodingAgentModel.tail(of: newest.url, bytes: 256 * 1024))?.current(now: .now)
   }

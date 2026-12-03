@@ -49,7 +49,7 @@ struct AgentsHubRenderTests {
     settings.agentLiveUsageEnabled = live
     let store = AgentUsageStore(
       settings: settings,
-      sources: AgentUsageSources(claude: { claude }, codex: { codex }, consumeCodexReset: { .nothingToReset }),
+      sources: AgentUsageSources(claude: { claude }, codex: { codex }, consumeCodexReset: { _ in .nothingToReset }),
       installed: { _ in true })
     await store.refresh(force: true)
     return store

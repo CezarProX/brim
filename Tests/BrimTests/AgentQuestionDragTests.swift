@@ -29,10 +29,20 @@ struct AgentQuestionDragTests {
     let panel = AgentQuestionPanel(frame: CGRect(origin: CGPoint(x: 300, y: 300), size: host.fittingSize))
     panel.contentView = host
     panel.orderFrontRegardless()
-    host.layoutSubtreeIfNeeded()
-    try await Task.sleep(for: .milliseconds(500))
-    host.layoutSubtreeIfNeeded()
+    // Wait for SwiftUI to lay the card out and put its drag area in place; under a loaded test run a fixed
+    // sleep was not always enough.
+    for _ in 0..<60 {
+      host.layoutSubtreeIfNeeded()
+      if let area = Self.dragArea(in: host), area.bounds.width > 300 { break }
+      try await Task.sleep(for: .milliseconds(100))
+    }
+    try await Task.sleep(for: .milliseconds(300))
     return panel
+  }
+
+  private static func dragArea(in view: NSView) -> NSView? {
+    if view is AgentQuestionDragArea.DragView { return view }
+    return view.subviews.lazy.compactMap { dragArea(in: $0) }.first
   }
 
   private func send(_ type: NSEvent.EventType, _ panel: NSWindow, at location: CGPoint) throws {
@@ -60,6 +70,11 @@ struct AgentQuestionDragTests {
       CGPoint(x: panel.frame.width / 2 + 40, y: panel.frame.height - inset - 13)
     }
 
+    /// The question text: below the 26 pt header and its 12 pt gap.
+    static func question(in panel: NSWindow) -> CGPoint {
+      CGPoint(x: panel.frame.width / 2 - 60, y: panel.frame.height - inset - 26 - 12 - 9)
+    }
+
     static func replyField(in panel: NSWindow) -> CGPoint {
       CGPoint(x: panel.frame.width / 2 - 40, y: inset + 16)
     }
@@ -69,12 +84,16 @@ struct AgentQuestionDragTests {
     }
   }
 
-  @Test func dragOnTheCardMovesThePanel() async throws {
+  @Test(arguments: ["header", "question"])
+  func dragOnTheCardMovesThePanel(spot: String) async throws {
     let panel = try await makePanel(log: Log())
     defer { panel.orderOut(nil) }
+    var moves = 0
+    let watch = NotificationCenter.default.addObserver(forName: NSWindow.didMoveNotification, object: panel, queue: nil) { _ in moves += 1 }
+    defer { NotificationCenter.default.removeObserver(watch) }
     let start = panel.frame.origin
-    // Grab the card in its header, between the agent's name and the buttons, then move 60 right and 40 down.
-    let grab = Layout.header(in: panel)
+    // Grab the card in its header (between the name and the buttons) or on the question text, move 60 right, 40 down.
+    let grab = spot == "header" ? Layout.header(in: panel) : Layout.question(in: panel)
     try send(.leftMouseDown, panel, at: grab)
     for step in 1...3 {
       // Window coordinates follow the panel as it moves, so each step is relative to where it is now.
@@ -88,6 +107,13 @@ struct AgentQuestionDragTests {
     try await Task.sleep(for: .milliseconds(100))
     #expect(abs(panel.frame.minX - (start.x + 60)) < 1.5, "moved to \(panel.frame.origin) from \(start)")
     #expect(abs(panel.frame.minY - (start.y - 40)) < 1.5, "moved to \(panel.frame.origin) from \(start)")
+    // The controller remembers the spot from this notification, as the anchor below.
+    #expect(moves >= 1)
+    let anchor = AgentQuestionPlacement.anchor(of: panel.frame)
+    #expect(anchor == CGPoint(x: start.x + 60 + panel.frame.width / 2, y: start.y - 40 + panel.frame.height))
+    let settings = DropletRender.isolatedSettings()
+    settings.agentQuestionAnchor = anchor
+    #expect(settings.agentQuestionAnchor == anchor)
   }
 
   @Test func optionButtonsStillTakeClicks() async throws {

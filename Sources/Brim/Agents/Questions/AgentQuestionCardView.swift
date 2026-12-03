@@ -25,6 +25,8 @@ struct AgentQuestionCardView: View {
         // Approvals show the whole command (the hook only sends ones that fit, `AgentHook.fitsOnCard`).
         .lineLimit(request.kind == .approval ? nil : 6).fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
+        // Plain text: a press on it falls through to the drag area, so the card moves from there too.
+        .allowsHitTesting(false)
       if request.kind == .approval { approvalButtons } else { choices }
       if request.kind == .question && request.allowsText { replyField }
     }
@@ -37,13 +39,14 @@ struct AgentQuestionCardView: View {
 
   private var header: some View {
     HStack(spacing: 8) {
-      AgentMascot(tool: request.agent, size: 22)
+      AgentMascot(tool: request.agent, size: 22).allowsHitTesting(false)
       VStack(alignment: .leading, spacing: 1) {
         Text(request.agent.rawValue).font(IslandFont.headline).foregroundStyle(IslandInk.primary)
         if !request.project.isEmpty {
           Text(request.project).font(IslandFont.caption).foregroundStyle(IslandInk.secondary).lineLimit(1)
         }
       }
+      .allowsHitTesting(false)
       Spacer(minLength: 8)
       if waiting > 0 {
         Text("+\(waiting)").font(IslandFont.caption).monospacedDigit().foregroundStyle(IslandInk.secondary)

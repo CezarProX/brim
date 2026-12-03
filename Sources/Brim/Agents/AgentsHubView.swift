@@ -105,7 +105,11 @@ struct AgentsHubView: View {
       header
       switch mode.wrappedValue {
       case .progress: progress
-      case .usage: AgentUsageView(usage: usage, selected: $selectedAgent)
+      case .usage:
+        // Countdowns and "resets" times move on while the hub stays open.
+        TimelineView(.periodic(from: .now, by: 30)) { context in
+          AgentUsageView(usage: usage, selected: $selectedAgent, now: context.date)
+        }
       }
     }
     .frame(maxWidth: .infinity, alignment: .topLeading)

@@ -12,6 +12,17 @@ struct AgentUsageStoreTests {
     private var counts: [String: Int] = [:]
     func hit(_ name: String) { lock.withLock { counts[name, default: 0] += 1 } }
     func count(_ name: String) -> Int { lock.withLock { counts[name] ?? 0 } }
+    private var keyList: [String] = []
+    func key(_ key: String) { lock.withLock { keyList.append(key) } }
+    var keys: [String] { lock.withLock { keyList } }
+  }
+
+  /// Hands out queued answers, then repeats the last one.
+  final class Script<T>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var items: [T]
+    init(_ items: [T]) { self.items = items }
+    func next() -> T { lock.withLock { items.count > 1 ? items.removeFirst() : items[0] } }
   }
 
   private let now = Date(timeIntervalSince1970: 1_796_300_000)
@@ -24,15 +35,19 @@ struct AgentUsageStoreTests {
       ], resetCredits: credits)
   }
 
-  private func store(live: Bool, calls: Calls, outcome: CodexResetOutcome = .reset, clock: @escaping () -> Date) -> AgentUsageStore {
+  private func store(
+    live: Bool, calls: Calls, outcomes: [CodexResetOutcome] = [.reset], claudeAnswers: [AgentUsageState]? = nil,
+    clock: @escaping () -> Date
+  ) -> AgentUsageStore {
     let settings = DropletRender.isolatedSettings()
     settings.agentLiveUsageEnabled = live
-    let claude = usage(fiveHourUsed: 0.41)
+    let claude = Script(claudeAnswers ?? [.ready(usage(fiveHourUsed: 0.41))])
     let codex = usage(fiveHourUsed: 0.07, credits: 1)
+    let resets = Script(outcomes)
     let sources = AgentUsageSources(
-      claude: { calls.hit("claude"); return .ready(claude) },
+      claude: { calls.hit("claude"); return claude.next() },
       codex: { calls.hit("codex"); return .ready(codex) },
-      consumeCodexReset: { calls.hit("consume"); return outcome })
+      consumeCodexReset: { key in calls.hit("consume"); calls.key(key); return resets.next() })
     return AgentUsageStore(settings: settings, sources: sources, installed: { _ in true }, clock: clock)
   }
 
@@ -92,17 +107,48 @@ struct AgentUsageStoreTests {
 
   @Test func aResetThatDidNothingDoesNotReread() async {
     let calls = Calls()
-    let store = store(live: true, calls: calls, outcome: .nothingToReset, clock: { self.now })
+    let store = store(live: true, calls: calls, outcomes: [.nothingToReset], clock: { self.now })
     await store.refresh(force: true)
     #expect(await store.useCodexReset() == .nothingToReset)
     #expect(calls.count("codex") == 1)
   }
 
-  @Test func aFailedReadKeepsTheLastAnswer() {
+  @Test func aFailedReadKeepsTheLastAnswerForAWhile() {
     let good = AgentUsageState.ready(usage(fiveHourUsed: 0.3))
-    #expect(AgentUsageStore.merge(old: good, new: .unavailable("429")) == good)
-    #expect(AgentUsageStore.merge(old: good, new: .signedOut) == .signedOut)
-    #expect(AgentUsageStore.merge(old: nil, new: .unavailable("x")) == .unavailable("x"))
+    let fresh = now.addingTimeInterval(-60)
+    #expect(AgentUsageStore.merge(old: good, new: .unavailable("429"), answeredAt: fresh, now: now) == good)
+    #expect(AgentUsageStore.merge(old: good, new: .signedOut, answeredAt: fresh, now: now) == .signedOut)
+    #expect(AgentUsageStore.merge(old: nil, new: .unavailable("x"), answeredAt: nil, now: now) == .unavailable("x"))
+    let stale = now.addingTimeInterval(-AgentUsageStore.keepLastGood - 1)
+    #expect(AgentUsageStore.merge(old: good, new: .unavailable("429"), answeredAt: stale, now: now) == .unavailable("429"))
+  }
+
+  @Test func aRetriedResetReusesItsKeyUntilCodexAnswers() async {
+    let calls = Calls()
+    let store = store(live: true, calls: calls, outcomes: [.failed, .alreadyRedeemed, .nothingToReset], clock: { self.now })
+    await store.refresh(force: true)
+    #expect(await store.useCodexReset() == .failed)
+    #expect(await store.useCodexReset() == .alreadyRedeemed)
+    #expect(calls.keys.count == 2 && calls.keys[0] == calls.keys[1], "a retry after no answer must reuse the key")
+    #expect(calls.count("codex") == 2, "alreadyRedeemed means the reset happened: read again")
+    _ = await store.useCodexReset()
+    #expect(calls.keys[2] != calls.keys[0], "a new attempt gets a new key")
+  }
+
+  @Test func aPassedResetWithFailingReadsDoesNotPollEveryTick() async {
+    let calls = Calls()
+    var clock = now
+    let store = store(
+      live: true, calls: calls, claudeAnswers: [.ready(usage(fiveHourUsed: 0.4)), .unavailable("429")], clock: { clock })
+    await store.refresh(force: true)
+    clock = now.addingTimeInterval(3601)  // the 5-hour reset passed; Claude now answers 429
+    await store.tick()
+    #expect(calls.count("claude") == 2)
+    for minute in 1...3 {
+      clock = now.addingTimeInterval(3601 + Double(minute) * 61)
+      await store.tick()
+    }
+    #expect(calls.count("claude") == 2, "one read per passed reset, then the normal interval")
   }
 
   @Test func aPassedResetMakesTheNextTickReadAgain() async {

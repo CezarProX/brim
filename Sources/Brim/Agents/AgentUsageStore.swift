@@ -6,12 +6,13 @@ import SwiftUI
 struct AgentUsageSources: Sendable {
   var claude: @Sendable () async -> AgentUsageState
   var codex: @Sendable () async -> AgentUsageState
-  var consumeCodexReset: @Sendable () async -> CodexResetOutcome
+  /// Spends one banked reset; the argument is the attempt's idempotency key.
+  var consumeCodexReset: @Sendable (String) async -> CodexResetOutcome
 
   static let live = AgentUsageSources(
     claude: { await ClaudeUsageSource.fetch() },
     codex: { await CodexUsageSource.fetch() },
-    consumeCodexReset: { await CodexUsageSource.consumeReset() })
+    consumeCodexReset: { await CodexUsageSource.consumeReset(idempotencyKey: $0) })
 }
 
 /// Plan usage per agent, as each agent reports it for the signed-in account: Claude from Anthropic's usage
@@ -26,6 +27,8 @@ final class AgentUsageStore: ObservableObject {
   static let minimumGap: TimeInterval = 60
   /// How often usage is read while the HUD runs.
   static let interval: TimeInterval = 300
+  /// How long a good answer stands in for failed reads before the ring says it is unavailable.
+  static let keepLastGood: TimeInterval = 900
 
   @Published private(set) var states: [CodingAgentSession.Tool: AgentUsageState] = [:]
   @Published private(set) var refreshing = false
@@ -34,6 +37,12 @@ final class AgentUsageStore: ObservableObject {
   private let installed: (CodingAgentSession.Tool) -> Bool
   private let clock: () -> Date
   private var lastRead: Date?
+  /// When each agent last answered with real figures.
+  private var answeredAt: [CodingAgentSession.Tool: Date] = [:]
+  /// Resets already reacted to, so a passed reset triggers one read, not one per tick.
+  private var handledResets: Set<Date> = []
+  /// The reset attempt in flight or not yet confirmed; reused until Codex gives a definite outcome.
+  private var pendingResetKey: String?
   private var alerted: [CodingAgentSession.Tool: Set<Double>] = [:]
   private var timer: Timer?
 
@@ -86,12 +95,20 @@ final class AgentUsageStore: ObservableObject {
     guard let lastRead else { return true }
     let now = clock()
     if now.timeIntervalSince(lastRead) >= Self.interval { return true }
-    let passedReset = states.values.contains { if case .ready(let usage) = $0 { usage.hasPassedReset(now: now) } else { false } }
-    return passedReset && now.timeIntervalSince(lastRead) >= Self.minimumGap
+    return !freshResets(now: now).isEmpty && now.timeIntervalSince(lastRead) >= Self.minimumGap
+  }
+
+  private func freshResets(now: Date) -> Set<Date> {
+    var passed: Set<Date> = []
+    for case .ready(let usage) in states.values {
+      for window in usage.windows { if let reset = window.resetsAt, reset <= now { passed.insert(reset) } }
+    }
+    return passed.subtracting(handledResets)
   }
 
   func tick() async {
     guard isDue else { return }
+    handledResets.formUnion(freshResets(now: clock()))
     await refresh(force: true)
   }
 
@@ -119,22 +136,32 @@ final class AgentUsageStore: ObservableObject {
           }
         }
       }
-      for await (tool, state) in group { next[tool] = Self.merge(old: states[tool], new: state) }
+      for await (tool, state) in group { next[tool] = state }
+    }
+    for (tool, state) in next {
+      if case .ready = state { answeredAt[tool] = now }
+      next[tool] = Self.merge(old: states[tool], new: state, answeredAt: answeredAt[tool], now: now)
     }
     if states != next { states = next }
     raiseAlerts()
   }
 
-  /// A failed read (offline, rate-limited) keeps the last good answer instead of blanking the ring.
-  static func merge(old: AgentUsageState?, new: AgentUsageState) -> AgentUsageState {
-    if case .unavailable = new, case .ready = old, let old { return old }
-    return new
+  /// A failed read (offline, rate-limited) keeps the last good answer for a while instead of blanking the ring;
+  /// past `keepLastGood` the old figures are no longer shown as current.
+  static func merge(old: AgentUsageState?, new: AgentUsageState, answeredAt: Date?, now: Date) -> AgentUsageState {
+    guard case .unavailable = new, case .ready = old, let old, let answeredAt, now.timeIntervalSince(answeredAt) < keepLastGood
+    else { return new }
+    return old
   }
 
   /// Spends one banked Codex reset, then reads again so the rings show the fresh windows.
   func useCodexReset() async -> CodexResetOutcome {
-    let outcome = await sources.consumeCodexReset()
-    if outcome == .reset { await refresh(force: true) }
+    let key = pendingResetKey ?? UUID().uuidString
+    pendingResetKey = key
+    let outcome = await sources.consumeCodexReset(key)
+    // Only a failure to reach Codex leaves the attempt open; any answer from Codex closes it.
+    if outcome != .failed { pendingResetKey = nil }
+    if outcome == .reset || outcome == .alreadyRedeemed { await refresh(force: true) }
     return outcome
   }
 
