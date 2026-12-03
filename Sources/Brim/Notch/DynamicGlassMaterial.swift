@@ -18,6 +18,12 @@ struct DynamicGlassShellBackdrop: View {
   @State private var blurHeld = false
   @State private var blurRelease: Task<Void, Never>?
 
+  /// Clear Liquid Glass under the veil: Liquid Glass style always (as before), Dynamic Glass where
+  /// macOS 26 has it. Older systems and Light mode keep the frosted material and its veil.
+  private var liquidShell: Bool {
+    style == .liquidGlass || (!light && GlassSupport.hasLiquidGlass)
+  }
+
   /// The close spring has settled well within this; the blur leaves once the black has hidden it.
   static let blurHoldAfterClose: Duration = .milliseconds(600)
 
@@ -29,6 +35,11 @@ struct DynamicGlassShellBackdrop: View {
     let fog = 1 - min(1, max(0, clarity))
     return 1 - 0.5 * fog * fog
   }
+
+  /// The reference's glass darkens what shows through by ~62% ((12, 13, 77) over (12, 18, 205)).
+  /// Filmed over the same blue, this floor gives (16, 14, 77) over (17, 11, 201). Clear, untinted
+  /// settings otherwise let ~70% of the wallpaper through: a light blue sheet, not dark glass.
+  static let referenceVeil = 0.62
 
   var body: some View {
     GeometryReader { proxy in
@@ -42,8 +53,9 @@ struct DynamicGlassShellBackdrop: View {
             // Both glass styles are clear Liquid Glass (macOS 26) under a dark veil, as in the
             // reference: the wallpaper keeps its colour, darkened, and bends at the edges. The frosted
             // HUD material turned every wallpaper grey. Light mode keeps its pale frost.
-            IslandBackdropBlur(liquid: !light, tinted: tinted, clarity: light ? clarity : Self.shellClarity(clarity),
-                               light: light)
+            let clear = liquidShell && !light
+            IslandBackdropBlur(liquid: liquidShell, tinted: tinted, clarity: clear ? Self.shellClarity(clarity) : clarity,
+                               light: light, veilFloor: clear ? Self.referenceVeil : 0)
           }
           if let windowTint {
             windowTint.opacity(0.28).blendMode(.plusLighter).opacity(expanded ? 1 : 0)
@@ -115,6 +127,8 @@ struct IslandBackdropBlur: View {
   var tinted = true
   var clarity = 0.5
   var light = false
+  /// The darkest the wallpaper may show through: the island's clear glass keeps the reference's depth.
+  var veilFloor = 0.0
   @Environment(\.islandBackdropSnapshot) private var snapshot
   @Environment(\.colorSchemeContrast) private var contrast
 
@@ -142,7 +156,7 @@ struct IslandBackdropBlur: View {
   private var darkVeil: Double {
     let prefs = GlassPreferences(tinted: tinted, clarity: clarity, increaseContrast: contrast == .increased)
     let gray = prefs.materialGray(for: .shell, liquid: liquid && snapshot == nil && GlassSupport.hasLiquidGlass)
-    return prefs.veil(for: .shell, materialGray: gray)
+    return max(veilFloor, prefs.veil(for: .shell, materialGray: gray))
   }
 }
 

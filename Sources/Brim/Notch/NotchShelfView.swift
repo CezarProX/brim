@@ -71,7 +71,6 @@ struct NotchShelfView: View {
   var clipboard: ClipboardStore?
   private var glass: Bool { theme.effectiveSurface.usesGlass }
   @State private var dropTargeted = false
-  @State private var contentMount: Task<Void, Never>?
   /// Playing Next column beside the Home player (open by default).
   @State var musicQueueOpen = true
   @State var musicLyricsOpen = false
@@ -153,7 +152,7 @@ struct NotchShelfView: View {
     let expanded = presentation.isExpanded
     VStack(spacing: IslandNavigationLayout.gap) {
       shell(geometry: geometry, expanded: expanded)
-      if expanded && presentation.contentMounted && !isDropMode && !isNotificationOpen && geometry.showsNavigation {
+      if expanded && presentation.contentRevealed && !isDropMode && !isNotificationOpen && geometry.showsNavigation {
         IslandNavigationCapsule(
           page: page, trayCount: tray.items.count, unreadCount: notifications.inbox.unreadTotal,
           pages: visiblePages,
@@ -225,7 +224,11 @@ struct NotchShelfView: View {
     .onChange(of: visibleCompanions, initial: true) { _, companions in
       presentation.setBubbles(companions, route: route)
     }
-    .onChange(of: presentation.isExpanded, initial: true) { was, open in mountContent(open, opening: open && !was) }
+    // The controller sets the reveal up before it animates; this covers opening from elsewhere and
+    // an island that is already open when it appears (no wait then).
+    .onChange(of: presentation.isExpanded, initial: true) { was, open in
+      presentation.followExpansion(open, animated: open && !was && !reduceMotion)
+    }
     .onChange(of: isMusicHome, initial: true) { _, _ in
       presentation.geometry.compactMusicLayout = false
     }
@@ -270,16 +273,19 @@ struct NotchShelfView: View {
         size: CGSize(width: surfaceWidth, height: surfaceHeight), expansion: shapeExpansion(expanded, geometry),
         floating: geometry.isFloating, closedHeight: geometry.notchHeight)))
       if expanded {
-        // Mounted once the open spring reaches the arrival window (see `contentMounted`).
-        if presentation.contentMounted {
-          expandedContent
-            .padding(contentInsets(geometry))
-            .frame(width: natural.width, height: natural.height, alignment: .top)
-            .scaleEffect(scale, anchor: .top)
-            .frame(width: geometry.expandedSize.width, height: geometry.expandedSize.height, alignment: .top)
-            .offset(x: presentation.pageDrag)
-            .transition(.islandMountedContent)
-        }
+        // Mounted with the open, shown once its spring reaches the arrival window (IslandContentReveal).
+        let revealed = presentation.contentRevealed
+        expandedContent
+          .padding(contentInsets(geometry))
+          .frame(width: natural.width, height: natural.height, alignment: .top)
+          .scaleEffect(scale, anchor: .top)
+          .frame(width: geometry.expandedSize.width, height: geometry.expandedSize.height, alignment: .top)
+          .offset(x: presentation.pageDrag)
+          .blur(radius: revealed ? 0 : IslandMorphTiming.maxBlur)
+          .scaleEffect(revealed ? 1 : IslandMorphTiming.hiddenScale, anchor: .top)
+          .opacity(revealed ? 1 : 0)
+          .allowsHitTesting(revealed)
+          .transition(.identity)
       } else {
         compactContent
           .frame(width: geometry.collapsedSize.width, height: geometry.collapsedSize.height)
@@ -288,12 +294,6 @@ struct NotchShelfView: View {
     }
     .frame(width: surfaceWidth, height: surfaceHeight, alignment: .top)
     .clipShape(NotchSurfaceShape(expansion: shapeExpansion(expanded, geometry), floating: geometry.isFloating, closedHeight: geometry.notchHeight))
-    .background(alignment: .top) {
-      if expanded && presentation.contentMounted && theme.showsProgressiveBlur {
-        ProgressiveBlurHalo(size: CGSize(width: surfaceWidth, height: surfaceHeight), floating: geometry.isFloating)
-          .transition(.islandHalo)
-      }
-    }
     .overlay {
       if glass {
         // A faint rim where the glass meets the wallpaper. It stays mounted and fades, so it morphs
@@ -318,6 +318,13 @@ struct NotchShelfView: View {
     // Behind the shell, so a bubble splits out from under the island's edge and merges back under it.
     .background(alignment: .topLeading) { bubble(.leading, geometry: geometry) }
     .background(alignment: .topTrailing) { bubble(.trailing, geometry: geometry) }
+    // Furthest back, so the bubbles beside the open card are not under its blur.
+    .background(alignment: .top) {
+      if expanded && presentation.contentRevealed && theme.showsProgressiveBlur {
+        ProgressiveBlurHalo(size: CGSize(width: surfaceWidth, height: surfaceHeight), floating: geometry.isFloating)
+          .transition(.islandHalo)
+      }
+    }
     .overlay(alignment: .top) { if !expanded { pillGlances(geometry) } }
     .offset(x: expanded ? 0 : geometry.collapsedMainOffset)
     .animation(NotchMotion.layout(reduceMotion: reduceMotion), value: activities)
@@ -355,7 +362,7 @@ struct NotchShelfView: View {
       .transition(.islandContent)
     } else {
       pageContent
-        .id(MorphContentKey(page: page, activity: selectedActivity))
+        .id(morphContentKey)
         .transition(.islandMorphContent)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
@@ -402,30 +409,6 @@ struct NotchShelfView: View {
   private func openUpdateDialog() {
     NotchShelfController.shared.dismissShelf()
     updater.checkInteractively()
-  }
-
-  /// The open card's content arrives when the open spring reaches `IslandMorphTiming.arrival`, as in
-  /// the reference: the shell grows empty, then the content blurs in. Content hosted in AppKit or
-  /// drawn in layers of its own (the Home shelf's scroll view) takes its opacity from the transaction
-  /// it is inserted in rather than frame by frame, so windowing the shell's transaction showed it at
-  /// once, cropped by the growing shell; it is inserted at that moment instead. On close the
-  /// controller takes it down first (`NotchPresentation.unmountContent`). Open on appear: no wait.
-  private func mountContent(_ open: Bool, opening: Bool) {
-    contentMount?.cancel()
-    guard open else {
-      presentation.unmountContent()
-      return
-    }
-    guard opening, !reduceMotion else {
-      presentation.contentMounted = true
-      return
-    }
-    let delay = IslandMorphTiming.arrivalDelay(speedScale: AppSettings.shared.shellAnimationSpeed.durationScale)
-    contentMount = Task { @MainActor in
-      try? await Task.sleep(for: .seconds(delay))
-      guard !Task.isCancelled, presentation.isExpanded else { return }
-      withAnimation(.easeOut(duration: IslandMorphTiming.arrivalFade)) { presentation.contentMounted = true }
-    }
   }
 
   /// The shape's corner/shoulder blend: open, or part-way for the HUD card so it reads as a card.

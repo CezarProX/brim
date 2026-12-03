@@ -347,17 +347,6 @@ extension AnyTransition {
   /// nearly shut around it; on a swap the old activity blurs away before the new one blurs in.
   static var islandMorphCompact: AnyTransition { handoff(anchor: .center) }
 
-  /// The open card's content, inserted when the open spring reaches the arrival window (its own
-  /// short fade does the blur-in) and gone on the close's first frame (the reference shows it at
-  /// ~30% for one frame). Faded on the close spring instead, content hosted in AppKit (the Home
-  /// shelf's scroll view) took that whole spring to go and showed as a dark slab under the shell.
-  static var islandMountedContent: AnyTransition {
-    if reducesMotion { return .identity }
-    return .asymmetric(
-      insertion: .modifier(active: IslandHandoff(progress: 0, window: 0...1), identity: IslandHandoff(progress: 1, window: 0...1)),
-      removal: .identity)
-  }
-
   private static func handoff(anchor: UnitPoint) -> AnyTransition {
     if reducesMotion { return .identity }
     let arrival = IslandMorphTiming.arrival, departure = IslandMorphTiming.departure

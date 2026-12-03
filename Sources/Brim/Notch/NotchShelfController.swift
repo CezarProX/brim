@@ -97,18 +97,10 @@ final class NotchPresentation: ObservableObject {
         if geometry.hasSecondaryActivity != trailing { geometry.hasSecondaryActivity = trailing }
     }
 
-    /// The open card's content is on screen (mounted by NotchShelfView once the open spring is near done).
-    @Published var contentMounted = false
-
-    /// Takes the open card's content down at once, in a transaction of its own, before a close. Removed
-    /// inside the close's animation, content hosted in AppKit (the Home shelf's scroll view) stayed
-    /// until that spring finished, unclipped, as a dark slab under the shrinking shell.
-    func unmountContent() {
-        guard contentMounted else { return }
-        var transaction = Transaction()
-        transaction.disablesAnimations = true
-        withTransaction(transaction) { contentMounted = false }
-    }
+    /// The open card's content is showing; see `IslandContentReveal.swift`.
+    @Published var contentRevealed = false
+    /// The pending reveal of an open in flight.
+    var contentReveal: Task<Void, Never>?
 
     /// Re-places the bubbles for the island as it now is. Call it inside the animation that changed
     /// the island (open, close, a selection, a swap): a bubble that changes hands then merges and
@@ -976,7 +968,7 @@ final class NotchShelfController: NSObject {
             if !surface.pinnedOpen { surface.focusedWidget = p.navigation.openedWidget }
         }
         (surface.panel as? IslandPanel)?.keyAllowed = expanded
-        if !expanded { surface.presentation.unmountContent() }
+        surface.presentation.followExpansion(expanded, animated: !reduceMotion)
         withAnimation(animation, completionCriteria: .removed) {
             surface.presentation.isExpanded = expanded
             surface.presentation.refreshBubbles()

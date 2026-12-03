@@ -40,7 +40,8 @@ struct IslandMotionFilmTests {
   /// blur and refraction all show.
   private static func backdropImage(_ size: CGSize) -> NSImage {
     NSImage(size: size, flipped: true) { rect in
-      NSColor(red: 0.07, green: 0.04, blue: 0.82, alpha: 1).setFill()
+      (ProcessInfo.processInfo.environment["QS_MOTION_BACKDROP"] == "white"
+        ? NSColor.white : NSColor(red: 0.07, green: 0.04, blue: 0.82, alpha: 1)).setFill()
       rect.fill()
       NSColor(red: 0.85, green: 0.85, blue: 1, alpha: 0.9).setFill()
       var y: CGFloat = 0
@@ -159,7 +160,7 @@ struct IslandMotionFilmTests {
     }
 
     func setExpanded(_ expanded: Bool) {
-      if !expanded { presentation.unmountContent() }
+      presentation.followExpansion(expanded, animated: true)
       withAnimation(NotchMotion.expansion(expanded, reduceMotion: false)) {
         presentation.isExpanded = expanded
         presentation.refreshBubbles()

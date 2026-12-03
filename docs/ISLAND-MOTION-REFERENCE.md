@@ -85,6 +85,15 @@ Film `home-np-20261203w1`, frames 268–300 (Playing Next opening under the play
   bottom, through the glass; the existing player content does not move or fade.
 - 280: settled. The grown area is translucent while moving, then reads as the dark glass.
 
+## Open island resizing (Home edit)
+
+Films `yours-add/move/size-20261203w1` show Home's widget editing inside the open island
+(`diff.py` runs: add 94–111 and 196–217, move 186–206, size 99–162). Read for add 92–124 only:
+the open island widens over ~12 frames as a widget is added, the new widget fading in while the
+shell is still growing, with the backdrop showing through the glass at the moving edge. This is
+feature content (Home widgets), not the shell; Brim's open-island resizes ride `NotchMotion.layout`.
+Move and size were not read frame by frame.
+
 ## Glass
 
 Two looks appear in the films.
@@ -119,3 +128,21 @@ animation, so a few frames repeat in places; these are noted, not hidden.
 | reference | 0.38 s / 0.77 | at 92–100% of the shell's travel, ~3 frames | merge 9 f, then split | absorbed |
 | Brim before | 0.49 s / 0.64 (8% overshoot, ~35 f to settle) | from ~45% of the travel, cropped by the shell | glyph cut over in place, content cross-faded ~15 f | bubbles jumped to their final places in one frame |
 | Brim after | 0.38 s / 0.80 | at 95–100% of the travel, ~3 frames | glyph out, merge under the island ~5 f, split ~6 f, content blurs in | clicked bubble merges into the opening island, the song splits off |
+
+How the open content is timed: pure SwiftUI content (the closed island's rows, activity cards,
+page changes) is windowed on the shell transaction's own progress (`IslandMorphTiming`). The open
+card's content is mounted at the start of the open but kept hidden, and revealed with a 0.08 s
+ease when the open spring reaches 86% (`IslandContentReveal.swift`): content hosted in AppKit or
+in layers of its own (the Home shelf's scroll view, Canvas waveforms) takes its opacity from the
+transaction it changes in, as one Core Animation tween, and ignored the window.
+
+Glass, sampled in the films over the same blue (settings as on the development Mac: level 1,
+untinted, clarity 0.59):
+
+| | glass over the blue |
+|---|---|
+| reference, liquid glass | (12, 13, 77) over (12, 18, 205) |
+| Brim before, Liquid Glass style | (54, 52, 131): light lilac frost |
+| Brim after, Liquid Glass style | (16, 14, 77) over (17, 11, 201) |
+| Brim before, Dynamic Glass (lower band) | (92–98, 92–98, 93–99): neutral grey, no blue |
+| Brim after, Dynamic Glass (lower band) | (18–39, 17–37, 67–79): the blue darkened |

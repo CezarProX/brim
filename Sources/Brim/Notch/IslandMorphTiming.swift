@@ -100,5 +100,16 @@ enum IslandMorphTiming {
 /// handoff (old blurs out, new blurs in) on the transaction that resizes the shell.
 struct MorphContentKey: Hashable {
   let page: IslandPage
+  /// The activity card Home draws instead of the widget shelf; nil for the shelf and other pages.
   let activity: IslandActivity?
+
+  /// The card Home draws for `selected` when it is not showing the shelf (mirrors `homePage`):
+  /// the song has no card there, and a timer only while one runs.
+  static func homeCard(_ selected: IslandActivity?, timerRunning: Bool) -> IslandActivity? {
+    switch selected {
+    case .none, .music?: nil
+    case .timer?: timerRunning ? .timer : nil
+    case let other?: other
+    }
+  }
 }
