@@ -3332,3 +3332,23 @@
 "Unmute microphones" = "Pornește microfoanele";
 "Microphones are muted" = "Microfoanele sunt oprite";
 "Drag across an app to change its volume. macOS asks once to allow System Audio Recording." = "Trage peste o aplicație ca să-i schimbi volumul. macOS cere o dată acces la sunetul sistemului.";
+
+
+/* Droppy parity: download live activity and the Messages banner (voice messages, photo, attach) */
+"%lld secs" = "%lld s";
+"Allow Brim to use the microphone in System Settings" = "Permite-i lui Brim să folosească microfonul din Configurări sistem";
+"Recording too short to send" = "Înregistrarea e prea scurtă ca s-o trimiți";
+"Couldn't record a voice message" = "Mesajul vocal nu a putut fi înregistrat";
+"You" = "Tu";
+"Audio message" = "Mesaj audio";
+"Photo" = "Poză";
+"Hide photo" = "Ascunde poza";
+"Show photo" = "Arată poza";
+"Open photo" = "Deschide poza";
+"Close photo" = "Închide poza";
+"Pause audio message" = "Pune pe pauză mesajul audio";
+"Play audio message" = "Redă mesajul audio";
+"Record a voice message" = "Înregistrează un mesaj vocal";
+"Attach a file" = "Atașează un fișier";
+"Discard voice message" = "Renunță la mesajul vocal";
+"Send voice message" = "Trimite mesajul vocal";

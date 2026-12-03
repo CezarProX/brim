@@ -538,6 +538,10 @@ struct NotchShelfView: View {
       if activity == .music, compactTitle != nil, let track = nowPlaying.track {
         CompactTrackTitle(track: track, hasNotch: !geometry.isFloating, width: geometry.compactTitleWidth)
       }
+      // A download's time left sits beside its arrow, left of the camera (the wing is sized for it).
+      if activity == .download, !geometry.isFloating, let snapshot = extensions.downloads.active {
+        DownloadCompactTimeLeft(snapshot: snapshot)
+      }
     }
   }
 

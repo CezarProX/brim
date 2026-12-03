@@ -107,6 +107,14 @@ struct NotificationOverflowBadge: View {
 
 // MARK: - Expanded card
 
+/// What the chat banner's own controls ask the model for.
+struct NotificationBannerActions {
+  var togglePhoto: () -> Void = {}
+  var expandPhoto: () -> Void = {}
+  var attach: () -> Void = {}
+  var sendVoice: () -> Void = {}
+}
+
 struct NotificationCardView: View {
   let content: NotificationContent
   var overflow = 0
@@ -121,6 +129,17 @@ struct NotificationCardView: View {
   /// Non-nil while the inline "Link WhatsApp to reply" panel replaces the reply bar.
   var linkPhase: LinkPhase?
   var link = NotificationLinkActions()
+  /// Unread messages in this chat; the red count shows from two on.
+  var unread = 0
+  /// The message's picture, found in Messages' database (only with Full Disk Access).
+  var attachment: URL?
+  var photoOpen = false
+  /// Set once a reply went out: the banner then reads "You: …" (or shows the voice message).
+  var sent: SentReply?
+  /// Voice messages and playback; nil hides the voice and attach controls.
+  var voice: VoiceNoteRecorder?
+  var player: VoiceNotePlayer?
+  var banner = NotificationBannerActions()
 
   @State private var hovered = false
   @State private var dragY: CGFloat = 0
@@ -130,31 +149,25 @@ struct NotificationCardView: View {
   var body: some View {
     VStack(alignment: .leading, spacing: IslandSpace.m) {
       HStack(alignment: .top, spacing: IslandSpace.m) {
-        NotificationAppIcon(content: content, size: 40)
+        if isChat { NotificationAvatar(content: content, size: 40) } else { NotificationAppIcon(content: content, size: 40) }
         textColumn
         trailing
       }
-      if content.supportsReply, let channel = content.replyChannel {
-        if let linkPhase {
-          ReplyLinkPanel(
-            channel: channel, phase: linkPhase, hasDraft: !draft.wrappedValue.isEmpty, onClose: link.cancel,
-            onRetry: link.retry, onOpenPage: link.openPage)
-          .contentShape(Rectangle())
-          .onTapGesture {}
+      if showsPhoto {
+        NotificationPhotoChip(open: photoOpen, action: banner.togglePhoto)
           .transition(.islandContent)
-        } else {
-          NotificationReplyBar(channel: channel, text: draft, replyState: replyState, onSend: onReply) { focused in
-            replyFocused = focused
-            if focused { link.fieldFocused() }
-            onHoldChange(focused || hovered)
-          }
+      }
+      replyArea
+      if showsPhoto, photoOpen, let attachment {
+        NotificationPhotoCard(url: attachment, onExpand: banner.expandPhoto, onClose: banner.togglePhoto)
           .transition(.islandContent)
-        }
       }
     }
     .animation(NotchMotion.layout(reduceMotion: reduceMotion), value: linkPhase == nil)
+    .animation(NotchMotion.layout(reduceMotion: reduceMotion), value: photoOpen)
+    .animation(NotchMotion.layout(reduceMotion: reduceMotion), value: sent)
     .padding(IslandSpace.m)
-    .frame(width: 372, alignment: .leading)
+    .frame(width: NotificationCardMetrics.width, alignment: .leading)
     .contentShape(Rectangle())
     .offset(y: min(0, dragY))
     .opacity(1 - min(0.6, Double(-min(0, dragY)) / 80))
@@ -163,43 +176,96 @@ struct NotificationCardView: View {
       onHoldChange(inside || replyFocused)
     }
     .onTapGesture(perform: onOpen)
+    // The reply bar goes away once a reply is sent, taking the field's focus with it.
+    .onChange(of: sent) { _, value in
+      guard value != nil, replyFocused else { return }
+      replyFocused = false
+      onHoldChange(hovered)
+    }
     .gesture(swipeUp, including: linkPhase == nil ? .all : .subviews)
     .animation(NotchMotion.feedback(reduceMotion: reduceMotion), value: hovered)
     .accessibilityElement(children: .contain)
     .accessibilityAction(named: "Dismiss", onDismiss)
   }
 
+  /// Messages, WhatsApp and Telegram read as a conversation: avatar, sender, message.
+  private var isChat: Bool { content.supportsReply }
+  private var showsPhoto: Bool { attachment != nil && sent == nil }
+
+  @ViewBuilder
+  private var replyArea: some View {
+    if case .audio(let memo) = sent, let player {
+      SentAudioRow(memo: memo, player: player).transition(.islandContent)
+    } else if sent == nil, content.supportsReply, let channel = content.replyChannel {
+      if let linkPhase {
+        ReplyLinkPanel(
+          channel: channel, phase: linkPhase, hasDraft: !draft.wrappedValue.isEmpty, onClose: link.cancel,
+          onRetry: link.retry, onOpenPage: link.openPage)
+        .contentShape(Rectangle())
+        .onTapGesture {}
+        .transition(.islandContent)
+      } else if channel == .messages, let voice {
+        MessagesComposer(
+          voice: voice, text: draft, replyState: replyState, onSend: onReply, onAttach: banner.attach,
+          onSendVoice: banner.sendVoice, onFocusChange: focusChanged)
+        .transition(.islandContent)
+      } else {
+        NotificationReplyBar(channel: channel, text: draft, replyState: replyState, onSend: onReply,
+                             onFocusChange: focusChanged)
+          .transition(.islandContent)
+      }
+    }
+  }
+
+  private func focusChanged(_ focused: Bool) {
+    replyFocused = focused
+    if focused { link.fieldFocused() }
+    onHoldChange(focused || hovered)
+  }
+
   private var textColumn: some View {
     VStack(alignment: .leading, spacing: 2) {
-      Text(content.appName.uppercased())
-        .font(IslandFont.caption).tracking(0.6).foregroundStyle(IslandInk.tertiary).lineLimit(1)
+      if !isChat {
+        Text(content.appName.uppercased())
+          .font(IslandFont.caption).tracking(0.6).foregroundStyle(IslandInk.tertiary).lineLimit(1)
+      }
       if !content.title.isEmpty {
         Text(content.title).font(IslandFont.headline).foregroundStyle(IslandInk.primary).lineLimit(1)
       }
       if !content.subtitle.isEmpty {
         Text(content.subtitle).font(IslandFont.label).foregroundStyle(IslandInk.secondary).lineLimit(1)
       }
-      if !content.body.isEmpty {
+      if let sent {
+        SentReplyLine(reply: sent).transition(.opacity)
+      } else if !content.body.isEmpty {
         Text(content.body).font(IslandFont.body).foregroundStyle(IslandInk.secondary)
           .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+          .contentTransition(.opacity)
       }
     }
+    .padding(.top, isChat ? 3 : 0)
     .frame(maxWidth: .infinity, alignment: .leading)
   }
 
   private var trailing: some View {
     VStack(alignment: .trailing, spacing: IslandSpace.s) {
-      ZStack(alignment: .topTrailing) {
-        Text(NotificationTimeLabel.text(for: content.date, now: now))
-          .font(IslandFont.caption).foregroundStyle(IslandInk.tertiary).opacity(hovered ? 0 : 1)
-        Button(action: onDismiss) {
-          Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(IslandInk.primary)
-            .frame(width: 20, height: 20).background(IslandFill.raised, in: Circle())
+      HStack(spacing: 6) {
+        if let count = NotificationUnread.badge(unread) {
+          InboxUnreadBadge(count: count).transition(.scale.combined(with: .opacity))
         }
-        .buttonStyle(IslandPressStyle())
-        .opacity(hovered ? 1 : 0)
-        .accessibilityLabel("Dismiss notification")
+        ZStack(alignment: .topTrailing) {
+          Text(NotificationTimeLabel.text(for: content.date, now: now))
+            .font(IslandFont.caption).foregroundStyle(IslandInk.tertiary).opacity(hovered ? 0 : 1)
+          Button(action: onDismiss) {
+            Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(IslandInk.primary)
+              .frame(width: 20, height: 20).background(IslandFill.raised, in: Circle())
+          }
+          .buttonStyle(IslandPressStyle())
+          .opacity(hovered ? 1 : 0)
+          .accessibilityLabel("Dismiss notification")
+        }
       }
+      .padding(.top, isChat ? 3 : 0)
       if overflow > 0 { NotificationOverflowBadge(count: overflow) }
     }
   }
@@ -214,6 +280,40 @@ struct NotificationCardView: View {
   }
 }
 
+/// The Messages reply row: the reply bar with "+" and the voice button, or the recorder while a
+/// voice message is being made.
+struct MessagesComposer: View {
+  @ObservedObject var voice: VoiceNoteRecorder
+  @Binding var text: String
+  var replyState: NotificationHUDModel.ReplyState
+  var onSend: (String) -> Void
+  var onAttach: () -> Void
+  var onSendVoice: () -> Void
+  var onFocusChange: (Bool) -> Void
+
+  var body: some View {
+    if voice.state.isActive {
+      VoiceRecorderBar(recorder: voice, onSend: onSendVoice)
+        .overlay(alignment: .bottomLeading) {
+          // A voice message that did not go out stays recorded; say why under the bar.
+          if case .failed(let message) = replyState {
+            Text(verbatim: message).font(IslandFont.caption).foregroundStyle(.red).lineLimit(1).offset(y: 16)
+          }
+        }
+        .transition(.opacity)
+    } else {
+      NotificationReplyBar(
+        channel: .messages, text: $text, replyState: replyState, onSend: onSend, onAttach: onAttach,
+        onRecord: { voice.start() }, note: failure, onFocusChange: onFocusChange)
+    }
+  }
+
+  private var failure: String? {
+    if case .failed(let reason) = voice.state { return reason.message }
+    return nil
+  }
+}
+
 /// What the link panel inside a card can ask for.
 struct NotificationLinkActions {
   var cancel: () -> Void = {}
@@ -224,14 +324,43 @@ struct NotificationLinkActions {
 
 /// Heights of the open card below the notch.
 enum NotificationCardMetrics {
+  static let width: CGFloat = 372
   static let plain: CGFloat = 92
   static let withReply: CGFloat = 136
   /// The link panel takes the reply bar's place (32 pt) and its own height.
   static let linking: CGFloat = withReply - 32 + ReplyLinkPanel.height
+  /// The "Photo" chip (24 pt) and the gap above it.
+  static let chipRow: CGFloat = 24 + IslandSpace.m
+  /// The picture card and the gap above it.
+  static let photoHeight: CGFloat = 200
+  static let photoCard: CGFloat = photoHeight + IslandSpace.m
+
+  /// What the card currently shows, for its height.
+  struct Layout: Equatable {
+    var replyBar = false
+    var linking = false
+    var attachmentChip = false
+    var photoOpen = false
+    var sent: SentReply? = nil
+  }
+
+  static func height(_ layout: Layout) -> CGFloat {
+    var height = plain
+    if let sent = layout.sent {
+      // A sent text leaves the banner alone; a voice message shows its player where the bar was.
+      if case .audio = sent { height = withReply }
+    } else if layout.replyBar {
+      height = layout.linking ? linking : withReply
+    }
+    if layout.attachmentChip, layout.sent == nil {
+      height += chipRow
+      if layout.photoOpen { height += photoCard }
+    }
+    return height
+  }
 
   static func bodyHeight(supportsReply: Bool, linking isLinking: Bool) -> CGFloat {
-    guard supportsReply else { return plain }
-    return isLinking ? linking : withReply
+    height(Layout(replyBar: supportsReply, linking: isLinking))
   }
 }
 
@@ -264,11 +393,17 @@ struct NotificationHUDHost: View {
         if let session = linker?.session as? WebMessengerSession { WebMessengerConnectWindow.show(for: session) }
       },
       fieldFocused: { model.replyFieldFocused(item) })
+    let banner = NotificationBannerActions(
+      togglePhoto: { model.togglePhoto(item) }, expandPhoto: { model.openAttachment(item) },
+      attach: { model.attachFile(to: item) }, sendVoice: { model.sendVoice(to: item) })
     return NotificationCardView(
       content: item, overflow: model.overflow, replyState: model.replyState,
       onOpen: { model.open(item) }, onDismiss: { model.dismiss() },
       onReply: { model.reply($0, to: item) }, onHoldChange: { model.setPaused($0) },
-      draft: draft, linkPhase: phase, link: actions)
+      draft: draft, linkPhase: phase, link: actions,
+      unread: model.inbox.unread(for: item), attachment: model.attachments[item.id],
+      photoOpen: model.photoOpen == item.id, sent: model.sent[item.id],
+      voice: model.voice, player: model.player, banner: banner)
   }
 }
 
