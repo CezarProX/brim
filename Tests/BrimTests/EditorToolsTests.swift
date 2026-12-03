@@ -102,7 +102,7 @@ struct EditorToolsTests {
         let canvas = AnnotationCanvasView(session: session)
         canvas.frame = CGRect(x: 0, y: 0, width: 400, height: 300)
         canvas.handleTextToolMouseDown(at: CGPoint(x: 40, y: 40))
-        try #require(canvas.textField).stringValue = "Hello"
+        try #require(canvas.textView).string = "Hello"
         canvas.commitTextEditing()
         #expect(session.document.annotations.map(\.text) == ["Hello"])
         session.undo()
