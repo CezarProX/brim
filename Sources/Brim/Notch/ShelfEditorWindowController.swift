@@ -186,11 +186,14 @@ final class ShelfEditorWindow: NSWindow {
     }
 
     /// True when a text view other than the annotation canvas's own inline
-    /// field is first responder (the canvas field reports through the session).
+    /// editor is first responder (the canvas editor reports through the session).
     private var isForeignTextFocused: Bool {
-        guard let textView = firstResponder as? NSTextView, textView.isFieldEditor else {
-            return firstResponder is NSTextView
+        guard let responder = firstResponder, responder is NSTextView else { return false }
+        var view = (responder as? NSView)?.superview
+        while let current = view {
+            if current is AnnotationCanvasView { return false }
+            view = current.superview
         }
-        return !(textView.delegate is NSTextField && (textView.delegate as? NSView)?.superview is AnnotationCanvasView)
+        return true
     }
 }

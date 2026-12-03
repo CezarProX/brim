@@ -10,7 +10,7 @@
 //  - AnnotationCanvasView.swift            drawing + mouse dispatch
 //  - AnnotationCanvasView+Drafting.swift    pen / line / arrow / rect / highlighter in-progress state
 //  - AnnotationCanvasView+Selection.swift   selection-mode hit-testing, move, hitTest override
-//  - AnnotationCanvasView+TextEditing.swift inline NSTextField overlay for the text tool
+//  - AnnotationCanvasView+TextEditing.swift inline NSTextView editor for text labels
 //  - AnnotationCanvasView+Crop.swift        crop rubber-band and the dimmed crop overlay
 
 import AppKit
@@ -41,12 +41,15 @@ final class AnnotationCanvasView: NSView {
     var handleDragPreview: Annotation?
     var handleDragOriginalTextSize: CGSize = .zero
 
-    // A click (no drag) on a text annotation re-opens it for editing.
-    var pendingTextEditCandidate: Annotation?
-
-    // Inline text editing state.
-    var textField: NSTextField?
+    // Inline text editing state (see +TextEditing.swift).
+    var textView: AnnotationTextView?
     var editingAnnotationID: UUID?
+    /// The tool that was active when editing began; switching to another one ends the edit.
+    var editingTool: AnnotationTool?
+    /// Colour the live text is shown (and committed) with.
+    var editingColor: NSColor = .systemRed
+    /// Last toolbar colour seen, to tell a toolbar change from an unrelated session change.
+    var lastToolbarColor: NSColor = .systemRed
 
     init(session: EditorSession) {
         self.session = session
@@ -72,6 +75,7 @@ final class AnnotationCanvasView: NSView {
         // behind it (owned by agent-overlay) can still see the click.
         if session.currentTool == nil, let superview {
             let localPoint = convert(point, from: superview)
+            if let textView, textView.frame.contains(localPoint) { return super.hitTest(point) }
             if hitTestAnnotation(at: localPoint) == nil, hitTestHandle(at: localPoint) == nil {
                 return nil
             }
@@ -82,7 +86,8 @@ final class AnnotationCanvasView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
 
-        let displayed = session.visibleAnnotations.map { annotation -> Annotation in
+        // The label being typed is shown by the editor itself, never drawn twice.
+        let displayed = session.visibleAnnotations.filter { $0.id != editingAnnotationID }.map { annotation -> Annotation in
             if annotation.id == selectionDragOriginal?.id {
                 return translated(annotation, by: selectionDragOffset)
             }
@@ -100,13 +105,13 @@ final class AnnotationCanvasView: NSView {
 
     // MARK: - Mouse dispatch
     //
-    // Priority order, regardless of the active tool:
+    // Priority:
     //  1. a resize handle of the selected annotation -> resize drag,
-    //  2. an existing annotation under the cursor -> select + move drag
-    //     (a click without movement on a text annotation re-opens editing),
-    //  3. empty space -> the active tool draws (or deselects in
-    //     selection mode).
-    // Drawing a new shape therefore always starts on empty canvas.
+    //  2. selection mode (no tool): any mark under the cursor -> select + move
+    //     (double-click on a label edits it); empty space deselects,
+    //  3. a drawing tool is active: the text tool edits a label it lands on;
+    //     grabbing a mark's stroke/outline selects + moves it; anything else,
+    //     including the interior of a rectangle, draws with the tool.
 
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
@@ -124,15 +129,26 @@ final class AnnotationCanvasView: NSView {
             return
         }
 
-        if let hit = hitTestAnnotation(at: point) {
-            if editingAnnotationID != nil { commitTextEditing() }
-            pendingTextEditCandidate = hit.tool == .text ? hit : nil
-            beginSelectionDrag(at: point)
+        if editingAnnotationID != nil { commitTextEditing() }
+
+        guard let tool = session.currentTool else {
+            if event.clickCount >= 2, let label = hitTestTextAnnotation(at: point) {
+                session.selectAnnotation(id: label.id)
+                beginEditingText(annotation: label)
+                return
+            }
+            beginSelectionDrag(at: point) // deselects on empty space
             return
         }
 
-        guard let tool = session.currentTool else {
-            beginSelectionDrag(at: point) // deselects on empty space
+        if tool == .text, let label = hitTestTextAnnotation(at: point) {
+            session.selectAnnotation(id: label.id)
+            beginEditingText(annotation: label)
+            return
+        }
+
+        if hitTestAnnotation(at: point, outlineOnly: true) != nil {
+            beginSelectionDrag(at: point, outlineOnly: true)
             return
         }
 
@@ -165,9 +181,6 @@ final class AnnotationCanvasView: NSView {
 
         if selectionDragOriginal != nil || session.currentTool == nil {
             continueSelectionDrag(at: point)
-            if hypot(selectionDragOffset.width, selectionDragOffset.height) > 3 {
-                pendingTextEditCandidate = nil
-            }
             return
         }
 
@@ -197,10 +210,6 @@ final class AnnotationCanvasView: NSView {
 
         if selectionDragOriginal != nil || session.currentTool == nil {
             endSelectionDrag(at: point)
-            if let candidate = pendingTextEditCandidate {
-                pendingTextEditCandidate = nil
-                beginEditingText(annotation: candidate)
-            }
             return
         }
 
@@ -237,10 +246,14 @@ final class AnnotationCanvasView: NSView {
     }
 
     private func handleSessionChanged() {
-        // If the active tool changes away from text mid-edit, commit
-        // whatever's currently in the inline field rather than losing it.
-        if editingAnnotationID != nil, session.currentTool != .text {
-            commitTextEditing()
+        if editingAnnotationID != nil {
+            if session.currentTool != editingTool {
+                // Switching tools mid-edit keeps what was typed.
+                commitTextEditing()
+            } else {
+                // Colour changes (and other style edits) restyle the live text.
+                syncTextEditorStyle()
+            }
         }
         needsDisplay = true
     }

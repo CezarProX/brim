@@ -12,8 +12,8 @@ extension AnnotationCanvasView {
 
     // MARK: - Drag to move
 
-    func beginSelectionDrag(at point: CGPoint) {
-        guard let hit = hitTestAnnotation(at: point) else {
+    func beginSelectionDrag(at point: CGPoint, outlineOnly: Bool = false) {
+        guard let hit = hitTestAnnotation(at: point, outlineOnly: outlineOnly) else {
             session.selectAnnotation(id: nil)
             return
         }
@@ -37,31 +37,60 @@ extension AnnotationCanvasView {
             needsDisplay = true
         }
         guard let original = selectionDragOriginal, selectionDragOffset != .zero else { return }
-        session.updateAnnotation(translated(original, by: selectionDragOffset))
+        session.updateAnnotation(
+            TextLayout.normalized(translated(original, by: selectionDragOffset), bounds: bounds))
     }
 
     // MARK: - Hit-testing
 
     /// Topmost-first hit test: the last-drawn (most recently added)
-    /// annotation wins when annotations overlap.
-    func hitTestAnnotation(at point: CGPoint) -> Annotation? {
-        session.visibleAnnotations.reversed().first { annotationContains($0, point: point) }
+    /// annotation wins when annotations overlap. The label being typed is
+    /// the editor's, not a mark to grab.
+    ///
+    /// - Parameter outlineOnly: used while a drawing tool is active: only a
+    ///   mark's stroke/outline counts, so pressing inside a shape draws.
+    func hitTestAnnotation(at point: CGPoint, outlineOnly: Bool = false) -> Annotation? {
+        session.visibleAnnotations.reversed().first {
+            $0.id != editingAnnotationID && annotationContains($0, point: point, outlineOnly: outlineOnly)
+        }
     }
 
-    private func annotationContains(_ annotation: Annotation, point: CGPoint) -> Bool {
+    private func annotationContains(_ annotation: Annotation, point: CGPoint, outlineOnly: Bool) -> Bool {
         switch annotation.tool {
-        case .pen, .line, .arrow, .highlighter:
+        case .pen, .highlighter:
+            return !outlineOnly && pathContains(annotation.points, lineWidth: annotation.style.lineWidth, point: point)
+        case .line, .arrow:
             return pathContains(annotation.points, lineWidth: annotation.style.lineWidth, point: point)
         case .curvedArrow:
             return pathContains(AnnotationGeometry.curveSamples(annotation.points),
                                 lineWidth: annotation.style.lineWidth, point: point)
-        case .ellipse where !annotation.style.isFilled:
+        case .ellipse where !annotation.style.isFilled || outlineOnly:
             return ellipseOutlineContains(annotation, point: point)
+        case .rectangle where !annotation.style.isFilled || outlineOnly:
+            return rectOutlineContains(annotation, point: point)
+        case .blur, .pixelate, .spotlight, .magnifier:
+            return outlineOnly ? rectOutlineContains(annotation, point: point) : interiorContains(annotation, point: point)
+        case .counter, .text:
+            return !outlineOnly && interiorContains(annotation, point: point)
         case .crop:
             return false
         default:
-            return AnnotationGeometry.bounds(of: annotation).insetBy(dx: -4, dy: -4).contains(point)
+            return interiorContains(annotation, point: point)
         }
+    }
+
+    private func interiorContains(_ annotation: Annotation, point: CGPoint) -> Bool {
+        AnnotationGeometry.bounds(of: annotation, canvasBounds: bounds).insetBy(dx: -4, dy: -4).contains(point)
+    }
+
+    /// An outlined rectangle is grabbed on its border, so clicks inside it
+    /// still reach whatever is underneath (and start new marks).
+    private func rectOutlineContains(_ annotation: Annotation, point: CGPoint) -> Bool {
+        let r = annotation.rect.standardized
+        let tolerance = max(8, annotation.style.lineWidth * 2)
+        guard r.insetBy(dx: -tolerance, dy: -tolerance).contains(point) else { return false }
+        let inner = r.insetBy(dx: tolerance, dy: tolerance)
+        return inner.width <= 0 || inner.height <= 0 || !inner.contains(point)
     }
 
     /// An outlined ellipse is grabbed on its ring, so clicks inside it still
@@ -103,7 +132,7 @@ extension AnnotationCanvasView {
     // MARK: - Selection outline
 
     func drawSelectionOutline() {
-        guard let selectedID = session.selectedAnnotationID,
+        guard let selectedID = session.selectedAnnotationID, selectedID != editingAnnotationID,
               let annotation = session.visibleAnnotations.first(where: { $0.id == selectedID }) else {
             return
         }
@@ -130,6 +159,6 @@ extension AnnotationCanvasView {
 
     private func boundingBox(of annotation: Annotation) -> CGRect {
         let pad: CGFloat = AnnotationGeometry.isRectBased(annotation.tool) ? -4 : -6
-        return AnnotationGeometry.bounds(of: annotation).insetBy(dx: pad, dy: pad)
+        return AnnotationGeometry.bounds(of: annotation, canvasBounds: bounds).insetBy(dx: pad, dy: pad)
     }
 }

@@ -26,8 +26,10 @@ enum EditorKeyCommand: Equatable {
     static let deleteKeyCodes: Set<UInt16> = [51, 117]
     static let returnKeyCodes: Set<UInt16> = [36, 76]
 
-    /// - Parameter isEditingText: an inline text field owns plain keys,
-    ///   Delete and the standard editing shortcuts while it is active.
+    /// - Parameter isEditingText: the inline text view owns plain keys, Return
+    ///   (it ends the edit; Shift/Option+Return add a line), Delete and the
+    ///   standard editing shortcuts while it is active. Only Esc and the
+    ///   window-level ⌘ shortcuts are handled here.
     @MainActor
     static func command(keyCode: UInt16, characters: String?, modifiers: NSEvent.ModifierFlags,
                         isEditingText: Bool) -> EditorKeyCommand? {
