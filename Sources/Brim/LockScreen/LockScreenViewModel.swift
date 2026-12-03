@@ -19,6 +19,9 @@ final class LockScreenViewModel: ObservableObject {
             && content.media != nil && LyricsModel.shared.state.lyrics != nil
     }
 
+    /// The artwork scene is the split player (default) instead of the plain centred cover.
+    var splitPlayerEnabled: Bool { settings.lockScreenSplitPlayer }
+
     private let settings: AppSettings
     private let nowPlaying: NowPlayingModel
     private let focus: FocusTimerModel
@@ -97,7 +100,10 @@ final class LockScreenViewModel: ObservableObject {
             seek: { [weak self] position in
                 guard let self, let snapshot = self.nowPlaying.track?.snapshot else { return }
                 self.nowPlaying.seek(to: position, expected: snapshot)
-            })
+            },
+            toggleShuffle: { [weak self] in self?.nowPlaying.toggleShuffle() },
+            cycleRepeat: { [weak self] in self?.nowPlaying.cycleRepeat() },
+            toggleFavorite: { [weak self] in self?.nowPlaying.toggleFavorite() })
     }
 
     private func toggleTimer() {

@@ -29,6 +29,23 @@ extension AppSettings {
         get { v2Flag("lockScreenArtworkScene", true) }
         set { defaults.set(newValue, forKey: "lockScreenArtworkScene") }
     }
+    /// The artwork scene is the fullscreen split player (artwork left, lyrics or queue right) instead
+    /// of the plain centred cover.
+    var lockScreenSplitPlayer: Bool {
+        get { v2Flag("lockScreenSplitPlayer", true) }
+        set { defaults.set(newValue, forKey: "lockScreenSplitPlayer") }
+    }
+    /// Motion art behind the split player's cover: Apple Music's animated cover when the album has
+    /// one (a lookup of album and artist names at Apple), else a slow drift on the still cover.
+    var lockScreenMotionArt: Bool {
+        get { v2Flag("lockScreenMotionArt", true) }
+        set { defaults.set(newValue, forKey: "lockScreenMotionArt") }
+    }
+    /// The big clock behind the cover's subject (needs a cover with a clear subject).
+    var lockScreenClockDepth: Bool {
+        get { v2Flag("lockScreenClockDepth", true) }
+        set { defaults.set(newValue, forKey: "lockScreenClockDepth") }
+    }
     /// Synced lyrics above the Now Playing card. Uses LRCLIB over HTTPS (the existing lyrics setting
     /// for the island must also be on, because it is what fetches them).
     var lockScreenLyrics: Bool {
