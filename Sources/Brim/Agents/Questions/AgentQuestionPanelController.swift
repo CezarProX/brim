@@ -15,7 +15,8 @@ final class AgentQuestionPanel: NSPanel {
     isOpaque = false
     hasShadow = true
     hidesOnDeactivate = false
-    isMovable = false
+    isMovable = true
+    isMovableByWindowBackground = true
     isReleasedWhenClosed = false
     animationBehavior = .none
   }
@@ -31,6 +32,8 @@ final class AgentQuestionPanelController {
   private var host: NSHostingView<AnyView>?
   private var shownID: UUID?
   private var watch: AnyCancellable?
+  private var moveWatch: NSObjectProtocol?
+  private var placing = false
   private let coordinator = AgentQuestionCoordinator.shared
 
   func start() {
@@ -57,14 +60,32 @@ final class AgentQuestionPanelController {
     self.panel = panel
     panel.contentView = hosting
     host = hosting
+    watchMoves(of: panel)
+    placing = true
     panel.setFrame(frame(for: size), display: true)
+    placing = false
     panel.orderFrontRegardless()
   }
 
-  /// Centered under the camera housing (or the menu bar on displays without one).
+  /// Remembers where the user dragged the popup, so the next question opens in the same place.
+  private func watchMoves(of panel: AgentQuestionPanel) {
+    guard moveWatch == nil else { return }
+    moveWatch = NotificationCenter.default.addObserver(forName: NSWindow.didMoveNotification, object: panel, queue: .main) { [weak self] _ in
+      MainActor.assumeIsolated {
+        guard let self, !self.placing, let frame = self.panel?.frame else { return }
+        AppSettings.shared.agentQuestionAnchor = AgentQuestionPlacement.anchor(of: frame)
+      }
+    }
+  }
+
+  /// Under the camera housing until the user drags it; then wherever they left it, kept on a screen.
   private func frame(for size: CGSize) -> CGRect {
+    let anchor = AppSettings.shared.agentQuestionAnchor
+    if let anchor, let screen = NSScreen.screens.first(where: { $0.frame.insetBy(dx: -1, dy: -1).contains(anchor) }) {
+      return AgentQuestionPlacement.frame(size: size, screen: screen.visibleFrame, safeTop: 0, anchor: anchor)
+    }
     let screen = NSScreen.screens.first(where: { $0.safeAreaInsets.top > 0 }) ?? NSScreen.main ?? NSScreen.screens[0]
     let top = screen.safeAreaInsets.top > 0 ? screen.safeAreaInsets.top : 24
-    return CGRect(x: screen.frame.midX - size.width / 2, y: screen.frame.maxY - top - size.height - 4, width: size.width, height: size.height)
+    return AgentQuestionPlacement.frame(size: size, screen: screen.frame, safeTop: top, anchor: nil)
   }
 }
