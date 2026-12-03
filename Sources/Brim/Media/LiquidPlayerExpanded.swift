@@ -66,16 +66,10 @@ struct LiquidExpandedCard: View {
 
     private var titleRow: some View {
         HStack(alignment: .center, spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(track.title).font(.system(size: 18, weight: .bold)).lineLimit(1)
-                Text(track.artist.isEmpty ? track.album : track.artist)
-                    .font(.system(size: 16, weight: .regular)).foregroundStyle(.white.opacity(0.68)).lineLimit(1)
-            }
-            .foregroundStyle(.white)
-            .shadow(color: .black.opacity(0.35), radius: 5)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle()).onTapGesture(perform: onCycle)
-            .accessibilityElement(children: .combine)
+            // The island's title block: a skeleton while skipping, a marquee for long (YouTube) titles.
+            PlayerTitleBlock(track: track, titleSize: 18, subtitleSize: 16, spacing: 2)
+                .shadow(color: .black.opacity(0.35), radius: 5)
+                .contentShape(Rectangle()).onTapGesture(perform: onCycle)
             LiquidTitleActions(track: track, model: model, controls: controls, size: 30)
         }
     }
@@ -115,6 +109,7 @@ struct LiquidExpandedCard: View {
                     PlayerArtwork(track: track, cornerRadius: 8).frame(width: 36, height: 36)
                     PlayerTitleBlock(track: track, titleSize: 14, subtitleSize: 12, spacing: 1)
                         .contentShape(Rectangle()).onTapGesture(perform: onCycle)
+                    LiquidTitleActions(track: track, model: model, controls: controls, size: 26)
                 }
                 .padding(.horizontal, 20)
                 LiquidScrubber(track: track, seek: model.seek, tint: LiquidPlayerView.tint(for: track))

@@ -85,7 +85,7 @@ struct LiquidPlayerView: View {
             case .mini:
                 // A square thumbnail at the left (a wide video cover is cropped to it), melting into its blur.
                 ArtworkExtensionView(image: image, anchor: .leading,
-                                     region: { canvas in CGRect(x: 0, y: 0, width: canvas.height, height: canvas.height) },
+                                     region: { _ in Self.miniThumbnail },
                                      maxCrop: 0.5, fallback: fallback)
                 LinearGradient(colors: [.black.opacity(0.05), .black.opacity(0.42)], startPoint: .leading, endPoint: .trailing)
             case .player:
@@ -139,6 +139,11 @@ struct LiquidPlayerView: View {
     /// The Expanded card fades its cover into the blur over a quarter of the cover's height: a wide
     /// video cover (YouTube Music) is short, and a thinner fade reads as an edge on so small a card.
     static let coverFeather: CGFloat = 0.25
+
+    /// Mini's square cover, fixed to the Mini preset so a swipe through Mini does not rebuild the blur
+    /// at every point of height.
+    static let miniThumbnail = CGRect(x: 0, y: 0, width: LiquidPlayerPolicy.size(for: .mini).height,
+                                      height: LiquidPlayerPolicy.size(for: .mini).height)
 
     /// The cover's colour for the played part of the scrubber; white when there is none.
     static func tint(for track: NowPlayingTrack) -> Color { ArtworkTint.color(for: track.artwork) ?? .white }

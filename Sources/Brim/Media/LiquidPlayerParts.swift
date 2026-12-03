@@ -90,6 +90,9 @@ struct LiquidTitleActions: View {
     @ObservedObject var model: NowPlayingModel
     let controls: LiquidPlayerControls
     var size: CGFloat = 30
+    /// Observed on the visible button, not inside the menu: the list loads before the menu opens and
+    /// the last add's outcome shows on the button.
+    @ObservedObject var playlists: MusicPlaylistsModel = .shared
 
     var body: some View {
         HStack(spacing: 8) {
@@ -117,30 +120,30 @@ struct LiquidTitleActions: View {
                 Button(action: model.cycleRepeat) { Label(mode.title, systemImage: mode.symbol) }
             }
             if controls.addToPlaylist {
-                LiquidPlaylistSubmenu(playlists: .shared)
+                Menu("Add to Playlist") {
+                    if playlists.playlists.isEmpty {
+                        Text(playlists.isLoading ? "Loading playlists…" : "No playlists found")
+                    }
+                    ForEach(playlists.playlists, id: \.self) { name in
+                        Button(name) { playlists.add(to: name) }
+                    }
+                }
             }
         } label: {
-            LiquidCircleLabel(symbol: "ellipsis", size: size)
+            LiquidCircleLabel(symbol: moreSymbol, size: size)
         }
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-        .help("More").accessibilityLabel("More")
+        .onAppear { if controls.addToPlaylist { playlists.refresh() } }
+        .help(controls.addToPlaylist ? PlaylistFeedback.help(for: playlists.outcome) : L10n.tr("More"))
+        .accessibilityLabel("More")
+        .accessibilityValue(controls.addToPlaylist ? PlaylistFeedback.help(for: playlists.outcome) : "")
     }
-}
 
-/// Apple Music's playlists, as a submenu of "…".
-private struct LiquidPlaylistSubmenu: View {
-    @ObservedObject var playlists: MusicPlaylistsModel
-
-    var body: some View {
-        Menu("Add to Playlist") {
-            if playlists.playlists.isEmpty {
-                Text(playlists.isLoading ? "Loading playlists…" : "No playlists found")
-            }
-            ForEach(playlists.playlists, id: \.self) { name in
-                Button(name) { playlists.add(to: name) }
-            }
-        }
-        .onAppear { playlists.refresh() }
+    /// After an add, the outcome (added / failed) takes the glyph's place, as on the island's button.
+    private var moreSymbol: String {
+        guard controls.addToPlaylist else { return "ellipsis" }
+        if case .none = playlists.outcome { return "ellipsis" }
+        return PlaylistFeedback.symbol(for: playlists.outcome)
     }
 }
 
