@@ -38,7 +38,7 @@ extension AppSettings {
     /// Motion art behind the split player's cover: Apple Music's animated cover when the album has
     /// one (a lookup of album and artist names at Apple), else a slow drift on the still cover.
     var lockScreenMotionArt: Bool {
-        get { v2Flag("lockScreenMotionArt", true) }
+        get { v2Flag("lockScreenMotionArt", false) }
         set { defaults.set(newValue, forKey: "lockScreenMotionArt") }
     }
     /// The big clock behind the cover's subject (needs a cover with a clear subject).
