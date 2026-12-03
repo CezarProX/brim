@@ -108,6 +108,7 @@ struct IslandDropletAppsRenderTests {
     let state = CleanerEnabledState(settings: DropletRender.isolatedSettings())
     try await render(.cleaner, "cleaner-firstrun") { CleanerIslandView(model: model, settings: state) }
     state.enable()
+    model.openList(.uninstall)
     try await render(.cleaner, "cleaner-apps") { CleanerIslandView(model: model, settings: state) }
     model.choose(apps[0])
     try await Task.sleep(for: .milliseconds(800))
@@ -120,7 +121,7 @@ struct IslandDropletAppsRenderTests {
     model.confirmMove()
     try await render(.cleaner, "cleaner-done") { CleanerIslandView(model: model, settings: state) }
     model.leaveApp()
-    model.switchMode(.caches)
+    model.openList(.caches)
     try await Task.sleep(for: .milliseconds(800))
     try await render(.cleaner, "cleaner-caches") { CleanerIslandView(model: model, settings: state) }
   }

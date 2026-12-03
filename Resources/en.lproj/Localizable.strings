@@ -3255,3 +3255,25 @@
 "Open Notes" = "Open Notes";
 "Open Things" = "Open Things";
 "This note changed in Obsidian. The newer version is shown; your edit here was saved as “%@”." = "This note changed in Obsidian. The newer version is shown; your edit here was saved as “%@”.";
+/* Cleaner storage overview and Audio Control pills */
+"%@ available" = "%@ available";
+"of %@" = "of %@";
+"%@ used of %@" = "%@ used of %@";
+"Apple's apps and Brim can't be removed." = "Apple's apps and Brim can't be removed.";
+"Only apps in Applications can be removed." = "Only apps in Applications can be removed.";
+"That isn't an app. Drop an app from Applications." = "That isn't an app. Drop an app from Applications.";
+"Back to storage" = "Back to storage";
+"Caches apps rebuild on their own" = "Caches apps rebuild on their own";
+"Caches you can clear" = "Caches you can clear";
+"System and other files" = "System and other files";
+"Choose an app to uninstall" = "Choose an app to uninstall";
+"Review caches to clean" = "Review caches to clean";
+"Measure again" = "Measure again";
+"Storage" = "Storage";
+"Drop an app to uninstall" = "Drop an app to uninstall";
+"Release to review what it leaves behind" = "Release to review what it leaves behind";
+"Reset every app to full volume" = "Reset every app to full volume";
+"Sound output" = "Sound output";
+"Unmute microphones" = "Unmute microphones";
+"Microphones are muted" = "Microphones are muted";
+"Drag across an app to change its volume. macOS asks once to allow System Audio Recording." = "Drag across an app to change its volume. macOS asks once to allow System Audio Recording.";

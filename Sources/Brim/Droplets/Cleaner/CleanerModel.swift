@@ -36,20 +36,33 @@ final class CleanerModel: ObservableObject {
   @Published private(set) var isScanning = false
   @Published private(set) var confirming = false
   @Published private(set) var message: String?
+  /// The storage overview is the first screen; the app list and the cache list open from it.
+  @Published private(set) var showsOverview = true
+  /// Volume size and free space, plus the measured categories once they arrive.
+  @Published private(set) var storage: CleanerStorage?
+  @Published private(set) var isMeasuring = false
+  /// Why the last dropped file was refused; cleared by the next action.
+  @Published private(set) var dropRefusal: CleanerDrop.Reason?
 
   let home: URL
   private let trasher: (URL) throws -> Void
+  private let storageSource: CleanerStorageSource
+  private let storageCache: CleanerStorageCache
   private var scanTask: Task<Void, Never>?
+  private var measureTask: Task<Void, Never>?
   /// `isRunning` is read live, so redraw when any app launches or quits (quitting the chosen
   /// app unblocks "Move to Trash" right away).
   private let appWatcher = CleanerAppWatcher()
 
   init(
     home: URL = FileManager.default.homeDirectoryForCurrentUser, apps: [InstalledApp]? = nil,
-    trasher: @escaping (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }
+    trasher: @escaping (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) },
+    storageSource: CleanerStorageSource = .live, storageCache: CleanerStorageCache? = nil
   ) {
     self.home = home
     self.trasher = trasher
+    self.storageSource = storageSource
+    self.storageCache = storageCache ?? .shared
     appWatcher.onChange = { [weak self] in self?.objectWillChange.send() }
     if let apps {
       self.apps = apps
@@ -90,9 +103,11 @@ final class CleanerModel: ObservableObject {
 
   var canMove: Bool { selectionCount > 0 && !blockedByRunningApp && !isScanning }
 
-  /// Opens on the right list: the app list loads itself; the cache list loads when first shown.
+  /// Opens on the right screen: the overview measures storage, the app list loads itself, the
+  /// cache list loads when first shown.
   func refreshIfNeeded() {
-    if mode == .caches, !cachesLoaded, !isScanning { loadCaches() }
+    if storage == nil { measureStorage() }
+    if !showsOverview, mode == .caches, !cachesLoaded, !isScanning { loadCaches() }
   }
 
   func loadApps() async {
@@ -125,7 +140,7 @@ final class CleanerModel: ObservableObject {
     }
   }
 
-  /// Back to the app list.
+  /// Back to the app list (or to the overview, when the app came from a drop there).
   func leaveApp() {
     scanTask?.cancel()
     chosen = nil
@@ -134,6 +149,71 @@ final class CleanerModel: ObservableObject {
     includeApp = false
     confirming = false
     isScanning = false
+  }
+
+  // MARK: Overview
+
+  /// Opens the app list or the cache list on top of the overview.
+  func openList(_ list: Mode) {
+    message = nil
+    dropRefusal = nil
+    showsOverview = false
+    if list != mode {
+      switchMode(list)
+    } else if list == .caches, !cachesLoaded, !isScanning {
+      loadCaches()
+    }
+  }
+
+  func showOverview() {
+    leaveApp()
+    selected = []
+    confirming = false
+    showsOverview = true
+  }
+
+  /// An app dropped on the widget opens its review: the same unticked list as picking it from the
+  /// app list. Anything that may not be removed is refused with a reason. True when accepted.
+  @discardableResult
+  func drop(_ url: URL) -> Bool {
+    let bundleID = apps.first { $0.url.standardizedFileURL == url.standardizedFileURL }?.bundleID
+      ?? Bundle(url: url)?.bundleIdentifier
+    switch CleanerDrop.resolve(url, bundleID: bundleID, home: home) {
+    case .accept(let app):
+      dropRefusal = nil
+      choose(app)
+      return true
+    case .reject(let reason):
+      dropRefusal = reason
+      message = reason.message
+      return false
+    }
+  }
+
+  /// Reads the volume now; measures apps and caches in the background unless a recent measurement
+  /// is cached (`force` always measures again).
+  func measureStorage(force: Bool = false) {
+    let source = storageSource
+    guard let volume = source.volume() else { return }
+    let cached = force ? nil : storageCache.fresh()
+    storage = CleanerStorage(total: volume.total, available: volume.available, apps: cached?.apps, caches: cached?.caches)
+    guard cached == nil else { return }
+    measureTask?.cancel()
+    isMeasuring = true
+    let home = self.home
+    measureTask = Task {
+      if !appsLoaded { await loadApps() }
+      let urls = apps.map(\.url).filter { !$0.standardizedFileURL.path.hasPrefix("/System/") }
+      async let appBytes = Task.detached(priority: .utility) { source.appsBytes(urls) }.value
+      async let cacheBytes = Task.detached(priority: .utility) { source.cachesBytes(home) }.value
+      let (apps, caches) = await (appBytes, cacheBytes)
+      guard !Task.isCancelled else { return }
+      let fresh = source.volume() ?? volume
+      let measured = CleanerStorage(total: fresh.total, available: fresh.available, apps: apps, caches: caches)
+      storage = measured
+      storageCache.store(measured)
+      isMeasuring = false
+    }
   }
 
   func switchMode(_ new: Mode) {
@@ -239,6 +319,7 @@ final class CleanerModel: ObservableObject {
     } else {
       includeApp = false
     }
+    if !outcome.moved.isEmpty, storage != nil { measureStorage(force: true) }
   }
 }
 

@@ -3255,3 +3255,25 @@
 "Open Notes" = "Deschide Notițe";
 "Open Things" = "Deschide Things";
 "This note changed in Obsidian. The newer version is shown; your edit here was saved as “%@”." = "Notița s-a schimbat în Obsidian. Se vede versiunea nouă; modificarea ta de aici a fost salvată ca „%@”.";
+/* Cleaner storage overview and Audio Control pills */
+"%@ available" = "%@ disponibili";
+"of %@" = "din %@";
+"%@ used of %@" = "%@ folosiți din %@";
+"Apple's apps and Brim can't be removed." = "Aplicațiile Apple și Brim nu pot fi eliminate.";
+"Only apps in Applications can be removed." = "Se pot elimina doar aplicațiile din Aplicații.";
+"That isn't an app. Drop an app from Applications." = "Asta nu e o aplicație. Trage aici o aplicație din Aplicații.";
+"Back to storage" = "Înapoi la spațiu";
+"Caches apps rebuild on their own" = "Cache pe care aplicațiile îl refac singure";
+"Caches you can clear" = "Cache pe care îl poți goli";
+"System and other files" = "Sistem și alte fișiere";
+"Choose an app to uninstall" = "Alege o aplicație de dezinstalat";
+"Review caches to clean" = "Vezi ce cache poți curăța";
+"Measure again" = "Măsoară din nou";
+"Storage" = "Spațiu de stocare";
+"Drop an app to uninstall" = "Trage o aplicație aici ca s-o dezinstalezi";
+"Release to review what it leaves behind" = "Dă drumul ca să vezi ce lasă în urmă";
+"Reset every app to full volume" = "Readu toate aplicațiile la volum maxim";
+"Sound output" = "Ieșire sunet";
+"Unmute microphones" = "Pornește microfoanele";
+"Microphones are muted" = "Microfoanele sunt oprite";
+"Drag across an app to change its volume. macOS asks once to allow System Audio Recording." = "Trage peste o aplicație ca să-i schimbi volumul. macOS cere o dată acces la sunetul sistemului.";
