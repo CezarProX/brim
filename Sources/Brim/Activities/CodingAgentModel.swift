@@ -42,6 +42,9 @@ struct CodingAgentSession: Equatable {
   var linesRemoved: Int = 0
   /// File being edited right now, e.g. "Model.swift".
   var currentFile: String?
+  /// Lines added / removed in `currentFile` alone, for the hub's file card.
+  var fileLinesAdded = 0
+  var fileLinesRemoved = 0
   /// Context-window fill reported by the source (0...1), when it does not expose raw token counts.
   var contextFraction: Double?
   /// The running tool is an edit, which finishes instantly: if it stalls it is waiting on a permission prompt.
@@ -134,6 +137,7 @@ enum CodingAgentParser {
     var added = 0
     var removed = 0
     var currentFile: String?
+    var perFile = FileLineCounts()
     var interrupted = false
     for line in lines {
       guard let object = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
@@ -174,6 +178,7 @@ enum CodingAgentParser {
           removed += change.removed
           if change.touchesFile, let path = input["file_path"] as? String {
             currentFile = URL(fileURLWithPath: path).lastPathComponent
+            perFile.add(change.added, change.removed, to: path)
           }
         case "text":
           if let text = block["text"] as? String, !text.isEmpty { lastMessage = String(text.prefix(400)) }
@@ -198,6 +203,7 @@ enum CodingAgentParser {
       tool: .claude, model: model.map(prettyModel), state: state, steps: Array(steps.prefix(6)),
       lastMessage: lastMessage, outputTokens: output, contextTokens: context, turns: turns,
       started: started, updated: modified, linesAdded: added, linesRemoved: removed, currentFile: currentFile)
+    (session.fileLinesAdded, session.fileLinesRemoved) = perFile.latest
     session.approvalCandidate = editCandidate
     return session.promotingStalledApproval(now: now)
   }
@@ -227,6 +233,7 @@ enum CodingAgentParser {
     var added = 0
     var removed = 0
     var currentFile: String?
+    var perFile = FileLineCounts()
     for line in lines {
       guard let object = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
         let payload = object["payload"] as? [String: Any]
@@ -250,6 +257,12 @@ enum CodingAgentParser {
         added += change.added
         removed += change.removed
         currentFile = change.file ?? currentFile
+        // A patch over several files can't be split per file, so it gets no per-file count.
+        if let file = change.file, (payload["changes"] as? [String: Any])?.count == 1 {
+          perFile.add(change.added, change.removed, to: file)
+        } else {
+          perFile.forgetLatest()
+        }
       case "exec_command_begin", "patch_apply_begin":
         approval = nil
       case "agent_message":
@@ -272,10 +285,12 @@ enum CodingAgentParser {
     guard sawEvent else { return nil }
     let state: CodingAgentSession.State =
       approval.map { .needsInput($0) } ?? (complete ? .waiting : pending.map { .running($0) } ?? .thinking)
-    return CodingAgentSession(
+    var session = CodingAgentSession(
       tool: .codex, model: nil, state: state, steps: Array(steps.prefix(6)), lastMessage: lastMessage,
       outputTokens: total, contextTokens: 0, turns: turns, started: started, updated: modified,
       linesAdded: added, linesRemoved: removed, currentFile: currentFile)
+    (session.fileLinesAdded, session.fileLinesRemoved) = perFile.latest
+    return session
   }
 
   /// The first `cwd` in a transcript head. Later lines follow `cd`, so only the first names the project.

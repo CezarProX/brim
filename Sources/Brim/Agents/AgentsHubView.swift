@@ -71,32 +71,45 @@ final class AgentAnswerSetup: ObservableObject {
 
 // MARK: - Hub
 
+/// The Agents page: a step list for the live session and the plan usage of each agent, behind one toggle.
 struct AgentsHubView: View {
   @ObservedObject var coding: CodingAgentModel
   @ObservedObject var status: AgentActivityModel
   @ObservedObject var usage: AgentUsageStore
   @StateObject private var setup = AgentAnswerSetup()
+  /// The user's pick; until then the hub opens on whatever is happening.
+  @State private var picked: AgentHubMode?
+  @State private var selectedAgent: CodingAgentSession.Tool?
 
-  @MainActor init(coding: CodingAgentModel, status: AgentActivityModel, usage: AgentUsageStore? = nil) {
+  @MainActor init(
+    coding: CodingAgentModel, status: AgentActivityModel, usage: AgentUsageStore? = nil, mode: AgentHubMode? = nil,
+    selectedAgent: CodingAgentSession.Tool? = nil
+  ) {
     self.coding = coding
     self.status = status
     self.usage = usage ?? .shared
+    _picked = State(initialValue: mode)
+    _selectedAgent = State(initialValue: selectedAgent)
+  }
+
+  private var liveSession: CodingAgentSession? { coding.session.flatMap { $0.isLive() ? $0 : nil } }
+
+  private var mode: Binding<AgentHubMode> {
+    Binding(
+      get: { picked ?? (liveSession != nil || status.active != nil || !usage.settings.agentLiveUsageEnabled ? .progress : .usage) },
+      set: { picked = $0 })
   }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 8) {
-      if let session = coding.session, session.isLive() {
-        CodingAgentView(
-          session: session, sessions: coding.sessions, pinnedID: coding.pinnedID,
-          onSelect: coding.select, usage: usage.reading(for: session.tool)
-        ) {
-          AnswerIconButton(setup: setup)
+    VStack(alignment: .leading, spacing: 10) {
+      header
+      switch mode.wrappedValue {
+      case .progress: progress
+      case .usage:
+        // Countdowns and "resets" times move on while the hub stays open.
+        TimelineView(.periodic(from: .now, by: 30)) { context in
+          AgentUsageView(usage: usage, selected: $selectedAgent, now: context.date)
         }
-      } else if status.active != nil {
-        AgentActivityView(model: status)
-        AgentsStrip(usage: usage, setup: setup)
-      } else {
-        AgentsIdleView(status: status, usage: usage, setup: setup)
       }
     }
     .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -111,12 +124,63 @@ struct AgentsHubView: View {
     .onAppear { usage.refresh() }
   }
 
+  private var header: some View {
+    HStack(spacing: 10) {
+      switch mode.wrappedValue {
+      case .progress:
+        if let session = liveSession {
+          AgentProgressHeader(session: session)
+        } else {
+          Text("Coding agents").font(.system(size: 14, weight: .semibold)).foregroundStyle(IslandInk.secondary)
+        }
+      case .usage:
+        AgentRefreshButton(usage: usage)
+      }
+      Spacer(minLength: 8)
+      if mode.wrappedValue == .progress, liveSession != nil { AnswerIconButton(setup: setup) }
+      AgentHubToggle(mode: mode)
+    }
+    .frame(minHeight: 30)
+  }
+
+  @ViewBuilder private var progress: some View {
+    if let session = liveSession {
+      AgentProgressView(session: session, sessions: coding.sessions.filter { $0.isLive() }, onSelect: coding.select)
+    } else if status.active != nil {
+      AgentActivityView(model: status)
+      AgentsStrip(setup: setup)
+    } else {
+      AgentsIdleView(status: status, setup: setup)
+    }
+  }
+
   private var answerMenuTitle: String {
     switch setup.phase {
     case .off: L10n.tr("Answer questions")
     case .needsHook: L10n.tr("Install hook…")
     case .ready: L10n.tr("Stop answering questions")
     }
+  }
+}
+
+/// Reads usage again now, skipping the usual wait between reads.
+struct AgentRefreshButton: View {
+  @ObservedObject var usage: AgentUsageStore
+
+  var body: some View {
+    Button { usage.refresh(force: true) } label: {
+      Image(systemName: "arrow.clockwise").font(.system(size: 12, weight: .bold)).foregroundStyle(IslandInk.primary)
+        .rotationEffect(.degrees(usage.refreshing ? 360 : 0))
+        .animation(usage.refreshing ? .linear(duration: 0.9).repeatForever(autoreverses: false) : .default, value: usage.refreshing)
+        .frame(width: 30, height: 30)
+        .background(IslandFill.raised, in: Circle())
+        .contentShape(Circle())
+    }
+    .buttonStyle(IslandPressStyle(pressedScale: 0.9))
+    .disabled(!usage.settings.agentLiveUsageEnabled)
+    .opacity(usage.settings.agentLiveUsageEnabled ? 1 : 0.4)
+    .help("Refresh usage")
+    .accessibilityLabel(L10n.tr("Refresh usage"))
   }
 }
 
@@ -186,14 +250,12 @@ struct AgentsHubHeightKey: PreferenceKey {
 
 // MARK: - Live strip
 
-/// One slim row under a live session: usage rings on the left, answer switch and settings on the right.
+/// One slim row under a status-file activity: the answer switch and settings.
 struct AgentsStrip: View {
-  @ObservedObject var usage: AgentUsageStore
   @ObservedObject var setup: AgentAnswerSetup
 
   var body: some View {
     HStack(spacing: IslandSpace.m) {
-      UsageRings(usage: usage, showsEmpty: false)
       Spacer(minLength: 0)
       AnswerChip(setup: setup)
       SettingsGear()
@@ -268,96 +330,11 @@ struct AnswerChip: View {
   }
 }
 
-// MARK: - Usage
-
-/// Plan-usage rings: Claude Code (against a limit you set) and Codex (it reports its own percentage).
-struct UsageRings: View {
-  @ObservedObject var usage: AgentUsageStore
-  /// Also draw a placeholder for an agent with no reading.
-  var showsEmpty = true
-  @State private var editingLimit = false
-
-  var body: some View {
-    HStack(spacing: IslandSpace.m) {
-      ring(.claude, reading: usage.reading(for: .claude))
-      ring(.codex, reading: usage.reading(for: .codex))
-    }
-  }
-
-  @ViewBuilder private func ring(_ tool: CodingAgentSession.Tool, reading: UsageReading?) -> some View {
-    if let reading {
-      HStack(spacing: 6) {
-        AgentUsageRing(fraction: reading.fraction, tint: AgentBrand.color(tool), lineWidth: 3).frame(width: 20, height: 20)
-        VStack(alignment: .leading, spacing: 0) {
-          Text("\(tool.rawValue) \(reading.percent)%").font(.system(size: 12, weight: .semibold)).monospacedDigit()
-            .foregroundStyle(IslandInk.primary)
-          if let reset = reading.resetsAt {
-            Text(L10n.tr("resets %@", reset.formatted(date: .omitted, time: .shortened)))
-              .font(.system(size: 12)).foregroundStyle(IslandInk.tertiary)
-          }
-        }
-      }
-      .help(L10n.tr("Share of the 5-hour plan window used"))
-    } else if showsEmpty {
-      emptyRing(tool)
-    }
-  }
-
-  @ViewBuilder private func emptyRing(_ tool: CodingAgentSession.Tool) -> some View {
-    HStack(spacing: 6) {
-      AgentUsageRing(fraction: 0, tint: AgentBrand.color(tool), lineWidth: 3).frame(width: 20, height: 20).opacity(0.5)
-      if tool == .claude, AppSettings.shared.agentEnabled("claude"), !AppSettings.shared.hasClaudeTokenLimit {
-        Button { editingLimit = true } label: {
-          Text("Set Claude limit").font(.system(size: 12, weight: .semibold)).foregroundStyle(IslandInk.primary)
-            .padding(.horizontal, 10).frame(height: 28).background(IslandFill.raised, in: Capsule())
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .popover(isPresented: $editingLimit, arrowEdge: .bottom) { ClaudeLimitEditor(usage: usage) { editingLimit = false } }
-        .help("Tell Brim how many tokens your 5-hour Claude Code window allows")
-      } else {
-        Text(tool == .claude ? L10n.tr("Claude Code idle") : L10n.tr("Codex idle"))
-          .font(.system(size: 12)).foregroundStyle(IslandInk.tertiary)
-      }
-    }
-  }
-}
-
-/// Inline version of the Settings field: the 5-hour Claude Code limit in thousands of tokens.
-private struct ClaudeLimitEditor: View {
-  @ObservedObject var usage: AgentUsageStore
-  let done: () -> Void
-  @State private var thousands = AppSettings.shared.claudeTokenLimit / 1000
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 8) {
-      Text("Claude Code 5-hour limit").font(.headline)
-      HStack {
-        TextField("", value: $thousands, format: .number).textFieldStyle(.roundedBorder).frame(width: 90)
-        Text("thousand tokens").foregroundStyle(.secondary)
-      }
-      Text("Anthropic doesn't publish plan limits locally, so set the one that matches your plan. The ring measures the last 5 hours of local transcripts against it.")
-        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-      HStack {
-        Spacer()
-        Button("Set limit") {
-          AppSettings.shared.claudeTokenLimit = max(10, thousands) * 1000
-          usage.refresh()
-          done()
-        }
-        .keyboardShortcut(.defaultAction)
-      }
-    }
-    .padding(12).frame(width: 300)
-  }
-}
-
 // MARK: - Nothing live
 
-/// First-run and between-sessions state: what it follows, usage, and the answer switch.
+/// First-run and between-sessions state: what it follows and the answer switch.
 struct AgentsIdleView: View {
   @ObservedObject var status: AgentActivityModel
-  @ObservedObject var usage: AgentUsageStore
   @ObservedObject var setup: AgentAnswerSetup
   @State private var enabled: [CodingAgentSession.Tool: Bool] = Dictionary(
     uniqueKeysWithValues: CodingAgentSession.Tool.allCases.map { ($0, AppSettings.shared.agentEnabled($0.settingsID)) })
@@ -370,12 +347,6 @@ struct AgentsIdleView: View {
       }
       Text(AgentDetection.summary(followed: CodingAgentSession.Tool.allCases.filter { enabled[$0] ?? true }, installed: installed))
         .font(.system(size: 12)).foregroundStyle(IslandInk.secondary).lineLimit(1)
-      HStack(spacing: IslandSpace.l) {
-        UsageRings(usage: usage)
-        Spacer(minLength: 0)
-      }
-      .padding(.horizontal, IslandSpace.m).frame(minHeight: 40)
-      .glassCard(radius: IslandRadius.medium)
       answerCard
       footer
     }

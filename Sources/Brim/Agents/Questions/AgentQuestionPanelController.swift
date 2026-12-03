@@ -15,8 +15,10 @@ final class AgentQuestionPanel: NSPanel {
     isOpaque = false
     hasShadow = true
     hidesOnDeactivate = false
+    // The card's own drag area moves it (`AgentQuestionDragArea`); AppKit's background drag stays off so a
+    // press is never claimed by both.
     isMovable = true
-    isMovableByWindowBackground = true
+    isMovableByWindowBackground = false
     isReleasedWhenClosed = false
     animationBehavior = .none
   }
@@ -54,7 +56,7 @@ final class AgentQuestionPanelController {
       onChoose: { [coordinator] in coordinator.choose($0) }, onReply: { [coordinator] in coordinator.reply($0) },
       onDecide: { [coordinator] in coordinator.decide(allow: $0) },
       onJump: { [coordinator] in coordinator.jumpToTerminal() }, onClose: { [coordinator] in coordinator.dismiss() })
-    let hosting = NSHostingView(rootView: AnyView(view.padding(12)))
+    let hosting = Self.host(for: view)
     let size = hosting.fittingSize
     let panel = self.panel ?? AgentQuestionPanel(frame: CGRect(origin: .zero, size: size))
     self.panel = panel
@@ -65,6 +67,11 @@ final class AgentQuestionPanelController {
     panel.setFrame(frame(for: size), display: true)
     placing = false
     panel.orderFrontRegardless()
+  }
+
+  /// The card as the panel hosts it, with the margin its shadow needs.
+  static func host(for card: AgentQuestionCardView) -> NSHostingView<AnyView> {
+    NSHostingView(rootView: AnyView(card.padding(12)))
   }
 
   /// Remembers where the user dragged the popup, so the next question opens in the same place.
