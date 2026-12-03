@@ -32,7 +32,7 @@ struct IslandToolContent: View {
     case .notes: NotesPanelView(mode: .notes)
     case .obsidian: NotesPanelView(mode: .obsidian)
     case .textCapture: TextCaptureIslandView()
-    case .audioControl: AudioControlView(showsTitle: false)
+    case .audioControl: AudioControlView(showsTitle: false, onBack: close)
     case .airPlayRooms: AirPlayRoomPanel().padding(.horizontal, -IslandSpace.l)
     case .termiNotch: TermiNotchIslandView()
     case .teleprompter: TeleprompterIslandView()
@@ -42,7 +42,7 @@ struct IslandToolContent: View {
     case .recording: RecordingResultTool(model: .shared, close: close)
     case .emojiPicker: EmojiIslandView()
     case .launcher: LauncherIslandView()
-    case .cleaner: CleanerIslandHost()
+    case .cleaner: CleanerIslandHost(onBack: close)
     case .menuBarManager: MenuBarIslandView()
     default: EmptyView()
     }

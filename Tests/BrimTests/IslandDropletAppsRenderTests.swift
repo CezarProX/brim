@@ -14,6 +14,7 @@ struct IslandDropletAppsRenderTests {
     @ViewBuilder var content: Content
     var body: some View {
       VStack(alignment: .leading, spacing: IslandSpace.s) {
+        if !tile.drawsOwnHeader {
         HStack(spacing: 10) {
           Image(systemName: "chevron.left").font(.system(size: 11, weight: .bold)).foregroundStyle(IslandInk.primary)
             .frame(width: 26, height: 26).background(IslandFill.raised, in: Circle())
@@ -25,6 +26,7 @@ struct IslandDropletAppsRenderTests {
           Spacer(minLength: 0)
         }
         .frame(height: 34)
+        }
         content.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
       }
       .padding(.horizontal, 28).padding(.top, 8).padding(.bottom, 20)
@@ -108,6 +110,7 @@ struct IslandDropletAppsRenderTests {
     let state = CleanerEnabledState(settings: DropletRender.isolatedSettings())
     try await render(.cleaner, "cleaner-firstrun") { CleanerIslandView(model: model, settings: state) }
     state.enable()
+    model.openList(.uninstall)
     try await render(.cleaner, "cleaner-apps") { CleanerIslandView(model: model, settings: state) }
     model.choose(apps[0])
     try await Task.sleep(for: .milliseconds(800))
@@ -120,7 +123,7 @@ struct IslandDropletAppsRenderTests {
     model.confirmMove()
     try await render(.cleaner, "cleaner-done") { CleanerIslandView(model: model, settings: state) }
     model.leaveApp()
-    model.switchMode(.caches)
+    model.openList(.caches)
     try await Task.sleep(for: .milliseconds(800))
     try await render(.cleaner, "cleaner-caches") { CleanerIslandView(model: model, settings: state) }
   }

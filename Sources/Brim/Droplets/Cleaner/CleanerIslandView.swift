@@ -9,18 +9,32 @@ struct CleanerIslandView: View {
   @ObservedObject var settings: CleanerEnabledState
   @FocusState private var searchFocused: Bool
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  /// Set inside the island: the widget draws its own back chevron instead of the island's header row.
+  var onBack: (() -> Void)?
 
-  init(model: CleanerModel, settings: CleanerEnabledState = .shared) {
+  init(model: CleanerModel, settings: CleanerEnabledState = .shared, onBack: (() -> Void)? = nil) {
     self.model = model
     self.settings = settings
+    self.onBack = onBack
   }
 
   var body: some View {
     Group {
-      if settings.enabled { workspace } else { intro }
+      if !settings.enabled {
+        intro.overlay(alignment: .topLeading) {
+          if let onBack { backButton(L10n.tr("Back to Widgets"), action: onBack) }
+        }
+      } else if model.showsOverview && model.chosen == nil {
+        CleanerOverviewView(model: model, onBack: onBack).transition(.opacity)
+      } else {
+        workspace.transition(.opacity)
+      }
     }
+    .onAppear { if settings.enabled { model.refreshIfNeeded() } }
+    .onChange(of: settings.enabled) { _, on in if on { model.refreshIfNeeded() } }
     .animation(reduceMotion ? nil : .snappy(duration: 0.22), value: model.chosen?.id)
     .animation(reduceMotion ? nil : .snappy(duration: 0.22), value: model.confirming)
+    .animation(reduceMotion ? nil : .snappy(duration: 0.22), value: model.showsOverview)
   }
 
   // MARK: First run
@@ -46,21 +60,20 @@ struct CleanerIslandView: View {
       content.frame(maxWidth: .infinity, maxHeight: .infinity)
       footer.frame(height: 34)
     }
-    .onAppear { model.refreshIfNeeded() }
+  }
+
+  private func backButton(_ help: String, action: @escaping () -> Void) -> some View {
+    Button(action: action) {
+      Image(systemName: "chevron.left").font(.system(size: 11, weight: .bold)).foregroundStyle(IslandInk.primary)
+        .frame(width: 28, height: 28).background(IslandFill.raised, in: Circle()).contentShape(Circle())
+    }
+    .buttonStyle(IslandPressStyle(pressedScale: 0.92)).keyboardShortcut(.cancelAction).help(help).accessibilityLabel(help)
   }
 
   @ViewBuilder private var topBar: some View {
     if let app = model.chosen {
       HStack(spacing: 10) {
-        Button { model.leaveApp() } label: {
-          HStack(spacing: 4) {
-            Image(systemName: "chevron.left").font(.system(size: 11, weight: .bold))
-            Text("Apps").font(.system(size: 12.5, weight: .semibold))
-          }
-          .foregroundStyle(IslandInk.primary).padding(.horizontal, 10).frame(height: 28)
-          .background(IslandFill.raised, in: Capsule()).contentShape(Capsule())
-        }
-        .buttonStyle(IslandPressStyle(pressedScale: 0.94)).help("Back to the app list")
+        backButton(model.showsOverview ? L10n.tr("Back to storage") : L10n.tr("Back to the app list")) { model.leaveApp() }
         Image(nsImage: NSWorkspace.shared.icon(forFile: app.url.path)).resizable().frame(width: 26, height: 26)
         Text(app.name).font(.system(size: 14, weight: .semibold)).foregroundStyle(IslandInk.primary).lineLimit(1)
         Spacer(minLength: 0)
@@ -72,12 +85,11 @@ struct CleanerIslandView: View {
       .frame(height: 30)
     } else {
       HStack(spacing: 10) {
-        IslandSegmented(
-          options: CleanerModel.Mode.allCases.map { ($0, $0.title) }, selection: model.mode,
-          select: { model.switchMode($0) })
+        backButton(L10n.tr("Back to storage")) { model.showOverview() }
         if model.mode == .uninstall {
           IslandSearchField(prompt: L10n.tr("Search apps"), text: $model.search, font: .system(size: 13), height: 32, focus: $searchFocused)
         } else {
+          Text("Caches apps rebuild on their own").font(.system(size: 13, weight: .semibold)).foregroundStyle(IslandInk.primary)
           Spacer(minLength: 0)
         }
       }
@@ -304,12 +316,13 @@ final class CleanerEnabledState: ObservableObject {
 @MainActor
 struct CleanerIslandHost: View {
   @StateObject private var model = CleanerModel()
+  var onBack: (() -> Void)?
 
   var body: some View {
-    CleanerIslandView(model: model)
+    CleanerIslandView(model: model, onBack: onBack)
       .onAppear {
         CleanerEnabledState.shared.refresh()
-        model.switchMode(CleanerController.shared.consumePendingMode())
+        if let mode = CleanerController.shared.consumePendingMode() { model.openList(mode) }
       }
   }
 }

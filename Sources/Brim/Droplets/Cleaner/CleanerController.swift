@@ -6,16 +6,16 @@ import AppKit
 final class CleanerController {
   static let shared = CleanerController()
 
-  /// Which list the island should open on. Read once by the view's model.
-  private(set) var pendingMode: CleanerModel.Mode = .uninstall
+  /// Which list the island should open on; nil opens the storage overview. Read once by the view's model.
+  private(set) var pendingMode: CleanerModel.Mode?
 
-  func show(mode: CleanerModel.Mode = .uninstall) {
+  func show(mode: CleanerModel.Mode? = nil) {
     pendingMode = mode
     NotchShelfController.shared.presentWidget(.cleaner)
   }
 
-  func consumePendingMode() -> CleanerModel.Mode {
-    defer { pendingMode = .uninstall }
+  func consumePendingMode() -> CleanerModel.Mode? {
+    defer { pendingMode = nil }
     return pendingMode
   }
 }
