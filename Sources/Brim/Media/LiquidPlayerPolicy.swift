@@ -9,7 +9,8 @@ enum LiquidPlayerPolicy {
         switch kind {
         case .mini: return CGSize(width: 300, height: 58)
         case .player: return CGSize(width: 340, height: 172)
-        case .expanded: return CGSize(width: 340, height: 520)
+        // The reference card's shape (220 x 395): a square cover on top, every control under it.
+        case .expanded: return CGSize(width: 340, height: 610)
         }
     }
 
