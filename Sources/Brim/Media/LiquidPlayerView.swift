@@ -11,8 +11,12 @@ enum LiquidPlayerPanel: Equatable {
     static func lyricsPanel(floating: Bool) -> LiquidPlayerPanel { floating ? .floatingLyrics : .lyrics }
 }
 
-/// The floating Liquid Player: one glass surface that morphs between Mini, Player and Expanded as
-/// its height changes (the controller drives `height` from a two-finger vertical swipe).
+/// The floating Liquid Player: a card filled by the cover that morphs between Mini, Player and
+/// Expanded as its height changes (the controller drives `height` from a two-finger vertical swipe).
+/// Mini is a strip with the cover on the left melting into its own blur; Player lays the controls over
+/// the cover; Expanded is the tall card, square cover on top extended down by its blur, every control
+/// over the lower part. It reads the same `NowPlayingModel` the island does, so every source the
+/// island plays (Apple Music, Spotify, YouTube Music in Chrome, Safari or the app) works here too.
 struct LiquidPlayerView: View {
     @ObservedObject var model: NowPlayingModel
     @ObservedObject var queue: PlayingNextModel = .shared
@@ -23,23 +27,31 @@ struct LiquidPlayerView: View {
     var onCycle: () -> Void = {}
     var onChoosePanel: (LiquidPlayerPanel) -> Void = { _ in }
     var panel: LiquidPlayerPanel = .cover
+    /// Test hook: a volume model that does not touch the real output.
+    var volume: PlayerVolumeModel?
     @State private var hovered = false
-    @State private var volume = SystemVolumeControl.read()?.level ?? 0.6
+    /// Bumped when a private-window check answers, so a hidden song leaves the card at once.
+    @State private var visibilityRevision = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var layout: LiquidPlayerSize { LiquidPlayerPolicy.layout(forHeight: height) }
+    var layout: LiquidPlayerSize { LiquidPlayerPolicy.layout(forHeight: height) }
     private var width: CGFloat { LiquidPlayerPolicy.width(forHeight: height) }
     private var radius: CGFloat {
         let t = (LiquidPlayerPolicy.clamp(height) - LiquidPlayerPolicy.minHeight)
             / (LiquidPlayerPolicy.size(for: .player).height - LiquidPlayerPolicy.minHeight)
-        return 29 + 7 * min(1, max(0, t))
+        return 22 + 12 * min(1, max(0, t))
+    }
+    /// The song the island would show: hidden sources and private browser windows stay off the card.
+    var track: NowPlayingTrack? {
+        _ = visibilityRevision
+        return model.visibleTrack
     }
 
     var body: some View {
         ZStack {
             background
             Group {
-                if let track = model.track {
+                if let track {
                     content(track)
                         .id(layout)
                         .transition(.blurReplace)
@@ -56,18 +68,45 @@ struct LiquidPlayerView: View {
         .onHover { hovered = $0 }
         .trackSwipe(stretch: .constant(0), model: model)
         .preferredColorScheme(.dark)
-        .onAppear { queue.refresh(for: model.track) }
-        .onChange(of: model.track?.songKey) { _, _ in queue.refresh(for: model.track) }
+        .onAppear { queue.refresh(for: track) }
+        .onChange(of: track?.songKey) { _, _ in queue.refresh(for: track) }
+        .onReceive(MediaVisibility.shared.changes) { visibilityRevision += 1 }
     }
 
     // MARK: Surface
 
+    @ViewBuilder
     private var background: some View {
+        let image = track?.artwork
+        let fallback = ArtworkTint.color(for: image) ?? Color(red: 0.18, green: 0.18, blue: 0.22)
         ZStack {
-            Rectangle().fill(.ultraThinMaterial)
-            Color.black.opacity(0.42)
-            ArtworkGlow(image: model.track?.artwork, opacity: layout == .expanded ? 0.5 : 0.3)
+            Color.black
+            switch layout {
+            case .mini:
+                // A square thumbnail at the left (a wide video cover is cropped to it), melting into its blur.
+                ArtworkExtensionView(image: image, anchor: .leading,
+                                     region: { canvas in CGRect(x: 0, y: 0, width: canvas.height, height: canvas.height) },
+                                     maxCrop: 0.5, fallback: fallback)
+                LinearGradient(colors: [.black.opacity(0.05), .black.opacity(0.42)], startPoint: .leading, endPoint: .trailing)
+            case .player:
+                // The whole cover band behind the controls, darkened towards them.
+                ArtworkExtensionView(image: image, anchor: .center, maxCrop: 1, fallback: fallback)
+                LinearGradient(stops: [.init(color: .black.opacity(0.1), location: 0), .init(color: .black.opacity(0.62), location: 0.55),
+                                       .init(color: .black.opacity(0.72), location: 1)], startPoint: .top, endPoint: .bottom)
+            case .expanded:
+                ArtworkExtensionView(image: image, anchor: .top, featherFraction: Self.coverFeather, fallback: fallback,
+                                     showsSharp: panel == .cover)
+                if panel == .cover {
+                    LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .clear, location: 0.42),
+                                           .init(color: .black.opacity(0.42), location: 0.6), .init(color: .black.opacity(0.55), location: 1)],
+                                   startPoint: .top, endPoint: .bottom)
+                } else {
+                    Color.black.opacity(0.38)
+                }
+            }
         }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: panel)
+        .allowsHitTesting(false)
     }
 
     private var closeButton: some View {
@@ -81,197 +120,74 @@ struct LiquidPlayerView: View {
                 .transition(.opacity.combined(with: .scale(scale: 0.8)))
                 Spacer()
             } else { Spacer() }
-        }.padding(layout == .mini ? 4 : 8); Spacer() }
+        }.padding(layout == .mini ? 4 : 10); Spacer() }
         .animation(.easeOut(duration: 0.15), value: hovered)
     }
 
     @ViewBuilder
     private func content(_ track: NowPlayingTrack) -> some View {
+        let controls = LiquidPlayerControls.visible(for: track.snapshot, lyricsEnabled: AppSettings.shared.lyricsEnabled)
         switch layout {
         case .mini: mini(track)
-        case .player: player(track)
-        case .expanded: expanded(track)
+        case .player: player(track, controls: controls)
+        case .expanded:
+            LiquidExpandedCard(model: model, queue: queue, outputs: outputs, lyrics: lyrics, track: track, controls: controls,
+                               height: height, panel: panel, onCycle: onCycle, onChoosePanel: onChoosePanel, volume: volume)
         }
     }
+
+    /// The Expanded card fades its cover into the blur over a quarter of the cover's height: a wide
+    /// video cover (YouTube Music) is short, and a thinner fade reads as an edge on so small a card.
+    static let coverFeather: CGFloat = 0.25
+
+    /// The cover's colour for the played part of the scrubber; white when there is none.
+    static func tint(for track: NowPlayingTrack) -> Color { ArtworkTint.color(for: track.artwork) ?? .white }
 
     // MARK: Mini
 
     private func mini(_ track: NowPlayingTrack) -> some View {
         HStack(spacing: 10) {
-            PlayerArtwork(track: track, cornerRadius: 10).frame(width: 40, height: 40)
+            // The cover itself is the thumbnail: it melts into its blur on the right.
+            Color.clear.frame(width: LiquidPlayerPolicy.size(for: .mini).height - 10)
             PlayerTitleBlock(track: track, titleSize: 13, subtitleSize: 12, spacing: 1)
-            PlaybackWaveform(isPlaying: track.isPlaying, colored: true, tint: ArtworkTint.color(for: track.artwork))
-                .frame(width: 22, height: 20)
+                .shadow(color: .black.opacity(0.3), radius: 4)
+            PlayerGlyphButton(symbol: track.isPlaying ? "pause.fill" : "play.fill", label: track.isPlaying ? "Pause" : "Play",
+                              size: 17, frame: 30, action: model.playPause)
+            PlayerGlyphButton(symbol: "forward.fill", label: "Next track", size: 14, frame: 28, bounce: true, action: model.next)
         }
-        .padding(.horizontal, 12)
+        .padding(.trailing, 10)
+        .frame(maxHeight: .infinity)
         .contentShape(Rectangle())
         .onTapGesture(perform: onCycle)
     }
 
     // MARK: Player
 
-    private func player(_ track: NowPlayingTrack) -> some View {
-        VStack(spacing: 4) {
-            HStack(spacing: 12) {
-                PlayerArtwork(track: track, cornerRadius: 12).frame(width: 52, height: 52)
-                    .overlay(alignment: .bottomTrailing) { SourceBadgeIcon(source: track.snapshot.source).scaleEffect(0.8).offset(x: 4, y: 4) }
-                PlayerTitleBlock(track: track, titleSize: 14, subtitleSize: 13)
-                PlaybackWaveform(isPlaying: track.isPlaying, colored: true, tint: ArtworkTint.color(for: track.artwork))
-                    .frame(width: 23, height: 20)
+    private func player(_ track: NowPlayingTrack, controls: LiquidPlayerControls) -> some View {
+        VStack(spacing: 0) {
+            Spacer(minLength: 0)
+            HStack(alignment: .center, spacing: 8) {
+                PlayerTitleBlock(track: track, titleSize: 15, subtitleSize: 13, spacing: 1)
+                    .shadow(color: .black.opacity(0.3), radius: 4)
+                    .contentShape(Rectangle()).onTapGesture(perform: onCycle)
+                LiquidTitleActions(track: track, model: model, controls: controls, size: 26)
             }
-            .contentShape(Rectangle()).onTapGesture(perform: onCycle)
-            PlayerScrubber(track: track, seek: model.seek, barHeight: 5, textSize: 11)
+            LiquidScrubber(track: track, seek: model.seek, tint: Self.tint(for: track), barHeight: 4, textSize: 10)
+                .padding(.top, 6)
             ZStack {
-                PlayerTransport(track: track, model: model, glyph: 21, spacing: 50)
+                PlayerTransport(track: track, model: model, glyph: 21, buttonFrame: 38, spacing: 50)
                 HStack {
-                    if QueueCapability.supportsQueue(track.snapshot.source) {
-                        PlayerGlyphButton(symbol: "list.bullet", label: "Playing Next", size: 15, frame: 32) {
+                    if controls.queue {
+                        PlayerGlyphButton(symbol: "list.bullet", label: "Playing Next", size: 14, frame: 30, quiet: true) {
                             onChoosePanel(.queue)
                         }
                     }
                     Spacer()
-                    outputMenu(compact: true)
+                    LiquidOutputMenu(outputs: outputs, showsName: false, glyph: 15)
                 }
             }
             .frame(height: 38)
         }
-        .padding(.horizontal, 16).padding(.vertical, 12)
-    }
-
-    // MARK: Expanded
-
-    @ViewBuilder
-    private func expanded(_ track: NowPlayingTrack) -> some View {
-        if panel == .floatingLyrics { floatingLyrics(track) } else { expandedStack(track) }
-    }
-
-    /// Lyrics fill the window; the title row and controls sit on a bottom scrim.
-    private func floatingLyrics(_ track: NowPlayingTrack) -> some View {
-        let scale = width / 600
-        return ZStack(alignment: .bottom) {
-            LyricsView(model: lyrics, track: track, height: height / scale)
-                .scaleEffect(scale).frame(width: width, height: height)
-            LinearGradient(colors: [.clear, .black.opacity(0.72)], startPoint: .top, endPoint: .bottom)
-                .frame(height: 230).allowsHitTesting(false)
-            VStack(spacing: 0) {
-                HStack(spacing: 8) {
-                    PlayerArtwork(track: track, cornerRadius: 8).frame(width: 36, height: 36)
-                    PlayerTitleBlock(track: track, titleSize: 14, subtitleSize: 12, spacing: 1)
-                        .contentShape(Rectangle()).onTapGesture(perform: onCycle)
-                }
-                .padding(.horizontal, 20)
-                PlayerScrubber(track: track, seek: model.seek, barHeight: 5, textSize: 11)
-                    .padding(.horizontal, 20).padding(.top, 6)
-                PlayerTransport(track: track, model: model, glyph: 24, spacing: 62).frame(height: 44)
-                bottomRow(track).padding(.horizontal, 18).padding(.bottom, 10)
-            }
-        }
-    }
-
-    private func expandedStack(_ track: NowPlayingTrack) -> some View {
-        VStack(spacing: 0) {
-            stage(track).frame(height: 308).padding(.horizontal, 16).padding(.top, 16)
-            HStack(alignment: .center, spacing: 8) {
-                PlayerTitleBlock(track: track, titleSize: 17, subtitleSize: 14, spacing: 2)
-                    .contentShape(Rectangle()).onTapGesture(perform: onCycle)
-                if track.snapshot.isFavorite != nil {
-                    PlayerGlyphButton(symbol: track.snapshot.isFavorite == true ? "star.fill" : "star",
-                                      label: "Favorite", size: 15, frame: 30, bounce: true, action: model.toggleFavorite)
-                }
-            }
-            .frame(height: 44).padding(.horizontal, 20).padding(.top, 8)
-            PlayerScrubber(track: track, seek: model.seek, barHeight: 5, textSize: 11).padding(.horizontal, 20)
-            PlayerTransport(track: track, model: model, glyph: 24, spacing: 62).frame(height: 44)
-            volumeRow.padding(.horizontal, 22).padding(.top, 4)
-            bottomRow(track).padding(.horizontal, 18).padding(.top, 4)
-            Spacer(minLength: 0)
-        }
-    }
-
-    @ViewBuilder
-    private func stage(_ track: NowPlayingTrack) -> some View {
-        switch panel {
-        case .cover:
-            PlayerArtwork(track: track, cornerRadius: 22)
-                .shadow(color: .black.opacity(0.35), radius: 14, y: 8)
-        case .queue:
-            PlayingNextColumn(queue: queue, track: track, topInset: 14).padding(.leading, -12)
-        case .lyrics, .floatingLyrics:
-            LyricsView(model: lyrics, track: track).clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        }
-    }
-
-    private var volumeRow: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "speaker.fill").font(.system(size: 10))
-            GeometryReader { proxy in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Color.white.opacity(0.2))
-                    Capsule().fill(Color.white.opacity(0.85)).frame(width: max(4, proxy.size.width * volume))
-                }
-                .frame(height: 5).frame(maxHeight: .infinity).contentShape(Rectangle())
-                .gesture(DragGesture(minimumDistance: 0).onChanged { value in
-                    volume = min(1, max(0, value.location.x / max(1, proxy.size.width)))
-                    _ = SystemVolumeControl.setLevel(volume)
-                })
-            }
-            .frame(height: 20)
-            Image(systemName: "speaker.wave.3.fill").font(.system(size: 10))
-        }
-        .foregroundStyle(IslandInk.secondary)
-        .accessibilityElement(children: .ignore).accessibilityLabel("Volume")
-        .accessibilityValue("\(Int(volume * 100)) percent")
-    }
-
-    private func bottomRow(_ track: NowPlayingTrack) -> some View {
-        HStack {
-            if QueueCapability.supportsQueue(track.snapshot.source) {
-                PlayerGlyphButton(symbol: "list.bullet", label: "Playing Next", size: 15, frame: 32, active: panel == .queue) {
-                    onChoosePanel(panel == .queue ? .cover : .queue)
-                }
-            } else { Color.clear.frame(width: 32, height: 32) }
-            if let mode = track.snapshot.repeatMode {
-                PlayerGlyphButton(symbol: mode.symbol, label: mode.title, size: 15, frame: 32,
-                                  active: mode.isActive, bounce: true, action: model.cycleRepeat)
-            }
-            Spacer()
-            // Repeat and Add to Playlist take the room the device name needs.
-            outputMenu(compact: track.snapshot.repeatMode != nil || track.snapshot.source == .music)
-            Spacer()
-            if track.snapshot.source == .music {
-                MusicPlaylistMenu(playlists: .shared) {
-                    Image(systemName: PlaylistFeedback.symbol(for: MusicPlaylistsModel.shared.outcome))
-                        .font(.system(size: 15, weight: .semibold)).foregroundStyle(.white.opacity(0.92))
-                        .frame(width: 32, height: 32).contentShape(Rectangle())
-                }
-            }
-            if AppSettings.shared.lyricsEnabled {
-                PlayerGlyphButton(symbol: panel.isLyrics ? "quote.bubble.fill" : "quote.bubble", label: "Lyrics",
-                                  size: 15, frame: 32, active: panel.isLyrics) {
-                    onChoosePanel(panel.isLyrics ? .cover
-                                  : LiquidPlayerPanel.lyricsPanel(floating: AppSettings.shared.mediaFloatingLyrics))
-                }
-            } else { Color.clear.frame(width: 32, height: 32) }
-        }
-    }
-
-    private func outputMenu(compact: Bool) -> some View {
-        Menu {
-            ForEach(outputs.devices) { device in
-                Button { outputs.select(device) } label: {
-                    Label(device.name, systemImage: outputs.selectedID == device.id ? "checkmark" : device.playerSymbol)
-                }
-            }
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: outputs.selectedDevice?.playerSymbol ?? "laptopcomputer").font(.system(size: compact ? 16 : 13))
-                if !compact {
-                    Text(outputs.selectedDevice?.name ?? "Output").font(.system(size: 12, weight: .medium)).lineLimit(1)
-                }
-            }
-            .foregroundStyle(.white.opacity(0.9)).frame(minWidth: 32, minHeight: 32).contentShape(Rectangle())
-        }
-        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-        .onAppear { outputs.refresh() }
+        .padding(.horizontal, 16).padding(.bottom, 8)
     }
 }
