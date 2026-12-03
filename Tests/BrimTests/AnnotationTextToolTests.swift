@@ -10,8 +10,10 @@ import Testing
 @Suite("Annotation text tool")
 struct AnnotationTextToolTests {
 
-    private static let outputDirectory = URL(
-        fileURLWithPath: "/Users/cezar/conductor/workspaces/screenshot app/port-au-prince/.context/text-tool")
+    /// `<package root>/.context/text-tool` (gitignored), for looking at the renders by eye.
+    private static let outputDirectory = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        .appendingPathComponent(".context/text-tool")
     private static let longText = "The quick brown fox jumps over the lazy dog and keeps running far past the edge"
 
     // MARK: - Harness
