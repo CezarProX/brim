@@ -119,10 +119,16 @@ final class AgentUsageStore: ObservableObject {
           }
         }
       }
-      for await (tool, state) in group { next[tool] = state }
+      for await (tool, state) in group { next[tool] = Self.merge(old: states[tool], new: state) }
     }
     if states != next { states = next }
     raiseAlerts()
+  }
+
+  /// A failed read (offline, rate-limited) keeps the last good answer instead of blanking the ring.
+  static func merge(old: AgentUsageState?, new: AgentUsageState) -> AgentUsageState {
+    if case .unavailable = new, case .ready = old, let old { return old }
+    return new
   }
 
   /// Spends one banked Codex reset, then reads again so the rings show the fresh windows.

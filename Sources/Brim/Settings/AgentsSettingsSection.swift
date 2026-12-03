@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Coding-agent HUD settings: which agents to follow, the plan-usage ring and its alerts, and attention flashes.
+/// Coding-agent HUD settings: which agents to follow, plan limits and their alerts, and attention flashes.
 /// Self-contained; embed it in the island settings page.
 struct AgentsSettingsSection: View {
   @State private var enabled: [String: Bool] = Dictionary(
@@ -10,8 +10,7 @@ struct AgentsSettingsSection: View {
   @State private var attention = AppSettings.shared.agentAttentionFlashEnabled
   @State private var answerInNotch = AppSettings.shared.agentQuestionsEnabled
   @State private var hookInstalled = ClaudeHookInstallFlow.isInstalled
-  @State private var limitThousands: Int? =
-    AppSettings.shared.hasClaudeTokenLimit ? AppSettings.shared.claudeTokenLimit / 1000 : nil
+  @State private var liveUsage = AppSettings.shared.agentLiveUsageEnabled
 
   var body: some View {
     Group {
@@ -22,30 +21,23 @@ struct AgentsSettingsSection: View {
             Toggle(tool.rawValue, isOn: binding(tool)).toggleStyle(.switch).controlSize(.small)
           }
         }
-        Text("Everything is read from files on this Mac. Nothing is sent anywhere. Cursor sessions come from its local database, which is opened read-only.")
+        Text("Sessions are read from files on this Mac. Cursor sessions come from its local database, which is opened read-only.")
           .font(.footnote).foregroundStyle(.secondary)
       }
       group("Plan usage") {
+        Toggle("Show plan limits from Claude and Codex", isOn: $liveUsage)
+          .onChange(of: liveUsage) { _, value in
+            AppSettings.shared.agentLiveUsageEnabled = value
+            AgentUsageStore.shared.refresh(force: true)
+          }
         Toggle("Show a usage ring around the agent's icon", isOn: $ring)
           .onChange(of: ring) { _, value in
             AppSettings.shared.agentUsageRingEnabled = value
             if value { AgentUsageStore.shared.refresh() }
           }
-        HStack {
-          Text("Claude Code 5-hour limit")
-          Spacer()
-          TextField("", value: $limitThousands, format: .number, prompt: Text("Not set"))
-            .multilineTextAlignment(.trailing).frame(width: 70).textFieldStyle(.roundedBorder)
-            .onChange(of: limitThousands) { _, value in
-              guard let value else { return }
-              AppSettings.shared.claudeTokenLimit = max(10, value) * 1000
-              AgentUsageStore.shared.refresh()
-            }
-          Text("thousand tokens").foregroundStyle(.secondary)
-        }
         Toggle("Flash the island at 80% and 95% of the limit", isOn: $alerts)
           .onChange(of: alerts) { _, value in AppSettings.shared.agentUsageAlertsEnabled = value }
-        Text("Claude Code usage is the input, output and cache-write tokens in the last 5 hours of local transcripts, measured against the limit you set; the ring stays off until you set one. Codex reports its own percentage.")
+        Text("Claude's 5-hour and weekly limits come from Anthropic, asked with Claude Code's own sign-in on this Mac. Codex's come from the Codex app itself. Only Anthropic and OpenAI are contacted; the sign-in is never stored or sent anywhere else.")
           .font(.footnote).foregroundStyle(.secondary)
       }
       group("Answer from the notch") {

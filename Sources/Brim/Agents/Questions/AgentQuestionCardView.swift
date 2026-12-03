@@ -30,6 +30,7 @@ struct AgentQuestionCardView: View {
     }
     .padding(16)
     .frame(width: Self.width)
+    .background(AgentQuestionDragArea())
     .glassPanel(radius: 28, shadow: false)
     .environment(\.colorScheme, .dark)
   }

@@ -98,6 +98,13 @@ struct AgentUsageStoreTests {
     #expect(calls.count("codex") == 1)
   }
 
+  @Test func aFailedReadKeepsTheLastAnswer() {
+    let good = AgentUsageState.ready(usage(fiveHourUsed: 0.3))
+    #expect(AgentUsageStore.merge(old: good, new: .unavailable("429")) == good)
+    #expect(AgentUsageStore.merge(old: good, new: .signedOut) == .signedOut)
+    #expect(AgentUsageStore.merge(old: nil, new: .unavailable("x")) == .unavailable("x"))
+  }
+
   @Test func aPassedResetMakesTheNextTickReadAgain() async {
     let calls = Calls()
     var clock = now
