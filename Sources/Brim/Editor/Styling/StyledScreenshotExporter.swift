@@ -16,7 +16,12 @@ enum StyledScreenshotExporter {
     ///   - annotations: the session's document (a crop entry, if any, is honoured).
     static func render(image: NSImage, annotations: [Annotation], style: CanvasStyle) -> NSImage {
         let marks = annotations.filter { $0.tool != .crop }
-        let annotated = marks.isEmpty ? image : AnnotationRenderer.render(marks, over: image, canvasSize: image.size)
+        // Labels wrap and stay inside the visible (cropped) area, as they did in the editor.
+        let imageRect = CGRect(origin: .zero, size: image.size)
+        let visible = AnnotationGeometry.crop(in: annotations)?.rect.standardized.intersection(imageRect)
+        let layoutBounds = (visible?.isNull ?? true) ? imageRect : visible
+        let annotated = marks.isEmpty ? image
+            : AnnotationRenderer.render(marks, over: image, canvasSize: image.size, layoutBounds: layoutBounds)
         guard let source = annotated.cgImage(forProposedRect: nil, context: nil, hints: nil),
               image.size.width > 0 else { return annotated }
         let scale = CGFloat(source.width) / image.size.width

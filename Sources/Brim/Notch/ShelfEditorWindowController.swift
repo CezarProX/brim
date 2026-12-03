@@ -13,7 +13,7 @@ final class ShelfEditorWindowController: NSWindowController, NSWindowDelegate {
     private let identifier = UUID()
     let model: ScreenshotEditorModel
     private let onSaveToShelf: (NSImage) -> Void
-    private let toolbarController = EditorWindowToolbar()
+    let toolbarController = EditorWindowToolbar()
     private var isSaving = false
     private var allowsClose = false
 
@@ -69,6 +69,7 @@ final class ShelfEditorWindowController: NSWindowController, NSWindowDelegate {
         window.toolbarStyle = .unified
         toolbarController.onToggleSidebar = { [weak self] in self?.model.isSidebarVisible.toggle() }
         toolbarController.onDone = { [weak self] in self?.done() }
+        toolbarController.onCopy = { [weak self] in self?.copyImage() }
         toolbarController.shareItems = { [weak self] in self.map { [$0.model.renderedImage()] } ?? [] }
         window.toolbar = toolbarController.makeToolbar()
         window.onKeyDown = { [weak self] event in self?.handleKeyDown(event) ?? false }
@@ -87,7 +88,9 @@ final class ShelfEditorWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func copyImage() {
+        // Copy only: the window stays open and the document is not marked saved.
         CaptureActions.copyToClipboard(model.renderedImage())
+        toolbarController.showCopiedFeedback()
     }
 
     func saveImage() {
@@ -186,11 +189,14 @@ final class ShelfEditorWindow: NSWindow {
     }
 
     /// True when a text view other than the annotation canvas's own inline
-    /// field is first responder (the canvas field reports through the session).
+    /// editor is first responder (the canvas editor reports through the session).
     private var isForeignTextFocused: Bool {
-        guard let textView = firstResponder as? NSTextView, textView.isFieldEditor else {
-            return firstResponder is NSTextView
+        guard let responder = firstResponder, responder is NSTextView else { return false }
+        var view = (responder as? NSView)?.superview
+        while let current = view {
+            if current is AnnotationCanvasView { return false }
+            view = current.superview
         }
-        return !(textView.delegate is NSTextField && (textView.delegate as? NSView)?.superview is AnnotationCanvasView)
+        return true
     }
 }

@@ -5,8 +5,9 @@
 //  - line / arrow / straight highlighter: a handle on each endpoint (drag to resize
 //    or re-aim the shape),
 //  - rectangle: a handle on each corner (opposite corner stays anchored),
-//  - text: a single scale handle at the bottom-right of the text box (drag
-//    to grow/shrink the font),
+//  - text: a handle on the middle of the left and right edges (drag to set
+//    the wrap width) and a corner handle that scales the font. Handles are
+//    kept inside the canvas so they can always be grabbed,
 //  - curved arrow: both endpoints plus the bend (control) point,
 //  - ellipse / blur / pixelate / spotlight / magnifier: rect corners,
 //  - pen, freehand highlighter, step counter: no handles (move-only).
@@ -21,12 +22,22 @@ enum AnnotationHandle {
     case endpoint(Int)
     case rectCorner(anchor: CGPoint)
     case textScale
+    /// The left (`leading`) or right edge of a text label: sets its wrap width.
+    case textWidth(leading: Bool)
 }
 
 extension AnnotationCanvasView {
 
-    private var handleHitRadius: CGFloat { 9 }
-    private var handleDrawRadius: CGFloat { 4.5 }
+    private var handleHitRadius: CGFloat { 10 }
+    private var handleDrawRadius: CGFloat { 5 }
+
+    /// `point` moved inside the canvas far enough that a handle drawn there stays fully visible.
+    private func insideCanvas(_ point: CGPoint) -> CGPoint {
+        let inset = handleDrawRadius + 1
+        let area = bounds.insetBy(dx: min(inset, bounds.width / 2), dy: min(inset, bounds.height / 2))
+        guard !area.isEmpty else { return point }
+        return CGPoint(x: min(max(point.x, area.minX), area.maxX), y: min(max(point.y, area.minY), area.maxY))
+    }
 
     // MARK: - Handle geometry
 
@@ -47,10 +58,13 @@ extension AnnotationCanvasView {
                 (.rectCorner(anchor: CGPoint(x: r.minX, y: r.minY)), CGPoint(x: r.maxX, y: r.maxY))
             ]
         case .text:
-            let size = AnnotationRenderer.textSize(for: annotation)
-            guard size.width > 0 else { return [] }
-            let origin = annotation.rect.origin
-            return [(.textScale, CGPoint(x: origin.x + size.width, y: origin.y))]
+            guard !annotation.text.isEmpty else { return [] }
+            let box = TextLayout.layout(for: annotation, bounds: bounds).box
+            return [
+                (.textScale, insideCanvas(CGPoint(x: box.maxX, y: box.minY))),
+                (.textWidth(leading: false), insideCanvas(CGPoint(x: box.maxX, y: box.midY))),
+                (.textWidth(leading: true), insideCanvas(CGPoint(x: box.minX, y: box.midY)))
+            ]
         case .pen, .counter, .crop:
             return []
         }
@@ -62,11 +76,13 @@ extension AnnotationCanvasView {
               let annotation = session.document.annotations.first(where: { $0.id == id }) else {
             return nil
         }
-        for (handle, position) in handlePositions(for: annotation)
-        where hypot(point.x - position.x, point.y - position.y) <= handleHitRadius {
-            return (annotation, handle)
-        }
-        return nil
+        guard id != editingAnnotationID else { return nil }
+        // The nearest handle wins when two are in reach (a one-line label's are close together).
+        let candidates = handlePositions(for: annotation)
+            .map { (handle: $0.0, distance: hypot(point.x - $0.1.x, point.y - $0.1.y)) }
+            .filter { $0.distance <= handleHitRadius }
+        guard let best = candidates.min(by: { $0.distance < $1.distance }) else { return nil }
+        return (annotation, best.handle)
     }
 
     // MARK: - Handle drag lifecycle
@@ -76,7 +92,7 @@ extension AnnotationCanvasView {
         activeHandle = handle
         handleDragPreview = nil
         if case .textScale = handle {
-            handleDragOriginalTextSize = AnnotationRenderer.textSize(for: annotation)
+            handleDragOriginalTextSize = AnnotationRenderer.textSize(for: annotation, canvasBounds: bounds)
         }
         needsDisplay = true
     }
@@ -125,11 +141,26 @@ extension AnnotationCanvasView {
         case .textScale:
             let originalSize = handleDragOriginalTextSize
             guard originalSize.width > 1 else { return annotation }
-            let scale = max(0.2, (point.x - annotation.rect.origin.x) / originalSize.width)
-            let newFontSize = min(288, max(8, annotation.style.fontSize * scale))
+            let box = TextLayout.layout(for: annotation, bounds: bounds).box
+            let scale = max(0.2, (point.x - box.minX) / originalSize.width)
             var copy = annotation
+            let newFontSize = min(288, max(8, annotation.style.fontSize * scale))
+            // A set width scales with the type so the line breaks stay where they were.
+            let width = annotation.rect.width > 0 ? annotation.rect.width * newFontSize / annotation.style.fontSize : 0
             copy.style.fontSize = newFontSize
+            copy.rect = CGRect(x: box.minX, y: box.maxY, width: width, height: 0)
             return copy
+
+        case .textWidth(let leading):
+            let box = TextLayout.layout(for: annotation, bounds: bounds).box
+            let limit = bounds.isEmpty ? CGRect(x: -TextLayout.unlimited, y: 0, width: 2 * TextLayout.unlimited, height: 0) : bounds
+            let minimum = TextLayout.minimumWidth * 2
+            let x = leading
+                ? min(max(point.x, limit.minX), box.maxX - minimum)
+                : max(min(point.x, limit.maxX), box.minX + minimum)
+            let left = leading ? x : box.minX
+            let right = leading ? box.maxX : x
+            return annotation.with(rect: CGRect(x: left, y: box.maxY, width: right - left, height: 0))
         }
     }
 

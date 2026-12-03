@@ -2,7 +2,7 @@
 // Brim
 //
 // The editor window's title-bar row: sidebar toggle and title on the left,
-// the system share button and a "Done" pill on the right.
+// the system share button, a "Copy" button and a "Done" pill on the right.
 
 import AppKit
 
@@ -10,12 +10,20 @@ import AppKit
 final class EditorWindowToolbar: NSObject, NSToolbarDelegate, NSSharingServicePickerToolbarItemDelegate {
     var onToggleSidebar: (() -> Void)?
     var onDone: (() -> Void)?
+    var onCopy: (() -> Void)?
     var shareItems: (() -> [Any])?
 
     private static let sidebar = NSToolbarItem.Identifier("qs.editor.sidebar")
     private static let title = NSToolbarItem.Identifier("qs.editor.title")
     private static let share = NSToolbarItem.Identifier("qs.editor.share")
+    private static let copy = NSToolbarItem.Identifier("qs.editor.copy")
     private static let done = NSToolbarItem.Identifier("qs.editor.done")
+
+    /// How long "Copied" stays up before the button returns to "Copy".
+    static let copiedFeedbackDuration: TimeInterval = 1.2
+    private var copyResetWork: DispatchWorkItem?
+    private(set) lazy var copyButton: NSButton = makeCopyButton()
+    private(set) var isShowingCopied = false
 
     func makeToolbar() -> NSToolbar {
         let toolbar = NSToolbar(identifier: "qs.editor.toolbar")
@@ -26,7 +34,7 @@ final class EditorWindowToolbar: NSObject, NSToolbarDelegate, NSSharingServicePi
     }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [Self.sidebar, Self.title, .flexibleSpace, Self.share, Self.done]
+        [Self.sidebar, Self.title, .flexibleSpace, Self.share, Self.copy, Self.done]
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -57,6 +65,12 @@ final class EditorWindowToolbar: NSObject, NSToolbarDelegate, NSSharingServicePi
             item.delegate = self
             item.toolTip = L10n.tr("Share")
             return item
+        case Self.copy:
+            let item = NSToolbarItem(itemIdentifier: identifier)
+            item.view = copyButton
+            item.label = L10n.tr("Copy")
+            item.toolTip = Self.copyToolTip
+            return item
         case Self.done:
             let item = NSToolbarItem(itemIdentifier: identifier)
             item.view = makeDoneButton()
@@ -73,12 +87,55 @@ final class EditorWindowToolbar: NSObject, NSToolbarDelegate, NSSharingServicePi
         return button
     }
 
+    private static var copyToolTip: String { L10n.tr("Copy to clipboard (⌘C)") }
+
+    private func makeCopyButton() -> NSButton {
+        let button = NSButton(title: L10n.tr("Copy"), image: Self.symbol("doc.on.doc") ?? NSImage(), target: self, action: #selector(copyTapped))
+        button.bezelStyle = .texturedRounded
+        button.imagePosition = .imageLeading
+        button.toolTip = Self.copyToolTip
+        button.setAccessibilityLabel(L10n.tr("Copy"))
+        button.translatesAutoresizingMaskIntoConstraints = false
+        // Fixed width, wide enough for both labels, so swapping to "Copied" doesn't shift the toolbar.
+        let width = [L10n.tr("Copy"), L10n.tr("Copied")].map { title -> CGFloat in
+            button.title = title
+            return button.intrinsicContentSize.width
+        }.max() ?? 0
+        button.title = L10n.tr("Copy")
+        button.widthAnchor.constraint(equalToConstant: ceil(width) + 6).isActive = true
+        return button
+    }
+
+    private static func symbol(_ name: String) -> NSImage? {
+        NSImage(systemSymbolName: name, accessibilityDescription: nil)
+    }
+
+    /// Swaps the Copy button to "Copied" for a moment. Repeated calls restart the one pending
+    /// reset instead of stacking timers.
+    func showCopiedFeedback() {
+        copyResetWork?.cancel()
+        isShowingCopied = true
+        copyButton.title = L10n.tr("Copied")
+        copyButton.image = Self.symbol("checkmark")
+        let work = DispatchWorkItem { [weak self] in self?.resetCopyButton() }
+        copyResetWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.copiedFeedbackDuration, execute: work)
+    }
+
+    private func resetCopyButton() {
+        copyResetWork = nil
+        isShowingCopied = false
+        copyButton.title = L10n.tr("Copy")
+        copyButton.image = Self.symbol("doc.on.doc")
+    }
+
     func items(for pickerToolbarItem: NSSharingServicePickerToolbarItem) -> [Any] {
         shareItems?() ?? []
     }
 
     @objc private func toggleSidebar() { onToggleSidebar?() }
     @objc private func done() { onDone?() }
+    @objc private func copyTapped() { onCopy?() }
 }
 
 /// The accent "✓ Done" pill. Drawn by hand so it keeps its colour whether

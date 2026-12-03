@@ -31,10 +31,10 @@ enum AnnotationGeometry {
     }
 
     /// The axis-aligned box an annotation visibly occupies (before outline padding).
-    static func bounds(of annotation: Annotation) -> CGRect {
+    static func bounds(of annotation: Annotation, canvasBounds: CGRect = .zero) -> CGRect {
         switch annotation.tool {
         case .text:
-            return CGRect(origin: annotation.rect.origin, size: AnnotationRenderer.textSize(for: annotation))
+            return TextLayout.layout(for: annotation, bounds: canvasBounds).box
         case .curvedArrow:
             return pointsBounds(curveSamples(annotation.points))
         default:
