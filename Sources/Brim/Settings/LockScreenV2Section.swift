@@ -9,6 +9,9 @@ import SwiftUI
 struct LockScreenV2Section: View {
     @State private var artwork = AppSettings.shared.lockScreenArtworkScene
     @State private var lyrics = AppSettings.shared.lockScreenLyrics
+    @State private var split = AppSettings.shared.lockScreenSplitPlayer
+    @State private var motionArt = AppSettings.shared.lockScreenMotionArt
+    @State private var clockDepth = AppSettings.shared.lockScreenClockDepth
     @State private var lockSliders = AppSettings.shared.lockScreenEdgeSliders
     @State private var desktopSliders = AppSettings.shared.desktopEdgeSliders
     @State private var awakeMinutes = AppSettings.shared.lockScreenKeepAwakeMinutes
@@ -27,6 +30,14 @@ struct LockScreenV2Section: View {
                 Toggle("Tap the artwork for a fullscreen artwork screen", isOn: bind($artwork, \.lockScreenArtworkScene))
                 Toggle("Synced lyrics above the player", isOn: bind($lyrics, \.lockScreenLyrics))
                 Text("Lyrics reuse the Media setting “Show lyrics”, which fetches them from lrclib.net over HTTPS. Nothing is sent unless that is on.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+            group("Fullscreen player") {
+                Toggle("Split player: cover on the left, lyrics or queue on the right", isOn: bind($split, \.lockScreenSplitPlayer))
+                Toggle("Motion art behind the cover", isOn: bind($motionArt, \.lockScreenMotionArt))
+                Toggle("Clock Depth: the clock behind the cover's subject", isOn: bind($clockDepth, \.lockScreenClockDepth))
+                    .disabled(!split)
+                Text("The split player opens when you tap the artwork, and needs “Tap the artwork” above. Motion art plays Apple Music's animated cover when the album has one: it looks the album up at Apple while the player is open, sending the artist and the album name (the song title when the player gives no album). Otherwise the cover drifts slowly, which also follows the Media setting “Gentle cover motion while playing”. Clock Depth needs a cover with a clear subject and is skipped when there is none or when a video plays.")
                     .font(.callout).foregroundStyle(.secondary)
             }
             group("Edge sliders") {

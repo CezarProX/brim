@@ -47,6 +47,10 @@ struct LockCardActions {
     var openArtwork: (() -> Void)?
     /// Scrubber release: seek to this many seconds. nil hides the drag affordance.
     var seek: ((TimeInterval) -> Void)?
+    /// Split player extras; nil when the source can't do it (the buttons hide instead of doing nothing).
+    var toggleShuffle: (() -> Void)?
+    var cycleRepeat: (() -> Void)?
+    var toggleFavorite: (() -> Void)?
 }
 
 /// Maps a point on the scrubber to a playback position.

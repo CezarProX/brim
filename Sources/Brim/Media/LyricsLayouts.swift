@@ -88,6 +88,8 @@ struct LyricsColumnLayout: Layout {
 struct LyricWordFlow: Layout {
   var spacing: CGFloat
   var lineSpacing: CGFloat = 2
+  /// Lines start at the left edge instead of being centred (the lock screen's lyrics column).
+  var leading = false
 
   private struct Line { var range: Range<Int>; var width: CGFloat; var height: CGFloat }
 
@@ -100,7 +102,7 @@ struct LyricWordFlow: Layout {
   func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
     var y = bounds.minY
     for line in arrange(width: bounds.width, subviews: subviews) {
-      var x = bounds.midX - line.width / 2
+      var x = leading ? bounds.minX : bounds.midX - line.width / 2
       for index in line.range {
         let size = subviews[index].sizeThatFits(.unspecified)
         subviews[index].place(at: CGPoint(x: x, y: y + (line.height - size.height) / 2), proposal: .unspecified)

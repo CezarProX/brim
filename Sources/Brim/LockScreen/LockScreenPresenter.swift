@@ -279,7 +279,11 @@ private struct ArtworkSceneHost: View {
     @ObservedObject var model: LockScreenViewModel
     var body: some View {
         if let media = model.content.media {
-            LockScreenArtworkScene(info: media, actions: model.actions, close: { model.artworkSceneOpen = false })
+            if model.splitPlayerEnabled {
+                LockSplitPlayerScene(info: media, actions: model.actions, close: { model.artworkSceneOpen = false })
+            } else {
+                LockScreenArtworkScene(info: media, actions: model.actions, close: { model.artworkSceneOpen = false })
+            }
         }
     }
 }
