@@ -21,6 +21,15 @@ struct LyricRow: View, Equatable {
   let sweep: LyricSweep?
   var fontSize: CGFloat = 28
   var reduceMotion = false
+  /// Left-aligned text (the lock screen); the island keeps its centred rows.
+  var leading = false
+  /// Blur of the farthest visible rows; the island's gentle 2.2 by default.
+  var maxBlur: Double = 2.2
+  /// Rows more than four lines away stay sharp in the island (they are nearly invisible); the lock
+  /// screen's tall column keeps blurring them.
+  var blursFarRows = false
+  /// Size of the rows that are not being sung, against 1 for the active one.
+  var inactiveScale: CGFloat = 0.93
 
   private var active: Bool { distance == 0 }
   private var far: Int { abs(distance ?? 1) }
@@ -29,10 +38,10 @@ struct LyricRow: View, Equatable {
   var body: some View {
     content
       .font(.system(size: fontSize, weight: .bold))
-      .frame(maxWidth: .infinity)
-      .scaleEffect(active ? 1 : 0.93)
+      .frame(maxWidth: .infinity, alignment: leading ? .leading : .center)
+      .scaleEffect(active ? 1 : inactiveScale, anchor: leading ? .leading : .center)
       .opacity(active ? 1 : max(far > 5 ? 0 : 0.14, 0.5 - Double(far - 1) * 0.12))
-      .blur(radius: active || far > 4 || reduceMotion ? 0 : min(2.2, Double(far) * 0.6))
+      .blur(radius: active || (far > 4 && !blursFarRows) || reduceMotion ? 0 : min(maxBlur, Double(far) * 0.6 * maxBlur / 2.2))
       .animation(reduceMotion ? nil : .spring(duration: 0.6, bounce: 0).delay(Double(max(0, min(4, distance ?? 0))) * 0.035),
                  value: distance)
       .accessibilityElement(children: .ignore)
@@ -45,9 +54,9 @@ struct LyricRow: View, Equatable {
       if active, let sweep { TimedInterlude(sweep: sweep, size: fontSize) }
       else { InterludeDots(progress: 0, breath: 0, size: fontSize) }
     } else if active, let sweep, !sweep.words.isEmpty {
-      TimedWords(sweep: sweep, spacing: fontSize * 0.26, reduceMotion: reduceMotion)
+      TimedWords(sweep: sweep, spacing: fontSize * 0.26, reduceMotion: reduceMotion, leading: leading)
     } else {
-      LyricWordFlow(spacing: fontSize * 0.26) {
+      LyricWordFlow(spacing: fontSize * 0.26, leading: leading) {
         ForEach(Array(tokens.enumerated()), id: \.offset) { _, token in Text(token).foregroundStyle(.white) }
       }
     }
@@ -60,12 +69,13 @@ private struct TimedWords: View {
   let sweep: LyricSweep
   let spacing: CGFloat
   let reduceMotion: Bool
+  var leading = false
 
   var body: some View {
     let clusters = Self.clusters(sweep.words)
     TimelineView(.animation(paused: sweep.paused)) { context in
       let fills = LyricWordSynth.fills(of: sweep.words, lineEnd: sweep.end, at: sweep.time(at: context.date))
-      LyricWordFlow(spacing: spacing) {
+      LyricWordFlow(spacing: spacing, leading: leading) {
         ForEach(Array(clusters.enumerated()), id: \.offset) { _, cluster in
           HStack(spacing: 0) {
             ForEach(cluster, id: \.self) { index in
