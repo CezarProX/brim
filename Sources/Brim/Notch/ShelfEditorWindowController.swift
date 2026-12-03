@@ -13,7 +13,7 @@ final class ShelfEditorWindowController: NSWindowController, NSWindowDelegate {
     private let identifier = UUID()
     let model: ScreenshotEditorModel
     private let onSaveToShelf: (NSImage) -> Void
-    private let toolbarController = EditorWindowToolbar()
+    let toolbarController = EditorWindowToolbar()
     private var isSaving = false
     private var allowsClose = false
 
@@ -69,6 +69,7 @@ final class ShelfEditorWindowController: NSWindowController, NSWindowDelegate {
         window.toolbarStyle = .unified
         toolbarController.onToggleSidebar = { [weak self] in self?.model.isSidebarVisible.toggle() }
         toolbarController.onDone = { [weak self] in self?.done() }
+        toolbarController.onCopy = { [weak self] in self?.copyImage() }
         toolbarController.shareItems = { [weak self] in self.map { [$0.model.renderedImage()] } ?? [] }
         window.toolbar = toolbarController.makeToolbar()
         window.onKeyDown = { [weak self] event in self?.handleKeyDown(event) ?? false }
@@ -87,7 +88,9 @@ final class ShelfEditorWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func copyImage() {
+        // Copy only: the window stays open and the document is not marked saved.
         CaptureActions.copyToClipboard(model.renderedImage())
+        toolbarController.showCopiedFeedback()
     }
 
     func saveImage() {

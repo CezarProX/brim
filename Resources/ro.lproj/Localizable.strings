@@ -809,6 +809,7 @@
 "Copy item" = "Copiază elementul";
 "Copy note" = "Copiază nota";
 "Copy to clipboard" = "Copiază în clipboard";
+"Copy to clipboard (⌘C)" = "Copiază în clipboard (⌘C)";
 "Correct words using the language" = "Corectează cuvintele folosind limba";
 "Couldn't Copy Screenshot" = "Nu s-a putut copia captura";
 "Couldn't Save Screenshot" = "Nu s-a putut salva captura";
