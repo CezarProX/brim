@@ -8,9 +8,11 @@ struct AudioControlView: View {
   @ObservedObject var microphones: MicrophoneMuteController = .shared
   /// Off inside the island's opened-widget frame, which already shows the title.
   var showsTitle = true
+  /// Set inside the island: the widget draws its own back chevron as the first control.
+  var onBack: (() -> Void)?
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-  static let preferredSize = CGSize(width: 560, height: 228)
+  static let preferredSize = CGSize(width: 560, height: 252)
   static let rowSpacing: CGFloat = 6
 
   var body: some View {
@@ -29,6 +31,12 @@ struct AudioControlView: View {
 
   private var header: some View {
     HStack(spacing: 8) {
+      if let onBack {
+        Button(action: onBack) { AudioHeaderGlyph(symbol: "chevron.left") }
+          .buttonStyle(IslandPressStyle(pressedScale: 0.86))
+          .keyboardShortcut(.cancelAction)
+          .help("Back to Widgets").accessibilityLabel("Back to Widgets")
+      }
       outputMenu
       microphoneMenu
       if showsTitle {
@@ -109,15 +117,27 @@ struct AudioControlView: View {
     }
   }
 
+  static let hintHeight: CGFloat = 18
+
+  /// Height of `count` pills stacked with their spacing.
+  static func listHeight(_ count: Int) -> CGFloat {
+    count <= 0 ? 0 : CGFloat(count) * AudioVolumePill.height + CGFloat(count - 1) * rowSpacing
+  }
+
+  /// Room for the pills under the header, after a footer of `footer` points.
+  static func listRoom(footer: CGFloat) -> CGFloat {
+    preferredSize.height - AudioHeaderGlyph.size - 10 - (footer > 0 ? footer + 10 : 0)
+  }
+
   /// The first-drag hint shows only while nothing is adjusted and it does not push a pill out of view.
-  private var showsHint: Bool { model.isUntouched && model.rows.count <= 3 }
+  private var showsHint: Bool {
+    model.isUntouched && Self.listHeight(model.rows.count) <= Self.listRoom(footer: Self.hintHeight) + 0.5
+  }
 
   /// Fades the bottom edge only when more apps play than fit, so a short list keeps its corners.
   private var listMask: some View {
-    let footer: CGFloat = model.needsPermission ? 34 + 10 : showsHint ? 18 + 10 : 0
-    let room = Self.preferredSize.height - AudioHeaderGlyph.size - 10 - footer
-    let rows = CGFloat(model.rows.count)
-    let overflows = rows * AudioVolumePill.height + (rows - 1) * Self.rowSpacing > room + 0.5
+    let footer: CGFloat = model.needsPermission ? 34 : showsHint ? Self.hintHeight : 0
+    let overflows = Self.listHeight(model.rows.count) > Self.listRoom(footer: footer) + 0.5
     return VStack(spacing: 0) {
       Rectangle()
       LinearGradient(colors: [.black, .black.opacity(overflows ? 0 : 1)], startPoint: .top, endPoint: .bottom).frame(height: 18)
@@ -140,7 +160,7 @@ struct AudioControlView: View {
     } else if showsHint {
       Text("Drag across an app to change its volume. macOS asks once to allow System Audio Recording.")
         .font(Self.note).foregroundStyle(IslandInk.tertiary).lineLimit(1).minimumScaleFactor(0.85)
-        .frame(height: 18)
+        .frame(height: Self.hintHeight)
     }
   }
 
@@ -153,7 +173,7 @@ struct AudioControlView: View {
 
 /// A round header button face (output, microphone, reset).
 struct AudioHeaderGlyph: View {
-  static let size: CGFloat = 30
+  static let size: CGFloat = 32
   let symbol: String
   var tint: Color?
 

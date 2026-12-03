@@ -7,6 +7,8 @@ import UniformTypeIdentifiers
 @MainActor
 struct CleanerOverviewView: View {
   @ObservedObject var model: CleanerModel
+  /// Back to the Widgets grid; the island skips its own header row for this widget.
+  var onBack: (() -> Void)?
   @State private var dropTargeted = false
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -53,6 +55,10 @@ struct CleanerOverviewView: View {
         if let storage = model.storage {
           Text(L10n.tr("of %@", CleanerStorage.format(storage.total)))
             .font(.system(size: 14, weight: .semibold)).monospacedDigit().foregroundStyle(Color.white.opacity(0.7))
+        }
+        if let onBack {
+          CleanerRoundButton(symbol: "chevron.left", size: 34, help: L10n.tr("Back to Widgets"), action: onBack)
+            .keyboardShortcut(.cancelAction)
         }
         CleanerRoundButton(symbol: "arrow.clockwise", size: 34, help: L10n.tr("Measure again")) {
           model.measureStorage(force: true)

@@ -37,8 +37,9 @@ struct AudioVolumePill: View {
   @State private var dragging = false
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-  static let height: CGFloat = 42
-  static let radius: CGFloat = 14
+  static let height: CGFloat = 46
+  /// A full capsule: the fill is clipped by the same rounded ends.
+  static let radius: CGFloat = height / 2
 
   private var value: Double { row.muted ? 0 : row.slider }
 
@@ -105,7 +106,7 @@ struct AudioVolumePill: View {
           .contentTransition(.numericText())
       }
     }
-    .padding(.leading, 12).padding(.trailing, 14)
+    .padding(.leading, 16).padding(.trailing, 20)
     .allowsHitTesting(false)
   }
 

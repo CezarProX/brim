@@ -14,6 +14,7 @@ struct IslandDropletAppsRenderTests {
     @ViewBuilder var content: Content
     var body: some View {
       VStack(alignment: .leading, spacing: IslandSpace.s) {
+        if !tile.drawsOwnHeader {
         HStack(spacing: 10) {
           Image(systemName: "chevron.left").font(.system(size: 11, weight: .bold)).foregroundStyle(IslandInk.primary)
             .frame(width: 26, height: 26).background(IslandFill.raised, in: Circle())
@@ -25,6 +26,7 @@ struct IslandDropletAppsRenderTests {
           Spacer(minLength: 0)
         }
         .frame(height: 34)
+        }
         content.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
       }
       .padding(.horizontal, 28).padding(.top, 8).padding(.bottom, 20)

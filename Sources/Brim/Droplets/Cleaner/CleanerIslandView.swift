@@ -9,18 +9,23 @@ struct CleanerIslandView: View {
   @ObservedObject var settings: CleanerEnabledState
   @FocusState private var searchFocused: Bool
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  /// Set inside the island: the widget draws its own back chevron instead of the island's header row.
+  var onBack: (() -> Void)?
 
-  init(model: CleanerModel, settings: CleanerEnabledState = .shared) {
+  init(model: CleanerModel, settings: CleanerEnabledState = .shared, onBack: (() -> Void)? = nil) {
     self.model = model
     self.settings = settings
+    self.onBack = onBack
   }
 
   var body: some View {
     Group {
       if !settings.enabled {
-        intro
+        intro.overlay(alignment: .topLeading) {
+          if let onBack { backButton(L10n.tr("Back to Widgets"), action: onBack) }
+        }
       } else if model.showsOverview && model.chosen == nil {
-        CleanerOverviewView(model: model).transition(.opacity)
+        CleanerOverviewView(model: model, onBack: onBack).transition(.opacity)
       } else {
         workspace.transition(.opacity)
       }
@@ -62,7 +67,7 @@ struct CleanerIslandView: View {
       Image(systemName: "chevron.left").font(.system(size: 11, weight: .bold)).foregroundStyle(IslandInk.primary)
         .frame(width: 28, height: 28).background(IslandFill.raised, in: Circle()).contentShape(Circle())
     }
-    .buttonStyle(IslandPressStyle(pressedScale: 0.92)).help(help).accessibilityLabel(help)
+    .buttonStyle(IslandPressStyle(pressedScale: 0.92)).keyboardShortcut(.cancelAction).help(help).accessibilityLabel(help)
   }
 
   @ViewBuilder private var topBar: some View {
@@ -311,9 +316,10 @@ final class CleanerEnabledState: ObservableObject {
 @MainActor
 struct CleanerIslandHost: View {
   @StateObject private var model = CleanerModel()
+  var onBack: (() -> Void)?
 
   var body: some View {
-    CleanerIslandView(model: model)
+    CleanerIslandView(model: model, onBack: onBack)
       .onAppear {
         CleanerEnabledState.shared.refresh()
         if let mode = CleanerController.shared.consumePendingMode() { model.openList(mode) }

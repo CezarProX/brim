@@ -168,7 +168,7 @@ struct IslandOpenedWidget: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: IslandSpace.s) {
-      header
+      if !tile.drawsOwnHeader { header }
       content
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }

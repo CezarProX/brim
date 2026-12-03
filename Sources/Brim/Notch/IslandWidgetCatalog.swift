@@ -82,6 +82,10 @@ enum IslandWidgetTile: String, CaseIterable, Identifiable, Hashable {
   /// Tiles that run something (a panel, a window, a switch) instead of opening in the island.
   static let actionTiles: Set<IslandWidgetTile> = []
 
+  /// Tiles whose view draws its own back chevron in its first row, so the opened widget skips the
+  /// back-icon-title header and the controls row comes first.
+  var drawsOwnHeader: Bool { self == .cleaner || self == .audioControl }
+
   /// Tiles whose view takes typing: the island becomes key while they are open and stays open
   /// until a click lands outside it, so moving the pointer away never eats a half-typed line.
   var takesKeyboard: Bool {
@@ -112,7 +116,7 @@ enum IslandWidgetTile: String, CaseIterable, Identifiable, Hashable {
     case .agents: 322
     case .termiNotch: 316
     case .textCapture, .teleprompter: 306
-    case .audioControl: 300
+    case .audioControl: 280
     case .airPlayRooms: 272
     case .dropClip: 300
     case .stats, .keepAwake, .devices, .frontApp, .recording: 262
@@ -122,7 +126,7 @@ enum IslandWidgetTile: String, CaseIterable, Identifiable, Hashable {
     case .weather: 300
     case .screenshot: 284
     case .emojiPicker, .launcher: 330
-    case .cleaner: 340
+    case .cleaner: 298
     case .menuBarManager: 300
     }
   }

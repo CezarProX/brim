@@ -14,20 +14,24 @@ struct CleanerAudioParityRenderTests {
     @ViewBuilder var content: Content
     var body: some View {
       VStack(alignment: .leading, spacing: IslandSpace.s) {
-        HStack(spacing: 10) {
-          Image(systemName: "chevron.left").font(.system(size: 11, weight: .bold)).foregroundStyle(IslandInk.primary)
-            .frame(width: 26, height: 26).background(IslandFill.raised, in: Circle())
-          IslandWidgetIcon(tile: tile, size: 22)
-          Text(tile.title).font(IslandFont.title).foregroundStyle(IslandInk.primary)
-          Spacer(minLength: 0)
-        }
-        .frame(height: 34)
+        if !tile.drawsOwnHeader { header }
         content.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
       }
       .padding(.horizontal, 28).padding(.top, 8).padding(.bottom, 20)
       .frame(width: IslandPageLayout.widgetsWidth, height: tile.openHeight)
       .background(Color.black, in: RoundedRectangle(cornerRadius: 32, style: .continuous))
       .padding(24)
+    }
+
+    private var header: some View {
+      HStack(spacing: 10) {
+        Image(systemName: "chevron.left").font(.system(size: 11, weight: .bold)).foregroundStyle(IslandInk.primary)
+          .frame(width: 26, height: 26).background(IslandFill.raised, in: Circle())
+        IslandWidgetIcon(tile: tile, size: 22)
+        Text(tile.title).font(IslandFont.title).foregroundStyle(IslandInk.primary)
+        Spacer(minLength: 0)
+      }
+      .frame(height: 34)
     }
   }
 
@@ -99,9 +103,9 @@ struct CleanerAudioParityRenderTests {
     model.measureStorage()
     for _ in 0..<50 where model.isMeasuring { try await Task.sleep(for: .milliseconds(20)) }
     #expect(model.storage == reference)
-    let bitmap = try await render(.cleaner, "cleaner-overview") { CleanerIslandView(model: model, settings: state) }
+    let bitmap = try await render(.cleaner, "cleaner-overview") { CleanerIslandView(model: model, settings: state, onBack: {}) }
     // The bar's leading columns are blue (apps) and orange (caches).
-    let bar = CGRect(x: 24 + 28, y: 24 + 8 + 34 + 8 + 50, width: 40, height: 50)
+    let bar = CGRect(x: 24 + 28, y: 24 + 8 + 50, width: 40, height: 50)
     #expect(count(bitmap, bar) { $0.blueComponent > 0.7 && $0.redComponent < 0.4 } > 3, "apps column is blue")
     #expect(count(bitmap, bar) { $0.redComponent > 0.7 && $0.blueComponent < 0.4 } > 3, "caches column is orange")
   }
@@ -110,17 +114,18 @@ struct CleanerAudioParityRenderTests {
     let (root, model) = try cleanerModel(CleanerStorage(total: 494_000_000_000, available: 210_400_000_000, apps: 38_600_000_000, caches: 2_350_000_000))
     defer { try? FileManager.default.removeItem(at: root) }
     let state = CleanerEnabledState(settings: DropletRender.isolatedSettings())
+    try await render(.cleaner, "cleaner-firstrun") { CleanerIslandView(model: model, settings: state, onBack: {}) }
     state.enable()
     model.measureStorage()
     for _ in 0..<50 where model.isMeasuring { try await Task.sleep(for: .milliseconds(20)) }
     _ = model.drop(URL(fileURLWithPath: "/tmp/notes.txt"))
-    try await render(.cleaner, "cleaner-overview-message") { CleanerIslandView(model: model, settings: state) }
+    try await render(.cleaner, "cleaner-overview-message") { CleanerIslandView(model: model, settings: state, onBack: {}) }
     let slow = CleanerStorageSource(
       volume: { (494_000_000_000, 210_400_000_000) },
       appsBytes: { _ in Thread.sleep(forTimeInterval: 5); return 0 }, cachesBytes: { _ in 0 })
     let measuring = CleanerModel(home: root, apps: [], trasher: { _ in }, storageSource: slow, storageCache: CleanerStorageCache())
     measuring.measureStorage()
-    try await render(.cleaner, "cleaner-overview-measuring") { CleanerIslandView(model: measuring, settings: state) }
+    try await render(.cleaner, "cleaner-overview-measuring") { CleanerIslandView(model: measuring, settings: state, onBack: {}) }
   }
 
   // MARK: Audio
@@ -169,16 +174,16 @@ struct CleanerAudioParityRenderTests {
     model.setSlider("com.apple.Safari", 0.6)
     model.setSlider("com.apple.podcasts", 0.8)
     #expect(model.rows.count == 4)
-    let bitmap = try await render(.audioControl, "audio-control") { AudioControlView(model: model, showsTitle: false) }
-    #expect(count(bitmap, CGRect(x: 60, y: 120, width: 440, height: 160)) { $0.redComponent > 0.18 && $0.redComponent < 0.35 } > 200,
+    let bitmap = try await render(.audioControl, "audio-control") { AudioControlView(model: model, showsTitle: false, onBack: {}) }
+    #expect(count(bitmap, CGRect(x: 60, y: 90, width: 440, height: 160)) { $0.redComponent > 0.18 && $0.redComponent < 0.35 } > 200,
             "the filled part of each pill is drawn")
   }
 
   @Test func audioUntouched() async throws {
     let four = audioModel(boost: false, ids: ["com.apple.Music", "com.apple.FaceTime", "com.apple.Safari", "com.apple.podcasts"])
-    try await render(.audioControl, "audio-control-untouched") { AudioControlView(model: four, showsTitle: false) }
+    try await render(.audioControl, "audio-control-untouched") { AudioControlView(model: four, showsTitle: false, onBack: {}) }
     let two = audioModel(boost: false, ids: ["com.apple.Music", "com.apple.Safari"])
-    try await render(.audioControl, "audio-control-untouched-two") { AudioControlView(model: two, showsTitle: false) }
+    try await render(.audioControl, "audio-control-untouched-two") { AudioControlView(model: two, showsTitle: false, onBack: {}) }
   }
 
   @Test func audioWithBoostMuteAndRouting() async throws {
@@ -188,6 +193,6 @@ struct CleanerAudioParityRenderTests {
     model.toggleMute("com.apple.Safari")
     model.setOutput("com.apple.podcasts", uid: "pods")
     model.setSlider("com.apple.podcasts", 0.8)
-    try await render(.audioControl, "audio-control-boost") { AudioControlView(model: model, showsTitle: false) }
+    try await render(.audioControl, "audio-control-boost") { AudioControlView(model: model, showsTitle: false, onBack: {}) }
   }
 }
