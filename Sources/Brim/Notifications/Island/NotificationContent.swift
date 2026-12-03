@@ -87,6 +87,20 @@ struct NotificationQueue: Equatable {
     return next
   }
 
+  /// Like `enqueued`, except that a new message in the chat the card already shows replaces the
+  /// card's text in place (as Messages' own banner does) instead of queueing behind it. The card keeps
+  /// its id, so a draft, a recording or an open photo stays attached to it.
+  func merging(_ item: NotificationContent) -> NotificationQueue {
+    guard let shown = current, shown.supportsReply, item.supportsReply,
+      InboxConversation.key(for: shown) == InboxConversation.key(for: item)
+    else { return enqueued(item) }
+    var next = self
+    next.current = NotificationContent(
+      id: shown.id, bundleID: item.bundleID, appName: item.appName, title: item.title,
+      subtitle: item.subtitle, body: item.body, date: item.date)
+    return next
+  }
+
   /// Removes the current card and promotes the next.
   func dismissed() -> NotificationQueue {
     var next = self

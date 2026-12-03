@@ -19,6 +19,20 @@ final class NotificationHUDModel: ObservableObject {
   @Published private(set) var openConversation: InboxConversation.ID?
   /// Drafts, sending and the inline link panel for the card's reply bar.
   let replies: ReplyCoordinator
+  /// What a card shows once a reply went out: "You: …", or the voice message's player row.
+  @Published private(set) var sent: [UUID: SentReply] = [:]
+  /// Pictures found for Messages cards. Needs Full Disk Access, which Brim never asks for here:
+  /// without it this stays empty and no "Photo" chip shows.
+  @Published private(set) var attachments: [UUID: URL] = [:]
+  /// The card whose picture is open under it.
+  @Published private(set) var photoOpen: UUID?
+  /// The card's voice message recorder and the player for sent ones.
+  let voice: VoiceNoteRecorder
+  let player = VoiceNotePlayer()
+  /// Finds a card's picture; runs off the main thread. Injectable for tests.
+  var attachmentLookup: @Sendable (NotificationContent) -> URL? = { MessagesAttachmentLookup.find(for: $0) }
+  /// Looks again a little later: the banner can arrive before Messages has saved the picture.
+  static let attachmentRetries: [Double] = [0, 1.5, 4]
 
   typealias ReplyState = InlineReplyState
   var replyState: ReplyState { replies.state }
@@ -42,8 +56,11 @@ final class NotificationHUDModel: ObservableObject {
   private let settings: AppSettings
   private var replyWatch: AnyCancellable?
   private var heldByReply = false
+  private var voiceWatch: AnyCancellable?
+  /// The file picker of the "+" button is open: the card must stay.
+  private var pickingFile = false
   /// Replies on their way, by the notification they answer, so the thread shows them once sent.
-  private var outgoing: [UUID: (conversation: InboxConversation.ID, text: String)] = [:]
+  private var outgoing: [UUID: (conversation: InboxConversation.ID, reply: SentReply)] = [:]
 
   /// How the model checks and asks for Accessibility; injectable so tests never prompt.
   struct TrustAccess {
@@ -51,25 +68,36 @@ final class NotificationHUDModel: ObservableObject {
     var request: @MainActor () -> Void = { NotificationBannerObserver.requestTrust() }
   }
 
-  init(settings: AppSettings = .shared, replies: ReplyCoordinator? = nil, trust: TrustAccess = TrustAccess()) {
+  init(settings: AppSettings = .shared, replies: ReplyCoordinator? = nil, trust: TrustAccess = TrustAccess(),
+       voice: VoiceNoteRecorder? = nil) {
     self.settings = settings
     self.trust = trust
     self.replies = replies ?? ReplyCoordinator()
+    self.voice = voice ?? VoiceNoteRecorder()
     self.replies.onSent = { [weak self] id in self?.replySent(id) }
     replyWatch = self.replies.objectWillChange.sink { [weak self] _ in
+      self?.objectWillChange.send()
+      Task { @MainActor [weak self] in self?.syncReplyHold() }
+    }
+    // Only the recorder's state matters here; its 20 Hz levels redraw the recorder bar alone.
+    voiceWatch = self.voice.$state.removeDuplicates().dropFirst().sink { [weak self] _ in
       self?.objectWillChange.send()
       Task { @MainActor [weak self] in self?.syncReplyHold() }
     }
   }
 
   /// The island stays open (no hover collapse, no timeout) while this is true.
-  var holdsIslandOpen: Bool { current != nil && replies.holdsIslandOpen }
+  var holdsIslandOpen: Bool { current != nil && holdsCard }
+
+  /// Linking, sending, recording or picking a file holds the card.
+  private var holdsCard: Bool { replies.holdsIslandOpen || voice.state.isActive || pickingFile }
 
   /// Height of the open card below the notch, for the island's geometry.
   var cardBodyHeight: CGFloat {
-    NotificationCardMetrics.bodyHeight(
-      supportsReply: current?.supportsReply == true,
-      linking: current != nil && replies.linkingItemID == current?.id)
+    guard let current else { return NotificationCardMetrics.plain }
+    return NotificationCardMetrics.height(NotificationCardMetrics.Layout(
+      replyBar: current.supportsReply, linking: replies.linkingItemID == current.id,
+      attachmentChip: attachments[current.id] != nil, photoOpen: photoOpen == current.id, sent: sent[current.id]))
   }
 
   // MARK: Lifecycle
@@ -110,6 +138,7 @@ final class NotificationHUDModel: ObservableObject {
     pollTimer = nil
     dismissTask?.cancel()
     queue = queue.cleared()
+    clearBannerExtras()
   }
 
   private func startPolling() {
@@ -152,20 +181,70 @@ final class NotificationHUDModel: ObservableObject {
     else { return }
     var shown = content
     if !settings.notificationHUDShowBody { shown.body = "" }
-    let wasEmpty = queue.current == nil
-    queue = queue.enqueued(shown)
+    let before = queue
+    queue = queue.merging(shown)
     inbox = inbox.recording(shown)
     if let open = openConversation, open == InboxConversation.key(for: shown) { markRead(open) }
-    if wasEmpty { replies.resetState(); scheduleDismiss() }
+    // A new message in the chat on screen updated the card in place: it reads as fresh again.
+    let merged = before.current != nil && queue.current?.id == before.current?.id && queue.current != before.current
+    let target = merged ? (queue.current ?? shown) : shown
+    if merged {
+      sent[target.id] = nil
+      attachments[target.id] = nil
+      if photoOpen == target.id { photoOpen = nil }
+      scheduleDismiss()
+    }
+    if before.current == nil { replies.resetState(); scheduleDismiss() }
+    lookUpAttachment(for: target)
+  }
+
+  /// Looks for the picture of a Messages notification off the main thread, a few times while
+  /// Messages saves it. A result for a message the card no longer shows is dropped.
+  private func lookUpAttachment(for item: NotificationContent) {
+    guard item.bundleID == NotificationApps.messages else { return }
+    let lookup = attachmentLookup
+    Task { [weak self] in
+      for delay in Self.attachmentRetries {
+        if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
+        let found = await Task.detached(priority: .utility) { lookup(item) }.value
+        guard let self, self.isShowing(item) else { return }
+        if let found {
+          self.attachments[item.id] = found
+          return
+        }
+      }
+    }
+  }
+
+  /// The card for `item` (this exact message) is on screen or waiting.
+  private func isShowing(_ item: NotificationContent) -> Bool {
+    if let current = queue.current, current.id == item.id { return current.date == item.date }
+    return queue.pending.contains { $0.id == item.id }
   }
 
   // MARK: User actions
 
   func dismiss() {
-    if let id = queue.current?.id { replies.cardClosed(id) }
+    if let id = queue.current?.id {
+      replies.cardClosed(id)
+      sent[id] = nil
+      attachments[id] = nil
+    }
+    photoOpen = nil
+    if voice.state.isActive { voice.cancel() }
+    player.stop()
     queue = queue.dismissed()
     paused = false
     scheduleDismiss()
+  }
+
+  private func clearBannerExtras() {
+    sent = [:]
+    attachments = [:]
+    photoOpen = nil
+    outgoing = [:]
+    if voice.state.isActive { voice.cancel() }
+    player.stop()
   }
 
   func open(_ item: NotificationContent) {
@@ -183,8 +262,57 @@ final class NotificationHUDModel: ObservableObject {
 
   func reply(_ text: String, to item: NotificationContent) {
     guard item.supportsReply else { return }
-    outgoing[item.id] = (InboxConversation.key(for: item), text.trimmingCharacters(in: .whitespacesAndNewlines))
+    outgoing[item.id] = (InboxConversation.key(for: item), .text(text.trimmingCharacters(in: .whitespacesAndNewlines)))
     replies.send(text, to: item)
+  }
+
+  // MARK: Chat banner
+
+  func togglePhoto(_ item: NotificationContent) {
+    guard attachments[item.id] != nil else { return }
+    photoOpen = photoOpen == item.id ? nil : item.id
+  }
+
+  /// The expand button: the picture in the default viewer (Preview).
+  func openAttachment(_ item: NotificationContent) {
+    guard let url = attachments[item.id] else { return }
+    NSWorkspace.shared.open(url)
+  }
+
+  /// The voice message's send arrow (it stops a recording that is still running).
+  func sendVoice(to item: NotificationContent) {
+    guard item.replyChannel == .messages, let memo = voice.prepareToSend() else { return }
+    outgoing[item.id] = (InboxConversation.key(for: item), .audio(memo))
+    Task { [weak self] in
+      guard let self else { return }
+      let delivered = await self.replies.sendFile(memo.url, to: item)
+      if !delivered { self.outgoing[item.id] = nil }
+      self.voice.sendFinished(success: delivered)
+    }
+  }
+
+  /// The "+" button: pick a file and send it to the chat through Messages.
+  func attachFile(to item: NotificationContent) {
+    guard item.replyChannel == .messages, !replies.state.isBusy, !pickingFile else { return }
+    let panel = NSOpenPanel()
+    panel.canChooseFiles = true
+    panel.canChooseDirectories = false
+    panel.allowsMultipleSelection = false
+    panel.prompt = L10n.tr("Send")
+    pickingFile = true
+    syncReplyHold()
+    NSApp.activate(ignoringOtherApps: true)
+    panel.begin { [weak self] response in
+      let picked = response == .OK ? panel.url : nil
+      Task { @MainActor [weak self] in
+        guard let self else { return }
+        self.pickingFile = false
+        self.syncReplyHold()
+        guard let picked, self.queue.current?.id == item.id else { return }
+        self.outgoing[item.id] = (InboxConversation.key(for: item), .file(name: picked.lastPathComponent))
+        if await !self.replies.sendFile(picked, to: item) { self.outgoing[item.id] = nil }
+      }
+    }
   }
 
   func replyFieldFocused(_ item: NotificationContent) { replies.prepare(for: item) }
@@ -231,22 +359,22 @@ final class NotificationHUDModel: ObservableObject {
   }
 
   private func replySent(_ id: UUID) {
-    if let sent = outgoing.removeValue(forKey: id) {
-      inbox = inbox.recordingReply(sent.text, to: sent.conversation)
+    if let out = outgoing.removeValue(forKey: id) {
+      inbox = inbox.recordingReply(out.reply.line, to: out.conversation)
+      // The card now reads "You: …" (or shows the voice message) until it times out as usual.
+      if queue.current?.id == id { sent[id] = out.reply }
     }
     Task { [weak self] in
       try? await Task.sleep(for: .milliseconds(900))
       guard let self else { return }
-      // The open thread stays, ready for the next reply; a reply from the card closes the card.
-      if self.openConversation != nil { self.replies.resetState() }
-      guard self.queue.current?.id == id else { return }
-      self.dismiss()
+      // The open thread stays, ready for the next reply.
+      if self.openConversation != nil || self.queue.current?.id == id { self.replies.resetState() }
     }
   }
 
-  /// Linking or sending holds the card: no auto-dismiss until it is done.
+  /// Linking, sending, recording or picking a file holds the card: no auto-dismiss until it is done.
   private func syncReplyHold() {
-    let hold = replies.holdsIslandOpen
+    let hold = holdsCard
     guard hold != heldByReply else { return }
     heldByReply = hold
     hold ? dismissTask?.cancel() : scheduleDismiss()

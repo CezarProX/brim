@@ -69,6 +69,12 @@ struct NotificationInbox: Equatable, Sendable {
   private(set) var conversations: [InboxConversation] = []
 
   var unreadTotal: Int { conversations.reduce(0) { $0 + $1.unread } }
+
+  /// Unread messages in the chat `content` belongs to (0 when it is not in the inbox).
+  func unread(for content: NotificationContent) -> Int {
+    let key = InboxConversation.key(for: content)
+    return conversations.first { $0.id == key }?.unread ?? 0
+  }
   var isEmpty: Bool { conversations.isEmpty }
 
   /// Adds a chat notification on top. Anything without an inline reply or a sender is ignored.

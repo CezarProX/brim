@@ -62,7 +62,7 @@
     <key>NSFocusStatusUsageDescription</key>
     <string>Brim reads whether a Focus is on so the island can show a small Focus indicator.</string>
     <key>NSMicrophoneUsageDescription</key>
-    <string>Brim uses the microphone when you start local dictation, or to record your narration with a screen recording when you turn the microphone on.</string>
+    <string>Brim uses the microphone when you start local dictation, when you record a voice message to reply from the notch, or to record your narration with a screen recording when you turn the microphone on.</string>
     <key>NSSpeechRecognitionUsageDescription</key>
     <string>Brim converts your speech into text on this Mac when you start dictation.</string>
     <key>NSRemindersFullAccessUsageDescription</key>

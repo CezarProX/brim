@@ -8,12 +8,21 @@
 import Foundation
 
 enum MessagesReply {
-  /// Fixed source. Finds a one-to-one chat whose participant matches the notification title
-  /// (full name, name or handle); falls back to a buddy lookup. Group chats match by chat name.
-  static let scriptLines: [String] = [
+  /// Reads the arguments: recipient, payload and, for a file (voice message or picked file), the
+  /// word "file", which turns the payload path into a file reference Messages sends as an attachment.
+  static let preludeLines: [String] = [
     "on run argv",
     "set target to item 1 of argv",
     "set theText to item 2 of argv",
+    "set payload to theText",
+    "if (count of argv) > 2 then",
+    "if item 3 of argv is \"file\" then set payload to POSIX file theText",
+    "end if",
+  ]
+
+  /// Fixed source. Finds a one-to-one chat whose participant matches the notification title
+  /// (full name, name or handle); falls back to a buddy lookup. Group chats match by chat name.
+  static let scriptLines: [String] = preludeLines + [
     "tell application \"Messages\"",
     "repeat with c in chats",
     "set hit to false",
@@ -26,7 +35,7 @@ enum MessagesReply {
     "end if",
     "end try",
     "if hit then",
-    "send theText to c",
+    "send payload to c",
     "return \"sent\"",
     "end if",
     "end repeat",
@@ -38,6 +47,23 @@ enum MessagesReply {
   /// Full osascript argument vector. `--` stops option parsing so text starting with `-` is data.
   static func arguments(recipient: String, text: String, lines: [String] = scriptLines) -> [String] {
     lines.flatMap { ["-e", $0] } + ["--", recipient, text]
+  }
+
+  /// The same vector for an attachment: the path travels as data, followed by the "file" flag.
+  static func arguments(recipient: String, file: URL, lines: [String] = scriptLines) -> [String] {
+    lines.flatMap { ["-e", $0] } + ["--", recipient, file.path, "file"]
+  }
+
+  /// Sends a file (a voice message or a picked file) the same way as a text. Runs on a background
+  /// queue; completion is delivered on the main queue.
+  static func send(file: URL, to recipient: String, completion: @escaping (Result<Void, Failure>) -> Void) {
+    guard !recipient.isEmpty, FileManager.default.isReadableFile(atPath: file.path) else {
+      return completion(.failure(.empty))
+    }
+    DispatchQueue.global(qos: .userInitiated).async {
+      let result = run(arguments: arguments(recipient: recipient, file: file))
+      DispatchQueue.main.async { completion(result) }
+    }
   }
 
   enum Failure: Error, Equatable { case empty, scriptFailed(String), timedOut }

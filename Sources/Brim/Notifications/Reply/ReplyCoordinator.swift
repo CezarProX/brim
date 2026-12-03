@@ -74,6 +74,18 @@ final class ReplyCoordinator: ObservableObject {
     Task { await deliver(trimmed, to: item, afterLink: false) }
   }
 
+  /// Sends a voice message or a picked file. Only Messages can carry one (WhatsApp and Telegram
+  /// replies type into a web page); returns whether it went out.
+  @discardableResult
+  func sendFile(_ file: URL, to item: NotificationContent) async -> Bool {
+    guard item.replyChannel == .messages, !state.isBusy, linker == nil else { return false }
+    state = .sending
+    let result = await messages.sendFile(file, to: item)
+    finish(result, item)
+    if case .success = result { return true }
+    return false
+  }
+
   /// Esc or the close button: hide the panel, keep the draft.
   func cancelLink() {
     linker?.stop()
