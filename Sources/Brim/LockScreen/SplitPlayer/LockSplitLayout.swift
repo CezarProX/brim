@@ -49,7 +49,8 @@ struct LockSplitLayout: Equatable {
                         height: max(0, toggle.minY - 12 - lyricsTop))
 
         let clockHeight = min(artWidth * 0.34, height * 0.3)
-        depthClock = CGRect(x: 0, y: height * 0.12, width: artWidth, height: clockHeight)
+        // Inside the part of the cover that is not faded into the right column, with room for the drift.
+        depthClock = CGRect(x: artWidth * 0.05, y: height * 0.12, width: artWidth * 0.72, height: clockHeight)
     }
 
     /// Whether `frame` stays inside the scene.

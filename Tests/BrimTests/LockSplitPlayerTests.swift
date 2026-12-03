@@ -28,6 +28,13 @@ struct LockSplitLayoutTests {
     #expect(layout.controls.maxY <= layout.outputButton.minY)
   }
 
+  @Test(arguments: sizes) func theDepthClockStaysInsideTheUnfadedCover(size: CGSize) {
+    let layout = LockSplitLayout(size: size)
+    // The cover fades into the right column over its last fifth; the drift needs a margin too.
+    #expect(layout.depthClock.minX >= layout.artwork.width * 0.04)
+    #expect(layout.depthClock.maxX <= layout.artwork.width * 0.8)
+  }
+
   @Test func theActiveLyricLineRestsInTheUpperThird() {
     #expect(LockSplitLayout.lyricsAnchor <= 1.0 / 3)
     #expect(LockSplitLayout.lyricsAnchor > 0.1)

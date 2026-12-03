@@ -7,7 +7,8 @@ import SwiftUI
 /// (documented, public) gives the album's page, and that page ships the cover's HLS playlist
 /// (`motionDetailSquare`) in its server data. Only albums that have motion art carry it, and the
 /// page layout is not a contract, so every step fails quietly into the Ken Burns drift.
-/// Only the album and artist names are sent, and only while the lock-screen player is open.
+/// Sent to Apple: the artist and the album name, or the song title when the player gives no album, and
+/// only while the lock-screen player is open.
 enum MotionArtParsing {
     static let pageHosts: Set<String> = ["music.apple.com"]
     static let videoHostSuffix = ".apple.com"

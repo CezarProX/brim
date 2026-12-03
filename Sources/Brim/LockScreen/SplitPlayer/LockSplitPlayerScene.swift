@@ -51,8 +51,6 @@ struct LockSplitPlayerScene: View {
     /// The song and whether its cover is there yet: YouTube Music's cover often arrives after the title
     /// (or drops out of one poll), and the cut-out and backdrop must be made when it shows up.
     private var artKey: String { track.songKey + (track.artwork == nil ? "·" : "#") }
-    /// A read that came back empty or failed asks again, so a queue that was not on screen yet fills in.
-    private let queueRetry = Timer.publish(every: 5, on: .main, in: .common).autoconnect()
     private var accent: Color { ArtworkTint.color(for: track.artwork) ?? .pink }
     private var hasQueue: Bool { QueueCapability.supportsQueue(track.snapshot.source) && !queue.items.isEmpty }
     private var hasLyrics: Bool {
@@ -91,7 +89,14 @@ struct LockSplitPlayerScene: View {
             prepare()
         }
         .onChange(of: artKey) { _, _ in if clockDepthEnabled { depth.prepare(image: track.artwork, key: artKey) } }
-        .onReceive(queueRetry) { _ in queue.refresh(for: track) }
+        // A read that came back empty or failed asks again, so a queue that was not on screen yet fills in.
+        // A task, not a timer stored in the view: the view is rebuilt on every playback sample.
+        .task(id: track.songKey) {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(5))
+                queue.refresh(for: track)
+            }
+        }
         .task(id: artKey) { if let made = LockBackdrop.make(from: track.artwork) { backdrop = made } }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: panel)
     }
@@ -283,10 +288,10 @@ struct LockSplitArtwork: View {
 
     var body: some View {
         ZStack {
+            // The still cover stays underneath: a stream that is slow or fails leaves the cover, not a hole.
+            still.kenBurns(active: layers.drift && !layers.video && track.isPlaying && track.artwork != nil, seed: track.songKey)
             if layers.video, let videoURL {
-                LoopingVideoView(url: videoURL, playing: track.isPlaying)
-            } else {
-                still.kenBurns(active: layers.drift && track.isPlaying && track.artwork != nil, seed: track.songKey)
+                LoopingVideoView(url: videoURL, playing: track.isPlaying).id(videoURL)
             }
         }
         .frame(width: layout.artwork.width, height: layout.artwork.height)
@@ -314,10 +319,12 @@ struct LockSplitArtwork: View {
     }
 
     private var depthClock: some View {
-        TimelineView(.everyMinute) { context in
-            Text((now ?? context.date).formatted(.dateTime.hour().minute()))
-                .font(.system(size: layout.depthClock.height * 0.95, weight: .heavy, design: .rounded))
-                .monospacedDigit().lineLimit(1).minimumScaleFactor(0.4)
+        // Five heavy digits and a colon are about 2.8 em wide; size from the box so nothing is cut.
+        let size = min(layout.depthClock.height * 0.95, layout.depthClock.width / 3.0)
+        return TimelineView(.everyMinute) { context in
+            Text((now ?? context.date).formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute()))
+                .font(.system(size: size, weight: .heavy, design: .rounded))
+                .monospacedDigit().lineLimit(1).fixedSize()
                 .foregroundStyle(.white.opacity(0.9))
                 .frame(width: layout.depthClock.width, height: layout.depthClock.height)
         }
