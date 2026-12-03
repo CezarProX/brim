@@ -268,6 +268,28 @@ struct AnnotationTextToolTests {
         #expect(host.session.document.annotations.isEmpty && !host.session.canUndo)
     }
 
+    /// Real key events, through AppKit's key bindings: the same `insertNewline:` arrives for Return
+    /// and Shift+Return, so the line break has to be decided from the event.
+    @Test func realShiftReturnKeyAddsALineAndPlainReturnFinishes() throws {
+        let host = makeHost()
+        host.canvas.handleTextToolMouseDown(at: CGPoint(x: 30, y: 120))
+        try type("one", into: host)
+        let view = try #require(host.canvas.textView)
+        func returnKey(_ flags: NSEvent.ModifierFlags) -> NSEvent {
+            NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
+                             windowNumber: view.window?.windowNumber ?? 0, context: nil, characters: "\r",
+                             charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36)!
+        }
+        view.keyDown(with: returnKey(.shift))
+        try type("two", into: host)
+        view.keyDown(with: returnKey(.option))
+        try type("three", into: host)
+        #expect(view.string == "one\ntwo\nthree" && host.session.isEditingText)
+        view.keyDown(with: returnKey([]))
+        #expect(!host.session.isEditingText)
+        #expect(host.session.document.annotations.map(\.text) == ["one\ntwo\nthree"])
+    }
+
     @Test func escapeFinishesAndEmptyTextLeavesNothing() throws {
         let host = makeHost()
         host.canvas.handleTextToolMouseDown(at: CGPoint(x: 30, y: 120))

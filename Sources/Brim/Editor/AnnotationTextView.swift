@@ -54,6 +54,23 @@ final class AnnotationTextView: NSTextView {
         onFinish?()
     }
 
+    /// Shift+Return and Option+Return add a line. Decided from the key event itself: AppKit's
+    /// standard key bindings send the same `insertNewline:` for Return and Shift+Return, so
+    /// `doCommand(by:)` alone cannot tell them apart.
+    override func keyDown(with event: NSEvent) {
+        if Self.isLineBreakKey(event) {
+            insertText("\n", replacementRange: selectedRange())
+            return
+        }
+        super.keyDown(with: event)
+    }
+
+    static func isLineBreakKey(_ event: NSEvent) -> Bool {
+        let returnKeyCodes: Set<UInt16> = [36, 76]
+        let flags = event.modifierFlags.intersection([.shift, .option, .command, .control])
+        return returnKeyCodes.contains(event.keyCode) && !flags.isEmpty && flags.isSubset(of: [.shift, .option])
+    }
+
     /// Return finishes; Shift+Return / Option+Return insert a line break.
     override func doCommand(by selector: Selector) {
         switch selector {

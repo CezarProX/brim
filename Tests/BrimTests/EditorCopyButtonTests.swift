@@ -84,12 +84,15 @@ struct EditorCopyButtonTests {
         defer { window.close() }
         let canvas = controller.model.canvasHost.canvas
         canvas.frame = CGRect(x: 0, y: 0, width: 300, height: 200)
+        // Offscreen, SwiftUI never lays the canvas host into the window; without a window the
+        // inline editor cannot become first responder and AppKit ends the edit on the first key.
+        if canvas.window == nil { window.contentView?.addSubview(controller.model.canvasHost) }
         let session = controller.model.session
         session.currentTool = .text
         canvas.handleTextToolMouseDown(at: CGPoint(x: 40, y: 100))
         #expect(session.isEditingText)
-        let field = try #require(canvas.subviews.compactMap { $0 as? NSTextField }.first)
-        field.stringValue = "hello"
+        let editor = try #require(canvas.textView)
+        editor.insertText("hello", replacementRange: editor.selectedRange())
         #expect(!session.document.annotations.contains { $0.text == "hello" })
 
         _ = controller.model.renderedImage()
