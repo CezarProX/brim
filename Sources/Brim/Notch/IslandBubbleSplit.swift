@@ -20,6 +20,8 @@ struct IslandBubbleSplit: ViewModifier, Animatable {
   var merging = false
   /// Nil draws no bridge (the open card, whose glass a black neck would cut across).
   var bridge: IslandBubbleBridge?
+  /// False when the slot holds no bubble: the disc that hides a merging glyph must not draw alone.
+  var coversGlyph = true
 
   var animatableData: CGFloat {
     get { progress }
@@ -34,7 +36,7 @@ struct IslandBubbleSplit: ViewModifier, Animatable {
     // One fixed structure for every value of progress (no branches on it).
     content
       // The glyph leaves before a merge moves: a black disc over it, the bubble's own colour.
-      .overlay(Circle().fill(.black).opacity(1 - IslandMorphTiming.bubbleGlyphOpacity(progress, merging: merging)))
+      .overlay(Circle().fill(.black).opacity(coversGlyph ? 1 - IslandMorphTiming.bubbleGlyphOpacity(progress, merging: merging) : 0))
       .scaleEffect(scale, anchor: side == .trailing ? .leading : .trailing)
       .offset(x: -direction * shift)
       // No opacity here: the bubble sits behind the shell, which hides it when tucked under. Opacity
@@ -90,72 +92,79 @@ struct IslandBubbleNeck: Shape {
   }
 }
 
-/// One side's bubble slot. When its activity changes hands, the old bubble merges into the island
-/// and the new one pinches off it on one spring, the merge finishing before the split starts.
-/// The slot stays mounted and drives `IslandBubbleSplit` with a value it animates itself: driven
-/// through an insert/remove transition instead, the bubble's content was tweened between the two
-/// end states while only the drawing added inside the modifier followed the windows.
+/// One side's bubble slot, always mounted. A bubble arriving pinches off the island; one leaving
+/// merges back under it; one changing hands does both, the merge finishing before the split starts.
+/// Both run on one keyframe clock per change (the shell's open spring), evaluated every frame.
+/// Driven through insert/remove transitions instead, the bubble's content was tweened between the
+/// end states while only the drawing added inside the modifier followed the windows, and a bubble
+/// inserted or removed in the same update as its state never played its animation at all.
 struct IslandBubbleSlot<Bubble: View>: View {
-  let activity: IslandActivity
+  /// What this side shows now; nil when it has no bubble (or the open card swallowed it).
+  let activity: IslandActivity?
   let side: IslandBubbleSide
   let travel: CGFloat
   let bridge: IslandBubbleBridge?
-  let animation: Animation?
+  /// The spring a change plays on; nil (Reduce Motion) cuts over.
+  let spring: NotchMotion.Spring?
+  var speedScale: Double = AppSettings.shared.shellAnimationSpeed.durationScale
   @ViewBuilder let bubble: (IslandActivity) -> Bubble
 
   @State private var leaving: IslandActivity?
-  /// 0 when a swap starts, 1 once the new bubble rests.
-  @State private var swap: CGFloat = 1
-  @State private var swapID = 0
+  /// What the slot draws: `activity`, one run-loop turn behind on a change, so a new bubble first
+  /// appears with its keyframes already running (tucked under the island) instead of at rest.
+  @State private var displayed: IslandActivity?
+  @State private var change = 0
+
+  /// Long enough for the spring to settle; the leaving bubble is dropped after it.
+  private var duration: Double { 0.7 * speedScale }
 
   var body: some View {
     ZStack {
-      if let leaving {
-        bubble(leaving)
-          .id(leaving)
-          .transition(.identity)
-          .modifier(IslandBubbleSplit(progress: 1 - swap, side: side, travel: travel, merging: true, bridge: bridge))
-          .allowsHitTesting(false)
-          .accessibilityHidden(true)
-          .transition(.identity)
+      // Never empty: a keyframe animator over empty content is not running when the bubble and the
+      // trigger arrive in the same update, and the merge never played.
+      ZStack {
+        Color.clear
+        if let leaving { bubble(leaving).id(leaving).transition(.identity) }
       }
-      // Its own identity per activity, swapped without a transition: otherwise the old glyph's
-      // content cross-faded into the new one over the whole spring, leaving the bubble see-through.
-      bubble(activity)
-        .id(activity)
-        .transition(.identity)
-        .modifier(IslandBubbleSplit(progress: swap, side: side, travel: travel, bridge: bridge))
+      .keyframeAnimator(initialValue: CGFloat(1), trigger: change) { content, value in
+        content.modifier(IslandBubbleSplit(progress: 1 - value, side: side, travel: travel, merging: true, bridge: bridge,
+                                           coversGlyph: leaving != nil))
+      } keyframes: { _ in keyframes }
+      .allowsHitTesting(false)
+      .accessibilityHidden(true)
+      ZStack {
+        Color.clear
+        // Its own identity per activity, swapped without a transition: otherwise the old glyph's
+        // content cross-faded into the new one over the whole spring, leaving the bubble see-through.
+        if let displayed { bubble(displayed).id(displayed).transition(.identity) }
+      }
+      .keyframeAnimator(initialValue: CGFloat(1), trigger: change) { content, value in
+        content.modifier(IslandBubbleSplit(progress: value, side: side, travel: travel, bridge: bridge))
+      } keyframes: { _ in keyframes }
     }
-    .onChange(of: activity) { old, _ in
-      guard let animation else {
+    .onChange(of: activity, initial: true) { old, new in
+      guard spring != nil, old != new else {
         leaving = nil
+        displayed = new
         return
       }
-      swapID += 1
-      let id = swapID
       leaving = old
-      swap = 0
-      // Next turn of the run loop, so the start state is on screen before the spring runs from it.
+      change += 1
+      let id = change
       Task { @MainActor in
-        guard id == swapID else { return }
-        withAnimation(animation, completionCriteria: .logicallyComplete) { swap = 1 } completion: {
-          if id == swapID { leaving = nil }
-        }
+        guard id == change else { return }
+        displayed = new
+        try? await Task.sleep(for: .seconds(duration))
+        if id == change { leaving = nil }
       }
     }
+  }
+
+  @KeyframesBuilder<CGFloat> private var keyframes: some Keyframes<CGFloat> {
+    let shell = spring ?? NotchMotion.Spring.open
+    MoveKeyframe(0)
+    SpringKeyframe(1, duration: duration,
+                   spring: SwiftUI.Spring(response: shell.response * speedScale, dampingRatio: shell.damping))
   }
 }
 
-extension AnyTransition {
-  /// A bubble arriving or leaving outright (no activity in its slot before or after).
-  static func islandBubble(_ side: IslandBubbleSide, travel: CGFloat, reduceMotion: Bool,
-                           bridge: IslandBubbleBridge? = nil) -> AnyTransition {
-    if reduceMotion { return .opacity }
-    return .asymmetric(
-      insertion: .modifier(active: IslandBubbleSplit(progress: 0, side: side, travel: travel, bridge: bridge),
-                           identity: IslandBubbleSplit(progress: 1, side: side, travel: travel, bridge: bridge)),
-      removal: .modifier(
-        active: IslandBubbleSplit(progress: 0, side: side, travel: travel, merging: true, bridge: bridge),
-        identity: IslandBubbleSplit(progress: 1, side: side, travel: travel, merging: true, bridge: bridge)))
-  }
-}

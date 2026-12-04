@@ -19,6 +19,7 @@ extension NotchPresentation {
       hideContent()
       return
     }
+    if !contentMounted { contentMounted = true }
     guard !contentRevealed, contentReveal == nil else { return }
     guard animated else {
       contentRevealed = true
@@ -34,15 +35,43 @@ extension NotchPresentation {
     }
   }
 
-  /// Hides the open card's content at once, in a transaction of its own, before a close. Hidden inside
-  /// the close's animation, AppKit-hosted content stayed for that whole spring, unclipped, as a dark
-  /// slab under the shrinking shell.
+  /// Takes the open card's content down at once, in a transaction of its own, before a close. Hidden
+  /// or removed inside the close's animation, AppKit-hosted content (scroll views, the cards' glass)
+  /// ignored the opacity and stayed for that whole spring: a dark slab, or with the glass kept
+  /// through the close, a lighter panel inside the shrinking shell. Unmounted here it goes at once.
   func hideContent() {
     contentReveal?.cancel()
     contentReveal = nil
-    guard contentRevealed else { return }
+    pageReveal?.cancel()
+    pageReveal = nil
+    guard contentRevealed || contentMounted || pageHidden else { return }
     var transaction = Transaction()
     transaction.disablesAnimations = true
-    withTransaction(transaction) { contentRevealed = false }
+    withTransaction(transaction) {
+      contentRevealed = false
+      contentMounted = false
+      pageHidden = false
+    }
+  }
+
+  /// The open island changed what it shows (another page, widget or activity card): the content
+  /// hides at once and is revealed when the layout spring that resizes the shell reaches the arrival
+  /// window. Pages built on scroll views or animated drawings (Clipboard, Tray, the Home shelf, the
+  /// waveforms) take their opacity from the transaction they change in, so a window on that spring's
+  /// progress showed them at once, cropped by the shell still resizing.
+  func followPageChange(reduceMotion: Bool,
+                        speedScale: Double = AppSettings.shared.shellAnimationSpeed.durationScale) {
+    guard isExpanded, contentMounted, !reduceMotion else { return }
+    pageReveal?.cancel()
+    var transaction = Transaction()
+    transaction.disablesAnimations = true
+    withTransaction(transaction) { pageHidden = true }
+    let delay = IslandMorphTiming.pageArrivalDelay(speedScale: speedScale)
+    pageReveal = Task { @MainActor [weak self] in
+      try? await Task.sleep(for: .seconds(delay))
+      guard let self, !Task.isCancelled else { return }
+      self.pageReveal = nil
+      withAnimation(.easeOut(duration: IslandMorphTiming.arrivalFade)) { self.pageHidden = false }
+    }
   }
 }

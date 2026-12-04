@@ -16,6 +16,13 @@ enum IslandMorphTiming {
   static let maxBlur: CGFloat = 8
   /// The open card's content blurring in once mounted: the reference takes about three frames.
   static let arrivalFade: Double = 0.08
+  /// Compact content as a close regrows from the bare pill: the reference shows it soft at ~60% of
+  /// the regrow and sharp by ~97%.
+  static let regrowArrival: ClosedRange<CGFloat> = 0.6...0.97
+  /// How much of the shell spring the black over the glass takes: it leaves in the open's first
+  /// quarter and closes over the glass in the close's last quarter, so the island stays glass while
+  /// it shrinks, as in the reference.
+  static let glassShows: ClosedRange<CGFloat> = 0...0.25
   static let hiddenScale: CGFloat = 0.96
 
   /// A merging bubble (its transition running 1 -> 0) is under the island once progress drops to here.
@@ -70,6 +77,12 @@ enum IslandMorphTiming {
   /// When the open card mounts its content: the open spring reaching the arrival window, scaled by
   /// the speed preset. Content hosted in AppKit (scroll views) takes its opacity from the
   /// transaction it was inserted in, not frame by frame, so it is inserted then rather than windowed.
+  /// When content revealed after a page change shows: the layout spring (`NotchMotion.layout`,
+  /// response 0.5, damping 0.75) reaching the arrival window.
+  static func pageArrivalDelay(speedScale: Double) -> Double {
+    (time(toReach: arrival.lowerBound, response: 0.5, damping: 0.75) ?? 0) * speedScale
+  }
+
   static func arrivalDelay(speedScale: Double) -> Double {
     let open = NotchMotion.Spring.open
     return (time(toReach: arrival.lowerBound, response: open.response, damping: open.damping) ?? 0) * speedScale
@@ -105,6 +118,8 @@ struct MorphContentKey: Hashable {
   let page: IslandPage
   /// The activity card Home draws instead of the widget shelf; nil for the shelf and other pages.
   let activity: IslandActivity?
+  /// The widget open on the Widgets page (nil for its grid and other pages).
+  var widget: IslandWidgetTile? = nil
 
   /// The card Home draws for `selected` when it is not showing the shelf (mirrors `homePage`):
   /// the song has no card there, and a timer only while one runs.

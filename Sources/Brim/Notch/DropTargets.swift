@@ -199,20 +199,33 @@ enum FileDropActions {
 
 /// A single drop tile: glyph over label, lit while a drag hovers it.
 struct DropTargetTile: View {
-  let target: DropTarget
+  let title: String
+  let symbol: String
   var large = false
   /// The shake panel's bigger, darker tiles (the floating quick actions).
   var floating = false
   let receive: ([URL]) -> Void
+
+  init(target: DropTarget, large: Bool = false, floating: Bool = false, receive: @escaping ([URL]) -> Void) {
+    self.init(title: target.title, symbol: target.symbol, large: large, floating: floating, receive: receive)
+  }
+
+  init(title: String, symbol: String, large: Bool = false, floating: Bool = false, receive: @escaping ([URL]) -> Void) {
+    self.title = title
+    self.symbol = symbol
+    self.large = large
+    self.floating = floating
+    self.receive = receive
+  }
   @State private var targeted = false
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
     VStack(spacing: floating ? 12 : large ? 8 : 5) {
-      Image(systemName: target.symbol).font(.system(size: floating ? 30 : large ? 22 : 16, weight: floating ? .regular : .semibold))
+      Image(systemName: symbol).font(.system(size: floating ? 30 : large ? 22 : 16, weight: floating ? .regular : .semibold))
         .symbolEffect(.bounce, value: targeted)
         .frame(height: floating ? 36 : large ? 28 : 20)
-      Text(target.title)
+      Text(title)
         .font(floating ? .system(size: 16, weight: .semibold) : large ? IslandFont.label.weight(.semibold) : IslandFont.caption.weight(.semibold))
     }
     .foregroundStyle(targeted || floating ? Color.white.opacity(floating && !targeted ? 0.88 : 1) : IslandInk.secondary)
@@ -228,7 +241,7 @@ struct DropTargetTile: View {
     .onDrop(of: FileDropLoader.types, isTargeted: $targeted) { providers in
       FileDropLoader.load(providers) { urls in receive(urls) }
     }
-    .accessibilityLabel(target.title)
+    .accessibilityLabel(title)
   }
 }
 
@@ -239,6 +252,8 @@ struct QuickActionTilesRow: View {
   /// Called with the files when they land on Transform.
   let transform: ([URL]) -> Void
   var columns: Int?
+  /// An app is being dragged: an Uninstall tile hands it to the Cleaner's leftovers review.
+  var uninstall = false
   @State private var targets = AppSettings.shared.quickActionTargets
 
   var body: some View {
@@ -262,6 +277,12 @@ struct QuickActionTilesRow: View {
     ForEach(targets) { target in
       DropTargetTile(target: target, large: true) { urls in
         FileDropActions.perform(target, urls, transform: transform)
+      }
+      .frame(height: columns == nil ? nil : 96)
+    }
+    if uninstall {
+      DropTargetTile(title: "Uninstall", symbol: "trash.circle.fill", large: true) { urls in
+        CleanerController.shared.queueUninstall(urls)
       }
       .frame(height: columns == nil ? nil : 96)
     }

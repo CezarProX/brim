@@ -39,7 +39,8 @@ struct IslandMotionFilmTests {
   /// The reference films' backdrop: saturated blue with a pale dot pattern, so the glass's tint,
   /// blur and refraction all show.
   private static func backdropImage(_ size: CGSize) -> NSImage {
-    NSImage(size: size, flipped: true) { rect in
+    if ProcessInfo.processInfo.environment["QS_MOTION_BACKDROP"] == "text" { return textBackdrop(size) }
+    return NSImage(size: size, flipped: true) { rect in
       (ProcessInfo.processInfo.environment["QS_MOTION_BACKDROP"] == "white"
         ? NSColor.white : NSColor(red: 0.07, green: 0.04, blue: 0.82, alpha: 1)).setFill()
       rect.fill()
@@ -56,6 +57,23 @@ struct IslandMotionFilmTests {
           x += 5
         }
         y += 5
+      }
+      return true
+    }
+  }
+
+  /// A busy, high-contrast page of text, like a document or a web page behind the island.
+  private static func textBackdrop(_ size: CGSize) -> NSImage {
+    NSImage(size: size, flipped: true) { rect in
+      NSColor.white.setFill()
+      rect.fill()
+      let words = "The quick brown fox jumps over the lazy dog while Brim keeps the island readable. "
+      let attributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 15, weight: .medium),
+                                                       .foregroundColor: NSColor.black]
+      var y: CGFloat = 4
+      while y < rect.height {
+        (String(repeating: words, count: 8) as NSString).draw(at: CGPoint(x: -CGFloat(Int(y) % 40), y: y), withAttributes: attributes)
+        y += 19
       }
       return true
     }
@@ -88,7 +106,9 @@ struct IslandMotionFilmTests {
     await music.refreshNow()
     let timer = NativeTimerActivity(id: "fixture", title: "Focus", duration: 30 * 60,
                                     endDate: Date().addingTimeInterval(24 * 60 + 10), pausedRemaining: nil)
-    let timers = NativeTimerModel(probe: { timer })
+    // The timer can end and start again, for the bubble leaving and arriving outright.
+    let timerLive = TimerSwitch()
+    let timers = NativeTimerModel(probe: { timerLive.on ? timer : nil })
     await timers.refreshNow()
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }
@@ -99,7 +119,8 @@ struct IslandMotionFilmTests {
       notifications: NotificationHUDModel(settings: settings()),
       glances: IslandGlanceModel(settings: settings()),
       // Glass as set on the development Mac (level 1, untinted, clarity 0.59).
-      theme: IslandTheme(surface: style, glassLevel: 1, tinted: false, clarity: 0.59),
+      theme: IslandTheme(surface: style, glassLevel: 1, tinted: false,
+                         clarity: Double(env["QS_MOTION_CLARITY"] ?? "") ?? 0.59),
       playingNext: PlayingNextModel(read: { _ in "" }, perform: { _ in "" }, fetchArtwork: { _ in nil }))
 
     let frame = geometry.hostingFrame
@@ -133,7 +154,7 @@ struct IslandMotionFilmTests {
     let rect = CGRect(x: frame.midX - width / 2, y: primaryHeight - frame.maxY, width: width, height: height)
     let backdropID = UInt32(backdrop.windowNumber)
 
-    func film(_ name: String, seconds: Double = 0.9, _ trigger: () -> Void) async throws {
+    func film(_ name: String, seconds: Double = 0.9, _ trigger: () async -> Void) async throws {
       let folder = output.appendingPathComponent(name)
       try? FileManager.default.removeItem(at: folder)
       try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -146,7 +167,7 @@ struct IslandMotionFilmTests {
       }
       grab(-0.001)
       let start = Date()
-      trigger()
+      await trigger()
       while Date().timeIntervalSince(start) < seconds {
         try await Task.sleep(for: .milliseconds(2))
         grab(Date().timeIntervalSince(start))
@@ -163,6 +184,7 @@ struct IslandMotionFilmTests {
       presentation.followExpansion(expanded, animated: true)
       withAnimation(NotchMotion.expansion(expanded, reduceMotion: false)) {
         presentation.isExpanded = expanded
+        presentation.beginExpansionPhase(expanded, animated: true)
         presentation.refreshBubbles()
       }
     }
@@ -203,5 +225,59 @@ struct IslandMotionFilmTests {
     try await film("closed-swap", seconds: 1.1) {
       withAnimation(NotchMotion.layout(reduceMotion: false)) { presentation.lead(with: .timer) }
     }
+    try await Task.sleep(for: .seconds(0.6))
+    withAnimation(NotchMotion.layout(reduceMotion: false)) { presentation.lead(with: .music) }
+    try await Task.sleep(for: .seconds(1))
+    // A bubble leaving outright (its timer ends), then arriving outright (a timer starts), as the
+    // model publishes them: no animation of the caller's.
+    try await film("bubble-leave", seconds: 1) {
+      timerLive.on = false
+      await timers.refreshNow()
+    }
+    try await Task.sleep(for: .seconds(0.5))
+    try await film("bubble-arrive", seconds: 1) {
+      timerLive.on = true
+      await timers.refreshNow()
+    }
+    try await Task.sleep(for: .seconds(0.6))
+    // Interrupted: the pointer leaves 120 ms into an open, and comes back mid-collapse.
+    try await film("interrupt-close-in-open", seconds: 1.4) {
+      setExpanded(true)
+      // Not awaited here: the grab loop keeps filming while the interruption waits.
+      Task { @MainActor in
+        try? await Task.sleep(for: .milliseconds(120))
+        setExpanded(false)
+      }
+    }
+    try await Task.sleep(for: .seconds(0.6))
+    setExpanded(true)
+    try await Task.sleep(for: .seconds(1.2))
+    try await film("interrupt-reopen-in-collapse", seconds: 1.2) {
+      setExpanded(false)
+      Task { @MainActor in
+        try? await Task.sleep(for: .milliseconds(140))
+        setExpanded(true)
+      }
+    }
+    try await Task.sleep(for: .seconds(0.4))
+    // A page with a scroll view: Home to Clipboard.
+    try await film("page-clipboard", seconds: 1) {
+      withAnimation(NotchMotion.layout(reduceMotion: false)) { presentation.navigate(to: .showing(.clipboard)) }
+    }
+    try await film("page-home", seconds: 1) {
+      withAnimation(NotchMotion.layout(reduceMotion: false)) { presentation.navigate(to: .showing(.home)) }
+    }
+    setExpanded(false)
+    try await Task.sleep(for: .seconds(1))
+  }
+}
+
+/// A flag the timer fixture's probe reads from any thread.
+private final class TimerSwitch: @unchecked Sendable {
+  private let lock = NSLock()
+  private var value = true
+  var on: Bool {
+    get { lock.withLock { value } }
+    set { lock.withLock { value = newValue } }
   }
 }

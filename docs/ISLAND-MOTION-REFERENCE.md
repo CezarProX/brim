@@ -146,3 +146,25 @@ untinted, clarity 0.59):
 | Brim after, Liquid Glass style | (16, 14, 77) over (17, 11, 201) |
 | Brim before, Dynamic Glass (lower band) | (92–98, 92–98, 93–99): neutral grey, no blue |
 | Brim after, Dynamic Glass (lower band) | (18–39, 17–37, 67–79): the blue darkened |
+
+## Round two (measured on film, pill, black surface)
+
+| | reference | Brim round 2 |
+|---|---|---|
+| close, collapse | 13 f to a bare 64 px pill (47% of compact) | frames 3–15 to a bare 166 px pill (51% of compact) |
+| close, regrow | 14 f back to compact, content blurring in | frames 16–28, compact content in over the regrow's second half |
+| bubbles after a close | split from the formed pill | held through the close, pinch off at frames 29–37 |
+| glass during the close | stays glass | stays glass (the black closes over it only in the close's last quarter); no rectangle on pill or notch |
+| opening with bubbles | absorbed by the growing shell by frame 8 | absorbed by frame 6 |
+| bubble arrive / leave / swap | split ~11 f / merge ~9 f | one keyframe clock on the open spring per change; arrive ~10 f, leave ~8 f |
+| page change (open) | new rows fade in at ~50% of the resize | page hidden, revealed when the layout spring reaches 86% |
+
+Glass: at rest the island is Liquid Glass (NSGlassEffectView, outside the clip, masked to the
+outline) under the veil: filmed over a page of text it blurs what is behind so the card's text does
+not compete, and over the blue it keeps the colour, (18, 17, 67) against the reference's (12, 13, 77).
+While the shell moves, the material is down and the veil alone tints the wallpaper: the window
+server's blur region lags a moving mask by several frames, and on film that showed as a blurred
+panel of the wrong size inside the opening and closing shell (the visible-rectangle class of bug).
+The material fades in with the content and goes at once when a close starts. Edge refraction and a
+stronger rim are not added: SwiftUI cannot sample the desktop behind the window, and the existing
+0.75 pt rim was left as is.

@@ -41,6 +41,8 @@ final class NotchPresentation: ObservableObject {
     @Published var openedFromClipboard = false
     /// Files are being dragged near the notch: show Keep, AirDrop and Convert.
     @Published var isShowingDropTargets = false
+    /// The drag carries an app: the drop tiles add Uninstall (see IslandDragRouting).
+    @Published var dropOffersUninstall = false
     /// Files dropped on Convert, waiting for a format choice.
     @Published var convertURLs: [URL] = []
     /// Files on their way to a nearby device with LocalSend (the tray's quick action).
@@ -81,15 +83,19 @@ final class NotchPresentation: ObservableObject {
         geometry.hasLiveActivity = next.primary != nil
         geometry.compactActivity = next.primary
         let beside = next.islandOwner(expanded: isExpanded, selected: selectedActivity, showingMusic: isShowingMusic)
-        setBubbles(next.companions(to: beside), route: route)
-        geometry.secondaryActivity = next.companion(to: beside)
+        setBubbles(isExpanded ? [] : next.companions(to: beside), route: route)
+        geometry.secondaryActivity = isExpanded ? nil : next.companion(to: beside)
     }
 
     /// The bubbles beside the island. A bubble already showing keeps its side; see
     /// `IslandBubblePair.placing`. HUDs and notifications own the closed island; the bubbles wait.
     func setBubbles(_ companions: [IslandActivity], route: CompactRoute) {
-        let pair = IslandBubblePair.placing(companions, after: bubbles)
-        if bubbles != pair { bubbles = pair }
+        let pair = IslandBubblePair.placing(companions, after: placedBubbles)
+        placedBubbles = pair
+        // Held back while a close regrows: not drawn yet, but the compact island is already sized
+        // for them (the geometry flags below), so it does not regrow wide and then narrow again.
+        let shown = bubblesHeld ? .none : pair
+        if bubbles != shown { bubbles = shown }
         let allowed = !route.isHUD && route != .notification
         let leading = allowed && pair.leading != nil
         let trailing = allowed && pair.trailing != nil
@@ -99,8 +105,24 @@ final class NotchPresentation: ObservableObject {
 
     /// The open card's content is showing; see `IslandContentReveal.swift`.
     @Published var contentRevealed = false
+    /// The open card's content is in the view tree (from the start of an open until a close begins).
+    @Published var contentMounted = false
+    /// The open content is hidden for a page change (the capsule and halo stay); see followPageChange.
+    @Published var pageHidden = false
     /// The pending reveal of an open in flight.
     var contentReveal: Task<Void, Never>?
+    /// The pending reveal after a page change.
+    var pageReveal: Task<Void, Never>?
+    /// The second phase of a close, pending; see IslandCloseSequence.swift.
+    var regrow: Task<Void, Never>?
+
+    /// Bubbles show beside the closed island only. The opening card swallows them and they pinch
+    /// back off once a close has regrown to the compact size, as in the reference.
+    var bubblesShowing: Bool { !isExpanded && !bubblesHeld }
+    /// Where the bubbles go, drawn or held back; keeps each bubble on its side across a hold.
+    private(set) var placedBubbles = IslandBubblePair.none
+    /// Set while a close plays out: the bubbles wait until the compact island has regrown.
+    @Published var bubblesHeld = false
 
     /// Re-places the bubbles for the island as it now is. Call it inside the animation that changed
     /// the island (open, close, a selection, a swap): a bubble that changes hands then merges and
@@ -108,8 +130,8 @@ final class NotchPresentation: ObservableObject {
     /// bubbles cut over and jumped to their final places mid-morph.
     func refreshBubbles() {
         let owner = activities.islandOwner(expanded: isExpanded, selected: selectedActivity, showingMusic: isShowingMusic)
-        setBubbles(activities.companions(to: owner), route: geometry.route)
-        let companion = activities.companion(to: owner)
+        setBubbles(isExpanded ? [] : activities.companions(to: owner), route: geometry.route)
+        let companion = isExpanded ? nil : activities.companion(to: owner)
         if geometry.secondaryActivity != companion { geometry.secondaryActivity = companion }
     }
 
@@ -806,13 +828,21 @@ final class NotchShelfController: NSObject {
             close(surface)
             return
         }
-        // Dragging files toward the notch opens it as a drop zone.
+        // Dragging files toward the notch opens it as a drop zone: on a widget that takes drops (the
+        // Cleaner, Remove Background) when it is open or was the last one open, else on the tiles.
         let dragging = FileDragWatcher.shared.isDraggingFiles
+        let route = dragging ? IslandDragRouting.route(
+            open: presentation.isExpanded, openWidget: presentation.navigation.openedWidget,
+            remembered: surface.lastNavigation?.openedWidget, dragged: IslandDragRouting.draggedURLs()) : nil
         let dropHold = dragging && (geometry.dropZone.contains(pointer)
-            || (presentation.isShowingDropTargets && geometry.containsPointer(pointer, expanded: true)))
-        if dropHold != presentation.isShowingDropTargets && presentation.convertURLs.isEmpty {
+            || ((presentation.isShowingDropTargets || route == .widget) && geometry.containsPointer(pointer, expanded: true)))
+        let showTiles = dropHold && route != .widget
+        let uninstall = showTiles && route == .tiles(uninstall: true)
+        if (showTiles != presentation.isShowingDropTargets || uninstall != presentation.dropOffersUninstall)
+            && presentation.convertURLs.isEmpty {
             withAnimation(NotchMotion.layout(reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)) {
-                presentation.isShowingDropTargets = dropHold
+                presentation.isShowingDropTargets = showTiles
+                presentation.dropOffersUninstall = uninstall
             }
         }
         let expanded = announcing || hovering || dropHold || !presentation.convertURLs.isEmpty
@@ -971,6 +1001,7 @@ final class NotchShelfController: NSObject {
         surface.presentation.followExpansion(expanded, animated: !reduceMotion)
         withAnimation(animation, completionCriteria: .removed) {
             surface.presentation.isExpanded = expanded
+            surface.presentation.beginExpansionPhase(expanded, animated: !reduceMotion)
             surface.presentation.refreshBubbles()
         } completion: {
             guard !expanded, !surface.presentation.isExpanded, surface.transitionID == transitionID else { return }
