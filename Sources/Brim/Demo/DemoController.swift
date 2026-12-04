@@ -10,7 +10,9 @@ import os
 final class DemoController {
   static let shared = DemoController()
   static let notification = Notification.Name("io.github.cezarprox.brim.demo")
-  static var isRequested: Bool { CommandLine.arguments.contains("--demo") }
+  static var isRequested: Bool { CommandLine.arguments.contains("--demo") || isFilmOnly }
+  /// `--film`: listens for commands but keeps the real data and settings, to film the island as the user has it.
+  static var isFilmOnly: Bool { CommandLine.arguments.contains("--film") }
   private static let log = Logger(subsystem: "io.github.cezarprox.brim", category: "demo")
 
   private var observer: NSObjectProtocol?
@@ -46,7 +48,7 @@ final class DemoController {
     }
     // Ready before the first command arrives (a `prepare` sent too early would be lost), but after
     // launch has started the real sources, which `prepare` swaps for sample data.
-    DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.prepare() }
+    if !Self.isFilmOnly { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.prepare() } }
     Self.log.notice("demo mode listening")
   }
 
@@ -74,6 +76,7 @@ final class DemoController {
     switch command {
     case .prepare: prepare()
     case .snap(let folder): DemoSnapshot.save(to: folder)
+    case .film(let seconds, let url): DemoScreenFilm.shared.record(seconds: seconds, to: url)
     case .finish: finish()
     case .open(let page): show(.showing(page))
     case .widget(let tile): show(.opening(tile))

@@ -52,6 +52,8 @@ enum DemoCommand: Equatable {
   case mark(Mark)
   /// Saves a PNG of every window the app is showing into a folder, to check the demo without filming.
   case snap(URL)
+  /// Films the real screen around the island for some seconds into a movie file (`film 4 /path/out.mov`).
+  case film(Double, URL)
   /// A REAL Messages send through `MessagesReply` (no UI, no demo transport), for testing the
   /// AppleScript path end to end: `sendtext <handle> <text…> <log path>`. The outcome is logged and
   /// written to the log path.
@@ -106,6 +108,9 @@ enum DemoCommand: Equatable {
     case "thumb": return thumbnail(args, rest: rest(of: text, after: 2))
     case "editor": return editor(args, rest: rest(of: text, after: 2))
     case "snap": return fileURL(rest(of: text, after: 1)).map(DemoCommand.snap)
+    case "film":
+      guard args.count >= 2, let seconds = Double(args[0]), (0.2...30).contains(seconds), let url = fileURL(rest(of: text, after: 2)) else { return nil }
+      return .film(seconds, url)
     case "sendtext", "sendfile": return realSend(verb, args: args, text: text)
     default: return nil
     }
