@@ -49,6 +49,8 @@ struct NotificationHUDSettingsSection: View {
     }
     ReplyConnectionsSettingsSection()
       .disabled(!enabled)
+    MessagesPhotoAccessSettingsSection()
+      .disabled(!enabled)
   }
 
   private func appList(_ title: String, text: Binding<String>, save: @escaping ([String]) -> Void) -> some View {

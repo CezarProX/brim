@@ -5,7 +5,7 @@ import EventKit
 import UserNotifications
 
 enum PermissionKind: String, CaseIterable, Identifiable {
-  case accessibility, screenRecording, calendar, notifications, automation
+  case accessibility, screenRecording, calendar, notifications, automation, fullDiskAccess
   var id: String { rawValue }
 
   var title: String {
@@ -15,6 +15,7 @@ enum PermissionKind: String, CaseIterable, Identifiable {
     case .calendar: "Calendar"
     case .notifications: "Notifications"
     case .automation: "Automation"
+    case .fullDiskAccess: "Full Disk Access"
     }
   }
 
@@ -25,6 +26,7 @@ enum PermissionKind: String, CaseIterable, Identifiable {
     case .calendar: "Your next event and countdowns"
     case .notifications: "Capture confirmations and alerts"
     case .automation: "Dark Mode tile, Music and Spotify"
+    case .fullDiskAccess: "Photos from Messages in the island"
     }
   }
 
@@ -35,6 +37,7 @@ enum PermissionKind: String, CaseIterable, Identifiable {
     case .calendar: "calendar"
     case .notifications: "bell.badge.fill"
     case .automation: "gearshape.2.fill"
+    case .fullDiskAccess: "externaldrive.fill"
     }
   }
 
@@ -47,6 +50,7 @@ enum PermissionKind: String, CaseIterable, Identifiable {
     case .calendar: return URL(string: base + "com.apple.preference.security?Privacy_Calendars")!
     case .notifications: return URL(string: base + "com.apple.Notifications-Settings.extension")!
     case .automation: return URL(string: base + "com.apple.preference.security?Privacy_Automation")!
+    case .fullDiskAccess: return URL(string: base + "com.apple.preference.security?Privacy_AllFiles")!
     }
   }
 }
@@ -81,6 +85,7 @@ enum PermissionGrantStep: Equatable {
   static func next(for kind: PermissionKind, state: PermissionState, alreadyAsked: Bool) -> PermissionGrantStep {
     switch kind {
     case .accessibility: return .prompt
+    case .fullDiskAccess: return .openSettings  // macOS has no prompt for it
     case .screenRecording: return alreadyAsked ? .openSettings : .prompt
     case .calendar, .notifications, .automation:
       return state == .notGranted || alreadyAsked ? .openSettings : .prompt
@@ -101,6 +106,7 @@ final class PermissionsModel: ObservableObject {
     next[.screenRecording] = CGPreflightScreenCaptureAccess() ? .granted : .notGranted
     next[.calendar] = Self.calendarState(EKEventStore.authorizationStatus(for: .event))
     next[.automation] = Self.automationState()
+    next[.fullDiskAccess] = Self.fullDiskAccessState(MessagesDatabaseAccess.probe())
     states = next
     // UserNotifications traps outside an app bundle (tests, `swift run`).
     guard Bundle.main.bundleURL.pathExtension == "app" else { return }
@@ -141,6 +147,17 @@ final class PermissionsModel: ObservableObject {
         await Self.askForAutomation()
         refresh()
       }
+    case .fullDiskAccess:
+      NSWorkspace.shared.open(kind.settingsURL)
+    }
+  }
+
+  /// chat.db opens: allowed. No chat.db: can't tell. Refused: not allowed.
+  nonisolated static func fullDiskAccessState(_ access: MessagesDatabaseAccess) -> PermissionState {
+    switch access {
+    case .readable: .granted
+    case .missing: .unknown
+    case .denied: .notGranted
     }
   }
 

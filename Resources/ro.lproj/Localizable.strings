@@ -3353,6 +3353,14 @@
 "Attach a file" = "Atașează un fișier";
 "Discard voice message" = "Renunță la mesajul vocal";
 "Send voice message" = "Trimite mesajul vocal";
+"Allow Full Disk Access to see photos here" = "Permite accesul complet la disc ca să vezi aici pozele";
+"Full Disk Access" = "Acces complet la disc";
+"Photos from Messages in the island" = "Poze din Messages în insulă";
+"Photos in Messages" = "Poze în Messages";
+"Allowed" = "Permis";
+"Not allowed" = "Nepermis";
+"Messages database not found" = "Baza de date Messages nu a fost găsită";
+"Photos in Messages notifications need Full Disk Access, because macOS keeps them in the Messages database. Brim reads only the attachment of the message being shown, and nothing leaves this Mac." = "Pozele din notificările Messages au nevoie de acces complet la disc, pentru că macOS le păstrează în baza de date Messages. Brim citește doar atașamentul mesajului afișat, iar nimic nu iese de pe acest Mac.";
 
 
 /* Lock screen split player */

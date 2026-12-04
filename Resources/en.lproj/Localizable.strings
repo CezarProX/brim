@@ -3353,6 +3353,14 @@
 "Attach a file" = "Attach a file";
 "Discard voice message" = "Discard voice message";
 "Send voice message" = "Send voice message";
+"Allow Full Disk Access to see photos here" = "Allow Full Disk Access to see photos here";
+"Full Disk Access" = "Full Disk Access";
+"Photos from Messages in the island" = "Photos from Messages in the island";
+"Photos in Messages" = "Photos in Messages";
+"Allowed" = "Allowed";
+"Not allowed" = "Not allowed";
+"Messages database not found" = "Messages database not found";
+"Photos in Messages notifications need Full Disk Access, because macOS keeps them in the Messages database. Brim reads only the attachment of the message being shown, and nothing leaves this Mac." = "Photos in Messages notifications need Full Disk Access, because macOS keeps them in the Messages database. Brim reads only the attachment of the message being shown, and nothing leaves this Mac.";
 
 
 /* Lock screen split player */

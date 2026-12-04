@@ -113,6 +113,8 @@ struct NotificationBannerActions {
   var expandPhoto: () -> Void = {}
   var attach: () -> Void = {}
   var sendVoice: () -> Void = {}
+  /// Opens Full Disk Access in System Settings from the locked photo row.
+  var allowPhotos: () -> Void = {}
 }
 
 struct NotificationCardView: View {
@@ -134,6 +136,8 @@ struct NotificationCardView: View {
   /// The message's picture, found in Messages' database (only with Full Disk Access).
   var attachment: URL?
   var photoOpen = false
+  /// The message looks like a picture but Full Disk Access is missing: the chip shows locked.
+  var photoLocked = false
   /// Set once a reply went out: the banner then reads "You: …" (or shows the voice message).
   var sent: SentReply?
   /// Voice messages and playback; nil hides the voice and attach controls.
@@ -156,6 +160,8 @@ struct NotificationCardView: View {
       if showsPhoto {
         NotificationPhotoChip(open: photoOpen, action: banner.togglePhoto)
           .transition(.islandContent)
+      } else if showsLockedPhoto {
+        NotificationLockedPhotoRow(action: banner.allowPhotos).transition(.islandContent)
       }
       replyArea
       if showsPhoto, photoOpen, let attachment {
@@ -191,6 +197,7 @@ struct NotificationCardView: View {
   /// Messages, WhatsApp and Telegram read as a conversation: avatar, sender, message.
   private var isChat: Bool { content.supportsReply }
   private var showsPhoto: Bool { attachment != nil && sent == nil }
+  private var showsLockedPhoto: Bool { photoLocked && sent == nil }
 
   @ViewBuilder
   private var replyArea: some View {
@@ -331,6 +338,8 @@ enum NotificationCardMetrics {
   static let linking: CGFloat = withReply - 32 + ReplyLinkPanel.height
   /// The "Photo" chip (24 pt) and the gap above it.
   static let chipRow: CGFloat = 24 + IslandSpace.m
+  /// The locked row (chip 24 pt, 6 pt, one caption line) and the gap above it.
+  static let lockedRow: CGFloat = 24 + 6 + 14 + IslandSpace.m
   /// The picture card and the gap above it.
   static let photoHeight: CGFloat = 200
   static let photoCard: CGFloat = photoHeight + IslandSpace.m
@@ -340,6 +349,7 @@ enum NotificationCardMetrics {
     var replyBar = false
     var linking = false
     var attachmentChip = false
+    var lockedPhoto = false
     var photoOpen = false
     var sent: SentReply? = nil
   }
@@ -355,6 +365,8 @@ enum NotificationCardMetrics {
     if layout.attachmentChip, layout.sent == nil {
       height += chipRow
       if layout.photoOpen { height += photoCard }
+    } else if layout.lockedPhoto, layout.sent == nil {
+      height += lockedRow
     }
     return height
   }
@@ -395,14 +407,15 @@ struct NotificationHUDHost: View {
       fieldFocused: { model.replyFieldFocused(item) })
     let banner = NotificationBannerActions(
       togglePhoto: { model.togglePhoto(item) }, expandPhoto: { model.openAttachment(item) },
-      attach: { model.attachFile(to: item) }, sendVoice: { model.sendVoice(to: item) })
+      attach: { model.attachFile(to: item) }, sendVoice: { model.sendVoice(to: item) },
+      allowPhotos: { model.openFullDiskAccessSettings() })
     return NotificationCardView(
       content: item, overflow: model.overflow, replyState: model.replyState,
       onOpen: { model.open(item) }, onDismiss: { model.dismiss() },
       onReply: { model.reply($0, to: item) }, onHoldChange: { model.setPaused($0) },
       draft: draft, linkPhase: phase, link: actions,
       unread: model.inbox.unread(for: item), attachment: model.attachments[item.id],
-      photoOpen: model.photoOpen == item.id, sent: model.sent[item.id],
+      photoOpen: model.photoOpen == item.id, photoLocked: model.lockedPhotos.contains(item.id), sent: model.sent[item.id],
       voice: AppSettings.shared.messagesFileSendingEnabled ? model.voice : nil, player: model.player, banner: banner)
   }
 }
