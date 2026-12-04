@@ -159,8 +159,12 @@ untinted, clarity 0.59):
 | bubble arrive / leave / swap | split ~11 f / merge ~9 f | one keyframe clock on the open spring per change; arrive ~10 f, leave ~8 f |
 | page change (open) | new rows fade in at ~50% of the resize | page hidden, revealed when the layout spring reaches 86% |
 
-Glass: clear glass now draws no AppKit material. NSGlassEffectView under a moving mask frosted an
-inner panel about 45 px inside the visible edge (it showed even with no frost and was gone with no
-material), which read as a lighter rectangle inside the island. The veil alone matches the
-reference's colour and its barely blurred backdrop. Edge refraction is not reproduced: SwiftUI cannot
-sample the desktop behind the window, and the AppKit glass that can produced the panel above.
+Glass: at rest the island is Liquid Glass (NSGlassEffectView, outside the clip, masked to the
+outline) under the veil: filmed over a page of text it blurs what is behind so the card's text does
+not compete, and over the blue it keeps the colour, (18, 17, 67) against the reference's (12, 13, 77).
+While the shell moves, the material is down and the veil alone tints the wallpaper: the window
+server's blur region lags a moving mask by several frames, and on film that showed as a blurred
+panel of the wrong size inside the opening and closing shell (the visible-rectangle class of bug).
+The material fades in with the content and goes at once when a close starts. Edge refraction and a
+stronger rim are not added: SwiftUI cannot sample the desktop behind the window, and the existing
+0.75 pt rim was left as is.
