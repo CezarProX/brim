@@ -37,7 +37,7 @@ struct LockScreenV2Section: View {
                 Toggle("Motion art behind the cover", isOn: bind($motionArt, \.lockScreenMotionArt))
                 Toggle("Clock Depth: the clock behind the cover's subject", isOn: bind($clockDepth, \.lockScreenClockDepth))
                     .disabled(!split)
-                Text("The split player opens when you tap the artwork, and needs “Tap the artwork” above. Motion art plays Apple Music's animated cover when the album has one: it looks the album up at Apple while the player is open, sending the artist and the album name (the song title when the player gives no album). Otherwise the cover drifts slowly, which also follows the Media setting “Gentle cover motion while playing”. Clock Depth needs a cover with a clear subject and is skipped when there is none or when a video plays.")
+                Text("The split player opens when you tap the artwork, and needs “Tap the artwork” above. Motion art plays Apple Music's animated cover when the album has one: while the player is open it looks the artist and the album (or the song title, when the player gives no album) up on Apple Music. If the lookup fails or there is no network, the still cover stays. Otherwise the cover drifts slowly, which also follows the Media setting “Gentle cover motion while playing”. Clock Depth needs a cover with a clear subject and is skipped when there is none or when a video plays.")
                     .font(.callout).foregroundStyle(.secondary)
             }
             group("Edge sliders") {

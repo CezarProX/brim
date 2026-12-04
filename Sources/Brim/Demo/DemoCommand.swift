@@ -52,6 +52,13 @@ enum DemoCommand: Equatable {
   case mark(Mark)
   /// Saves a PNG of every window the app is showing into a folder, to check the demo without filming.
   case snap(URL)
+  /// A REAL Messages send through `MessagesReply` (no UI, no demo transport), for testing the
+  /// AppleScript path end to end: `sendtext <handle> <text…> <log path>`. The outcome is logged and
+  /// written to the log path.
+  case sendText(recipient: String, text: String, log: URL)
+  /// The same for a file, staged into the Messages outbox first:
+  /// `sendfile <handle> <absolute file path, spaces allowed> <log path>`.
+  case sendFile(recipient: String, file: URL, log: URL)
 
   /// An annotation drawn into the demo editor, in the image's points with the origin at the top left.
   enum Mark: Equatable {
@@ -99,6 +106,7 @@ enum DemoCommand: Equatable {
     case "thumb": return thumbnail(args, rest: rest(of: text, after: 2))
     case "editor": return editor(args, rest: rest(of: text, after: 2))
     case "snap": return fileURL(rest(of: text, after: 1)).map(DemoCommand.snap)
+    case "sendtext", "sendfile": return realSend(verb, args: args, text: text)
     default: return nil
     }
   }
@@ -128,6 +136,23 @@ enum DemoCommand: Equatable {
       return .mark(.text(at, Self.rest(of: rest, after: 2)))
     default: return nil
     }
+  }
+
+  /// First word the recipient handle, last word the log path (absolute, no spaces), the middle verbatim.
+  private static func realSend(_ verb: String, args: [String], text: String) -> DemoCommand? {
+    guard args.count >= 3, let log = fileURL(args[args.count - 1]) else { return nil }
+    let middle = rest(of: text, after: 2)
+    guard let cut = middle.range(of: args[args.count - 1], options: .backwards) else { return nil }
+    let payload = String(middle[..<cut.lowerBound]).trimmingCharacters(in: .whitespaces)
+    guard !payload.isEmpty else { return nil }
+    if verb == "sendtext" { return .sendText(recipient: args[0], text: payload, log: log) }
+    return fileURL(payload).map { .sendFile(recipient: args[0], file: $0, log: log) }
+  }
+
+  /// Lines that carry a recipient or message text, which must not reach the log in clear.
+  static func isPrivate(_ line: String) -> Bool {
+    let verb = line.split(whereSeparator: \.isWhitespace).first?.lowercased()
+    return verb == "sendtext" || verb == "sendfile"
   }
 
   private static func page(_ name: String) -> IslandPage? {

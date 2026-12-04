@@ -57,11 +57,16 @@ final class DemoController {
   }
 
   private func handle(_ line: String) {
+    let secret = DemoCommand.isPrivate(line)
     guard let command = DemoCommand.parse(line) else {
-      Self.log.error("ignored demo command: \(line, privacy: .public)")
+      if secret {
+        Self.log.error("ignored demo command: \(line, privacy: .private)")
+      } else {
+        Self.log.error("ignored demo command: \(line, privacy: .public)")
+      }
       return
     }
-    Self.log.debug("demo: \(line, privacy: .public)")
+    if !secret { Self.log.debug("demo: \(line, privacy: .public)") }
     run(command)
   }
 
@@ -104,6 +109,10 @@ final class DemoController {
     case .editorOpen(let url): openEditor(on: url)
     case .editorClose: closeEditor()
     case .mark(let mark): draw(mark)
+    case .sendText(let recipient, let text, let log):
+      DemoMessagesSend.text(text, to: recipient, log: log)
+    case .sendFile(let recipient, let file, let log):
+      DemoMessagesSend.file(file, to: recipient, log: log)
     }
   }
 
