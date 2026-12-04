@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// Interruptible springs for the island. The shell's open and close springs are fitted to the
-/// reference films frame by frame (docs/ISLAND-MOTION-REFERENCE.md); the rest are Brim tuning.
+/// Interruptible springs for the island. The open spring is fitted to the reference films frame by
+/// frame (docs/ISLAND-MOTION-REFERENCE.md); the close is set by eye on a real 120 Hz screen, where the
+/// fitted close read as instant; the rest are Brim tuning.
 enum NotchMotion {
     /// A spring in `response` / `dampingFraction` terms.
     struct Spring: Equatable {
@@ -9,9 +10,27 @@ enum NotchMotion {
         var damping: Double
 
         /// Open: reaches 90% in ~11 frames at 60 Hz, overshoots ~2%, settles by ~23 frames.
-        static let open = Spring(response: 0.38, damping: 0.77)
-        /// Close: no visible overshoot, ~13 frames to the closed size.
-        static let close = Spring(response: 0.34, damping: 0.8)
+        static let measuredOpen = Spring(response: 0.38, damping: 0.77)
+        /// Close: one retract straight to the compact island, travel spread so that no 120 Hz frame
+        /// moves more than ~10% of it, with a spring-natural undershoot of under 1%.
+        static let retract = Spring(response: 0.44, damping: 0.86)
+
+        static var open: Spring { tuned(measuredOpen, key: "Open") }
+        static var close: Spring { tuned(retract, key: "Close") }
+
+        /// Debug tuning without a rebuild: `defaults write io.github.cezarprox.brim debugCloseResponse
+        /// 0.5` (and `debugCloseDamping`, `debugOpenResponse`, `debugOpenDamping`). Read each time a
+        /// transition starts; absent or out of range keeps the built-in value.
+        static func tuned(_ base: Spring, key: String, defaults: UserDefaults = .standard) -> Spring {
+            var spring = base
+            if let response = defaults.object(forKey: "debug\(key)Response") as? Double, (0.05...3).contains(response) {
+                spring.response = response
+            }
+            if let damping = defaults.object(forKey: "debug\(key)Damping") as? Double, (0.1...2).contains(damping) {
+                spring.damping = damping
+            }
+            return spring
+        }
     }
 
     /// Scales a spring's duration by the Animation speed preset. Bounce is a ratio, so it stays.

@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// When the open card's content shows. The reference grows the shell empty and blurs the content in
-/// over its last few percent; on close the content is gone on the first frame.
+/// over its last few percent; on close the content blurs out over the close's first third.
 ///
 /// The content itself is mounted at once (so focus, hotkeys and the first layout happen at the start
 /// of the open, not mid-morph) but kept at opacity 0 until the open spring reaches
@@ -16,9 +16,12 @@ extension NotchPresentation {
   func followExpansion(_ open: Bool, animated: Bool,
                        speedScale: Double = AppSettings.shared.shellAnimationSpeed.durationScale) {
     guard open else {
-      hideContent()
+      hideContent(animated: animated, speedScale: speedScale)
       return
     }
+    // Reopened while the content was still blurring out: it stays mounted and is revealed again.
+    contentUnmount?.cancel()
+    contentUnmount = nil
     if !contentMounted { contentMounted = true }
     guard !contentRevealed, contentReveal == nil else { return }
     guard animated else {
@@ -35,16 +38,35 @@ extension NotchPresentation {
     }
   }
 
-  /// Takes the open card's content down at once, in a transaction of its own, before a close. Hidden
-  /// or removed inside the close's animation, AppKit-hosted content (scroll views, the cards' glass)
-  /// ignored the opacity and stayed for that whole spring: a dark slab, or with the glass kept
-  /// through the close, a lighter panel inside the shrinking shell. Unmounted here it goes at once.
-  func hideContent() {
+  /// Takes the open card's content down as a close starts. Animated, it blurs and fades out over
+  /// `IslandMorphTiming.departureFade` in a short ease of its own (AppKit-hosted content follows its
+  /// own ease, where it ignored a window on the close spring and stayed as a slab), attached to the
+  /// shell that is already shrinking, then unmounts. Otherwise, or if it never showed, it goes at once.
+  /// Repeated while the fade runs (the view's onChange does), it leaves the fade alone.
+  func hideContent(animated: Bool = false,
+                   speedScale: Double = AppSettings.shared.shellAnimationSpeed.durationScale) {
     contentReveal?.cancel()
     contentReveal = nil
     pageReveal?.cancel()
     pageReveal = nil
+    guard contentUnmount == nil else { return }
     guard contentRevealed || contentMounted || pageHidden else { return }
+    guard animated, contentMounted, contentRevealed, !pageHidden else {
+      unmountContent()
+      return
+    }
+    let fade = IslandMorphTiming.departureFade * speedScale
+    withAnimation(.easeOut(duration: fade)) { contentRevealed = false }
+    contentUnmount = Task { @MainActor [weak self] in
+      try? await Task.sleep(for: .seconds(fade))
+      guard let self, !Task.isCancelled else { return }
+      self.contentUnmount = nil
+      guard !self.isExpanded else { return }
+      self.unmountContent()
+    }
+  }
+
+  private func unmountContent() {
     var transaction = Transaction()
     transaction.disablesAnimations = true
     withTransaction(transaction) {

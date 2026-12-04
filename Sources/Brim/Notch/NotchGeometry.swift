@@ -96,9 +96,6 @@ struct NotchGeometry {
     var notificationBodyHeight: CGFloat?
     /// The capsule's measured width; nil until it has been laid out.
     var navigationWidth: CGFloat?
-    /// First phase of a close: the shell shrinks to `bareSize` before it regrows to `collapsedSize`
-    /// with its content (see IslandCloseSequence.swift). Drawing only; hit testing keeps the compact frame.
-    var bareClose = false
     /// Settings > Island > Open size: 1 regular, larger when enlarged.
     var openScale: CGFloat { tuning.openScale }
     /// False when the navigation capsule is turned off (pages change by swipe only).

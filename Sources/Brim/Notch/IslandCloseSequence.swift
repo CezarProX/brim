@@ -1,61 +1,43 @@
 import SwiftUI
 
-/// The close in two phases, as in the reference: the open card shrinks past the compact size to a
-/// bare pill (the hardware notch's size on a notched display), then regrows to the compact width
-/// while the compact content blurs in and the bubbles pinch back off. Both phases use the close
-/// spring; the regrow starts when the collapse is nearly done.
+/// The close is one retract on the close spring, straight to the compact island: the open content
+/// blurs out over its first third while the shell is already moving, the compact content blurs in
+/// over its last third (`IslandMorphTiming.compactArrival`), and the bubbles split back off as the
+/// shell lands. (1.1.1 collapsed to a bare pill and regrew from it: two motions, read on a notch as
+/// shrink, stop, pop.)
 extension NotchGeometry {
-  /// The bare shell between the two phases of a close: on the pill a capsule about twice as wide as
-  /// it is tall (the reference's 64 × 33 px), on a notched display the camera housing itself.
-  var bareSize: CGSize {
-    let height = collapsedSize.height
-    guard isFloating else { return CGSize(width: max(notchWidth, 2 * height), height: height) }
-    return CGSize(width: min(collapsedSize.width, (height * 1.94).rounded()), height: height)
-  }
-
-  /// What the shell is drawn at: open, the bare pill mid-close, or the compact island.
+  /// What the shell is drawn at: open or the compact island.
   func shellSize(expanded: Bool) -> CGSize {
-    expanded ? expandedSize : bareClose ? bareSize : collapsedSize
+    expanded ? expandedSize : collapsedSize
   }
 }
 
 extension NotchPresentation {
-  /// When the regrow starts after a close begins: the close spring at 97% of its travel.
-  static func regrowDelay(speedScale: Double) -> Double {
-    let close = NotchMotion.Spring.close
-    return (IslandMorphTiming.time(toReach: 0.97, response: close.response, damping: close.damping) ?? 0) * speedScale
-  }
-
-  /// When the bubbles pinch back off after the regrow starts: the regrow at 80%, as in the
-  /// reference, where they split from the compact pill once it has nearly formed.
+  /// When the bubbles split back off after a close begins: the close spring at the start of the
+  /// compact content's arrival, so they come out of the landing pill with its content.
   static func bubbleReturnDelay(speedScale: Double) -> Double {
     let close = NotchMotion.Spring.close
-    return (IslandMorphTiming.time(toReach: 0.8, response: close.response, damping: close.damping) ?? 0) * speedScale
+    return (IslandMorphTiming.time(toReach: IslandMorphTiming.compactArrival.lowerBound, response: close.response,
+                                   damping: close.damping) ?? 0) * speedScale
   }
 
-  /// Call inside the animation that sets `isExpanded`. A close collapses to the bare pill on that
-  /// animation, regrows to the compact size, then lets the bubbles back; an open cancels all that
-  /// (the open card swallows the bubbles). Reduce Motion closes straight to the compact size.
+  /// Call inside the animation that sets `isExpanded`. A close holds the bubbles back until the
+  /// shell has nearly landed; an open cancels that (the open card swallows the bubbles). Reduce
+  /// Motion lets them back at once.
   func beginExpansionPhase(_ expanded: Bool, animated: Bool,
                            speedScale: Double = AppSettings.shared.shellAnimationSpeed.durationScale) {
-    regrow?.cancel()
-    regrow = nil
+    bubbleReturn?.cancel()
+    bubbleReturn = nil
     guard !expanded, animated else {
-      if geometry.bareClose { geometry.bareClose = false }
       if bubblesHeld { bubblesHeld = false }
       return
     }
-    geometry.bareClose = true
     bubblesHeld = true
-    let regrowAt = Self.regrowDelay(speedScale: speedScale)
     let bubblesAt = Self.bubbleReturnDelay(speedScale: speedScale)
-    regrow = Task { @MainActor [weak self] in
-      try? await Task.sleep(for: .seconds(regrowAt))
-      guard let self, !Task.isCancelled, !self.isExpanded else { return }
-      withAnimation(NotchMotion.expansion(false, reduceMotion: false)) { self.geometry.bareClose = false }
+    bubbleReturn = Task { @MainActor [weak self] in
       try? await Task.sleep(for: .seconds(bubblesAt))
-      guard !Task.isCancelled, !self.isExpanded else { return }
-      self.regrow = nil
+      guard let self, !Task.isCancelled, !self.isExpanded else { return }
+      self.bubbleReturn = nil
       self.bubblesHeld = false
       self.refreshBubbles()
     }

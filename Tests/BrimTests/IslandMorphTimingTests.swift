@@ -47,16 +47,56 @@ struct IslandMorphTimingTests {
     #expect(opacity(13) > 0.9)
   }
 
-  /// Closing: the reference's open content is ~30% on the first frame and gone on the second.
-  @Test func outgoingContentLeavesInTheFirstFrames() {
-    let close = NotchMotion.Spring.close
-    func opacity(_ frame: Int) -> CGFloat {
-      // Removal runs the transition from identity (1) to active (0).
-      IslandMorphTiming.reveal(1 - spring(Double(frame) / 60, response: close.response, damping: close.damping),
-                               window: IslandMorphTiming.departure).opacity
+  /// Closing: the open content blurs out over about the close's first third (not gone on frame 1,
+  /// not lingering past half the travel), and the compact content arrives over its last third.
+  @Test func closeContentHandoffSpansTheRetract() throws {
+    let close = NotchMotion.Spring.retract
+    let third = try #require(IslandMorphTiming.time(toReach: 0.25, response: close.response, damping: close.damping))
+    let most = try #require(IslandMorphTiming.time(toReach: 0.6, response: close.response, damping: close.damping))
+    #expect(IslandMorphTiming.departureFade >= third && IslandMorphTiming.departureFade <= most)
+    #expect(IslandMorphTiming.departureFade > 2.0 / 60, "visible over several frames")
+    func compact(_ t: Double) -> CGFloat {
+      IslandMorphTiming.reveal(spring(t, response: close.response, damping: close.damping),
+                               window: IslandMorphTiming.compactArrival).opacity
     }
-    #expect(opacity(2) < 0.5)
-    #expect(opacity(3) == 0)
+    let landing = try #require(IslandMorphTiming.time(toReach: 0.7, response: close.response, damping: close.damping))
+    #expect(compact(landing - 0.01) == 0, "nothing while the shell is still wide")
+    let near = try #require(IslandMorphTiming.time(toReach: 0.97, response: close.response, damping: close.damping))
+    #expect(compact(near) > 0.99, "sharp before the shell lands")
+  }
+
+  /// The retract is one spring from open to compact: velocity continuous from the first frame to
+  /// rest, no frame moving more than a quarter of the travel at 120 Hz (40% at 60 Hz, the owner's
+  /// bound for "visible as motion"), an undershoot past compact of under 1%, settled in 0.3–0.5 s.
+  @Test func retractIsOneVisibleMotion() {
+    let close = NotchMotion.Spring.retract
+    let values = (0...120).map { spring(Double($0) / 120, response: close.response, damping: close.damping) }
+    let steps = zip(values, values.dropFirst()).map { $1 - $0 }
+    #expect(steps.max()! < 0.25)
+    let steps60 = stride(from: 0, to: 118, by: 2).map { values[$0 + 2] - values[$0] }
+    #expect(steps60.max()! < 0.4)
+    // Continuous velocity: one spring, so frame-to-frame changes of the step stay small (no stop
+    // and restart, which the 1.1.1 bare-pill regrow had at its join).
+    let jerk = zip(steps, steps.dropFirst()).map { abs($1 - $0) }
+    #expect(jerk.max()! < 0.03)
+    let movingFrames = steps.filter { $0 > 0.002 }.count
+    #expect(movingFrames >= 24, "travel spread over at least 0.2 s of 120 Hz frames")
+    #expect(values.max()! < 1.01, "undershoot past compact under 1%")
+    let settled = values.firstIndex { abs($0 - 1) < 0.01 }!
+    #expect(settled >= 36 && settled <= 60, "within 1% of compact between 0.3 and 0.5 s")
+  }
+
+  /// `defaults write … debugCloseResponse/Damping` override the built-in springs, within range only.
+  @Test func debugDefaultsTuneTheSprings() throws {
+    let defaults = try #require(UserDefaults(suiteName: "IslandMorphTimingTests.\(UUID().uuidString)"))
+    #expect(NotchMotion.Spring.tuned(.retract, key: "Close", defaults: defaults) == .retract)
+    defaults.set(0.5, forKey: "debugCloseResponse")
+    defaults.set(0.9, forKey: "debugCloseDamping")
+    #expect(NotchMotion.Spring.tuned(.retract, key: "Close", defaults: defaults)
+            == NotchMotion.Spring(response: 0.5, damping: 0.9))
+    defaults.set(40.0, forKey: "debugOpenResponse")
+    #expect(NotchMotion.Spring.tuned(.measuredOpen, key: "Open", defaults: defaults) == .measuredOpen,
+            "out of range is ignored")
   }
 
   /// Open content hosted in AppKit (scroll views) cannot be windowed frame by frame, so the open card
@@ -71,9 +111,11 @@ struct IslandMorphTimingTests {
     #expect(IslandMorphTiming.time(toReach: 2, response: 0.4, damping: 1) == nil, "never reached")
   }
 
-  @Test func springsMatchTheMeasuredReference() {
-    #expect(NotchMotion.Spring.open == NotchMotion.Spring(response: 0.38, damping: 0.77))
-    #expect(NotchMotion.Spring.close == NotchMotion.Spring(response: 0.34, damping: 0.8))
+  /// Open is the reference's fit; the close was slowed from the fitted 0.34 / 0.80, which read as
+  /// instant on a real 120 Hz screen.
+  @Test func builtInSprings() {
+    #expect(NotchMotion.Spring.measuredOpen == NotchMotion.Spring(response: 0.38, damping: 0.77))
+    #expect(NotchMotion.Spring.retract == NotchMotion.Spring(response: 0.44, damping: 0.86))
   }
 
   /// A merging bubble loses its glyph at once and is under the island by mid-spring; a splitting one
