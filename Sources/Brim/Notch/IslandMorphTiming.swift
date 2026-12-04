@@ -81,19 +81,6 @@ enum IslandMorphTiming {
   /// When the open card mounts its content: the open spring reaching the arrival window, scaled by
   /// the speed preset. Content hosted in AppKit (scroll views) takes its opacity from the
   /// transaction it was inserted in, not frame by frame, so it is inserted then rather than windowed.
-  /// When content revealed after a page change shows: the layout spring (`NotchMotion.layout`,
-  /// response 0.5, damping 0.75) reaching the arrival window.
-  static func pageArrivalDelay(speedScale: Double) -> Double {
-    let page = NotchMotion.Spring.page
-    return (time(toReach: pageArrival, response: page.response, damping: page.damping) ?? 0) * speedScale
-  }
-
-  /// A page change: the new page starts to blur in when the resize is this far along (the reference
-  /// fades new rows in at about half the resize), over `pageArrivalFade`, so the card is never empty
-  /// for more than a few frames. At 86% the resized card sat empty for most of the change.
-  static let pageArrival: CGFloat = 0.35
-  static let pageArrivalFade: Double = 0.16
-
   static func arrivalDelay(speedScale: Double) -> Double {
     let open = NotchMotion.Spring.open
     return (time(toReach: arrival.lowerBound, response: open.response, damping: open.damping) ?? 0) * speedScale
@@ -120,6 +107,41 @@ enum IslandMorphTiming {
     guard joined > 0 else { return nil }
     let radius = diameter / 2
     return Neck(end: radius * 0.8 * joined, middle: radius * 0.55 * joined * joined)
+  }
+}
+
+/// A page change inside the open island (another page, an opened widget and back, Home's card) as
+/// one crossfade started with the switch, while the shell resizes on the page spring: the old page
+/// blurs and fades out over `outgoing`, the new one blurs in from `incomingDelay`, overlapping, so the
+/// card is never empty. 1.1.1 hid the old page at once and revealed the new one from a timer once the
+/// resize was mostly done: on the real screen an empty card of the new size for 125–190 ms.
+enum IslandPageCrossfade {
+  /// The old page, eased in (it holds early, then goes), in seconds.
+  static let outgoing: Double = 0.12
+  /// The new page starts this long after the switch...
+  static let incomingDelay: Double = 0.03
+  /// ...and is sharp this long after that, eased out.
+  static let incoming: Double = 0.18
+
+  static func outgoingOpacity(_ t: Double) -> Double { 1 - easeIn(t / outgoing) }
+  static func incomingOpacity(_ t: Double) -> Double { easeOut((t - incomingDelay) / incoming) }
+
+  /// SwiftUI's `.easeIn` / `.easeOut`: cubic Béziers (0.42, 0, 1, 1) and (0, 0, 0.58, 1).
+  static func easeIn(_ x: Double) -> Double { bezier(x, 0.42, 0, 1, 1) }
+  static func easeOut(_ x: Double) -> Double { bezier(x, 0, 0, 0.58, 1) }
+
+  private static func bezier(_ x: Double, _ x1: Double, _ y1: Double, _ x2: Double, _ y2: Double) -> Double {
+    guard x > 0 else { return 0 }
+    guard x < 1 else { return 1 }
+    func curve(_ s: Double, _ a: Double, _ b: Double) -> Double {
+      3 * (1 - s) * (1 - s) * s * a + 3 * (1 - s) * s * s * b + s * s * s
+    }
+    var lo = 0.0, hi = 1.0
+    for _ in 0..<40 {
+      let mid = (lo + hi) / 2
+      if curve(mid, x1, x2) < x { lo = mid } else { hi = mid }
+    }
+    return curve((lo + hi) / 2, y1, y2)
   }
 }
 
