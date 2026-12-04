@@ -168,14 +168,27 @@ struct LiquidPlayerView: View {
 
     // MARK: Player
 
+    /// The title needs clear room above it: while the card is dragged shorter than that, the title steps
+    /// aside and the scrubber and transport stay, so text never sits against the top edge.
     private func player(_ track: NowPlayingTrack, controls: LiquidPlayerControls) -> some View {
+        ViewThatFits(in: .vertical) {
+            playerStack(track, controls: controls, showsTitle: true)
+            playerStack(track, controls: controls, showsTitle: false)
+        }
+    }
+
+    static let playerTitleClearance: CGFloat = 14
+
+    private func playerStack(_ track: NowPlayingTrack, controls: LiquidPlayerControls, showsTitle: Bool) -> some View {
         VStack(spacing: 0) {
-            Spacer(minLength: 0)
-            HStack(alignment: .center, spacing: 8) {
-                PlayerTitleBlock(track: track, titleSize: 15, subtitleSize: 13, spacing: 1)
-                    .shadow(color: .black.opacity(0.3), radius: 4)
-                    .contentShape(Rectangle()).onTapGesture(perform: onCycle)
-                LiquidTitleActions(track: track, model: model, controls: controls, size: 26)
+            Spacer(minLength: showsTitle ? Self.playerTitleClearance : 0)
+            if showsTitle {
+                HStack(alignment: .center, spacing: 8) {
+                    PlayerTitleBlock(track: track, titleSize: 15, subtitleSize: 13, spacing: 1)
+                        .shadow(color: .black.opacity(0.3), radius: 4)
+                        .contentShape(Rectangle()).onTapGesture(perform: onCycle)
+                    LiquidTitleActions(track: track, model: model, controls: controls, size: 26)
+                }
             }
             LiquidScrubber(track: track, seek: model.seek, tint: Self.tint(for: track), barHeight: 4, textSize: 10)
                 .padding(.top, 6)
