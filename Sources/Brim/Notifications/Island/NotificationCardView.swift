@@ -296,10 +296,11 @@ struct MessagesComposer: View {
       VoiceRecorderBar(recorder: voice, onSend: onSendVoice)
         .overlay(alignment: .bottomLeading) {
           // A voice message that did not go out stays recorded; say why under the bar.
-          if case .failed(let message) = replyState {
+          if let message = sendFailure {
             Text(verbatim: message).font(IslandFont.caption).foregroundStyle(.red).lineLimit(1).offset(y: 16)
           }
         }
+        .padding(.bottom, sendFailure == nil ? 0 : NotificationCardMetrics.captionLine)
         .transition(.opacity)
     } else {
       NotificationReplyBar(
@@ -310,6 +311,11 @@ struct MessagesComposer: View {
 
   private var failure: String? {
     if case .failed(let reason) = voice.state { return reason.message }
+    return nil
+  }
+
+  private var sendFailure: String? {
+    if case .failed(let message) = replyState { return message }
     return nil
   }
 }
@@ -342,7 +348,12 @@ enum NotificationCardMetrics {
     var attachmentChip = false
     var photoOpen = false
     var sent: SentReply? = nil
+    /// A line under the reply bar or the recorder: an error, a microphone note or "Connecting…".
+    var replyCaption = false
   }
+
+  /// The caption line under the reply bar (NotificationReplyBar pads itself by this much).
+  static let captionLine: CGFloat = 14
 
   static func height(_ layout: Layout) -> CGFloat {
     var height = plain
@@ -351,6 +362,7 @@ enum NotificationCardMetrics {
       if case .audio = sent { height = withReply }
     } else if layout.replyBar {
       height = layout.linking ? linking : withReply
+      if layout.replyCaption, !layout.linking { height += captionLine }
     }
     if layout.attachmentChip, layout.sent == nil {
       height += chipRow
