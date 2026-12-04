@@ -107,7 +107,7 @@ struct IslandClickThroughTests {
     panel.contentView = IslandPanel.host(view)
     panel.keyAllowed = true
     panel.ignoresMouseEvents = false
-    panel.orderFrontRegardless()
+    TestWindows.show(panel)
     let rig = Rig(panel: panel, presentation: presentation, directory: directory)
     try await settle(rig)
     return rig

@@ -50,7 +50,7 @@ struct CaptureThumbnailClickTests {
     let card = CGRect(origin: CGPoint(x: -30_000, y: -30_000), size: ThumbnailLayout.cardSize)
     let panel = ThumbnailPanel(frame: ThumbnailLayout.panelFrame(forCard: card))
     panel.contentView = ThumbnailHostingView(rootView: ThumbnailCardView(model: model, services: services))
-    panel.orderFrontRegardless()
+    TestWindows.show(panel)
     model.present()
     model.setHovered(true)
     try await Task.sleep(for: .milliseconds(700))

@@ -110,7 +110,7 @@ struct AirPodsBannerClipTests {
                           backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
     window.contentView = view
-    window.orderFrontRegardless()
+    TestWindows.show(window)
     defer { window.close() }
     view.start()
     try await Task.sleep(for: .milliseconds(700))

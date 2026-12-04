@@ -93,7 +93,7 @@ struct AirPods3DRenderTests {
                           backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
     window.contentView = host
-    window.orderFrontRegardless()
+    TestWindows.show(window)
     defer { window.close() }
     try await Task.sleep(for: .milliseconds(1600))
     let view = try #require(sceneView(in: host))

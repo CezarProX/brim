@@ -28,7 +28,7 @@ struct AgentQuestionDragTests {
     let host = AgentQuestionPanelController.host(for: card)
     let panel = AgentQuestionPanel(frame: CGRect(origin: CGPoint(x: 300, y: 300), size: host.fittingSize))
     panel.contentView = host
-    panel.orderFrontRegardless()
+    TestWindows.show(panel)
     // Wait for SwiftUI to lay the card out and put its drag area in place; under a loaded test run a fixed
     // sleep was not always enough.
     for _ in 0..<60 {

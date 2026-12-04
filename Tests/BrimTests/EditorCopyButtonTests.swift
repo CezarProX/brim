@@ -106,7 +106,7 @@ struct EditorCopyButtonTests {
         let controller = ShelfEditorWindowController(image: Self.solid(300, 200), onSaveToShelf: { _ in })
         let window = try #require(controller.window)
         window.setContentSize(CGSize(width: 1000, height: 600))
-        window.orderFrontRegardless()
+        TestWindows.show(window)
         defer { window.orderOut(nil); window.close() }
         try await Task.sleep(for: .milliseconds(600))
         let dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()

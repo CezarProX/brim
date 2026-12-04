@@ -27,7 +27,7 @@ struct ScreenshotEditorRenderTests {
                                             shadow: 0.6, corners: .medium)
         Self.annotate(controller.model.session)
         controller.model.session.currentTool = .arrow
-        window.orderFrontRegardless()
+        TestWindows.show(window)
         defer { window.orderOut(nil); window.close() }
         try await Task.sleep(for: .milliseconds(900))
 

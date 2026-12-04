@@ -39,7 +39,7 @@ struct SettingsWindowCaptureTests {
     let window = SettingsWindowController.makeWindow(rootView: SettingsRootView(destination: destination))
     window.appearance = appearance
     defer { window.orderOut(nil); window.close() }
-    window.orderFrontRegardless()
+    TestWindows.show(window)
     // Off every screen, so nothing flashes on the user's display.
     window.setFrameOrigin(NSPoint(x: -6000, y: -6000))
     try await Task.sleep(for: .milliseconds(wait))

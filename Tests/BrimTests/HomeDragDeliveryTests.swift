@@ -27,7 +27,7 @@ struct HomeDragDeliveryTests {
                           styleMask: [.borderless], backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
     window.contentView = NSHostingView(rootView: shelf)
-    window.orderFrontRegardless()
+    TestWindows.show(window)
     defer { window.close() }
     try await Task.sleep(for: .milliseconds(400))
 

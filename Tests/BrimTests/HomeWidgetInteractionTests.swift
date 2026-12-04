@@ -73,7 +73,7 @@ struct HomeWidgetInteractionTests {
         window.isReleasedWhenClosed = false
         let host = NSHostingView(rootView: shelf)
         window.contentView = host
-        window.orderFrontRegardless()
+        TestWindows.show(window)
         defer { window.close() }
         try await Task.sleep(for: .milliseconds(350))
         host.layoutSubtreeIfNeeded()
