@@ -403,7 +403,7 @@ struct NotificationHUDHost: View {
       draft: draft, linkPhase: phase, link: actions,
       unread: model.inbox.unread(for: item), attachment: model.attachments[item.id],
       photoOpen: model.photoOpen == item.id, sent: model.sent[item.id],
-      voice: model.voice, player: model.player, banner: banner)
+      voice: AppSettings.shared.messagesFileSendingEnabled ? model.voice : nil, player: model.player, banner: banner)
   }
 }
 

@@ -3335,7 +3335,7 @@
 "Drag across an app to change its volume. macOS asks once to allow System Audio Recording." = "Drag across an app to change its volume. macOS asks once to allow System Audio Recording.";
 
 
-/* Droppy parity: download live activity and the Messages banner (voice messages, photo, attach) */
+/* download live activity and the Messages banner (voice messages, photo, attach) */
 "%lld secs" = "%lld secs";
 "Allow Brim to use the microphone in System Settings" = "Allow Brim to use the microphone in System Settings";
 "Recording too short to send" = "Recording too short to send";

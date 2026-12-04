@@ -8,7 +8,7 @@ import Testing
 /// reference frames. PNGs go to <repo>/.context/renders/.
 @MainActor
 @Suite(.serialized)
-struct DroppyParityMessagesRenderTests {
+struct MessagesBannerStatesRenderTests {
   static let backdrop = LinearGradient(
     colors: [Color(red: 0.05, green: 0.07, blue: 0.85), Color(red: 0.1, green: 0.12, blue: 0.75)],
     startPoint: .top, endPoint: .bottom)

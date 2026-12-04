@@ -1,7 +1,7 @@
-# Island motion reference (Droppy films, measured 2026-12-04)
+# Island motion reference (reference films, measured 2026-12-04)
 
 What the competitor's island does, frame by frame, and what Brim matches. All films are 60 fps
-recordings from Droppy's site (`.context/droppy-site/films/` in the Conductor workspace). Every
+recordings from the reference site (kept outside the repository). Every
 frame of each transition was extracted with `ffmpeg` and read in order; sizes were measured by
 segmenting the island from the backdrop per frame, and springs were fitted to the measured
 curves (least squares over SwiftUI's `spring(response:dampingFraction:)` step response).

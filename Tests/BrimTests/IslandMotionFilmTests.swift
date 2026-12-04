@@ -48,7 +48,7 @@ struct IslandMotionFilmTests {
       var y: CGFloat = 0
       while y < rect.height {
         var x: CGFloat = 0
-        // Wavy bands of dots, like the clouds behind Droppy's island.
+        // Wavy bands of dots, like the clouds behind the reference island.
         let band = sin(y / 23) > 0.2
         while x < rect.width {
           if band || Int(x + y) % 37 == 0 {

@@ -5,7 +5,7 @@ import Testing
 @testable import Brim
 
 /// The island's content handoff and bubble split/merge are windows on the shell spring's own
-/// progress, so they cannot drift from the shape. Values come from the Droppy reference films
+/// progress, so they cannot drift from the shape. Values come from the reference films
 /// (docs/ISLAND-MOTION-REFERENCE.md).
 struct IslandMorphTimingTests {
   /// A SwiftUI spring(response:dampingFraction:) step response, to place frames on the curve.

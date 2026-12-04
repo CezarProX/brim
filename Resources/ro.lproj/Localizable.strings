@@ -3335,7 +3335,7 @@
 "Drag across an app to change its volume. macOS asks once to allow System Audio Recording." = "Trage peste o aplicație ca să-i schimbi volumul. macOS cere o dată acces la sunetul sistemului.";
 
 
-/* Droppy parity: download live activity and the Messages banner (voice messages, photo, attach) */
+/* download live activity and the Messages banner (voice messages, photo, attach) */
 "%lld secs" = "%lld s";
 "Allow Brim to use the microphone in System Settings" = "Permite-i lui Brim să folosească microfonul din Configurări sistem";
 "Recording too short to send" = "Înregistrarea e prea scurtă ca s-o trimiți";
