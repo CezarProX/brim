@@ -113,8 +113,10 @@ final class NotchPresentation: ObservableObject {
     var contentReveal: Task<Void, Never>?
     /// The pending reveal after a page change.
     var pageReveal: Task<Void, Never>?
-    /// The second phase of a close, pending; see IslandCloseSequence.swift.
-    var regrow: Task<Void, Never>?
+    /// The bubbles' return as a close lands, pending; see IslandCloseSequence.swift.
+    var bubbleReturn: Task<Void, Never>?
+    /// The open content's removal once it has blurred out at the start of a close.
+    var contentUnmount: Task<Void, Never>?
 
     /// Bubbles show beside the closed island only. The opening card swallows them and they pinch
     /// back off once a close has regrown to the compact size, as in the reference.

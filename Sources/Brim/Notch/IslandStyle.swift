@@ -347,8 +347,8 @@ extension AnyTransition {
   /// nearly shut around it; on a swap the old activity blurs away before the new one blurs in.
   static var islandMorphCompact: AnyTransition { handoff(anchor: .center) }
 
-  /// The compact content as a close regrows from the bare pill: in over the regrow's second half.
-  static var islandRegrowCompact: AnyTransition { handoff(anchor: .center, arrival: IslandMorphTiming.regrowArrival) }
+  /// The compact content as a close lands: in over the close spring's last third.
+  static var islandCloseCompact: AnyTransition { handoff(anchor: .center, arrival: IslandMorphTiming.compactArrival) }
 
   private static func handoff(anchor: UnitPoint, arrival: ClosedRange<CGFloat> = IslandMorphTiming.arrival) -> AnyTransition {
     if reducesMotion { return .identity }

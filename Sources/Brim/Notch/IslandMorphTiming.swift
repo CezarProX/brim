@@ -16,13 +16,17 @@ enum IslandMorphTiming {
   static let maxBlur: CGFloat = 8
   /// The open card's content blurring in once mounted: the reference takes about three frames.
   static let arrivalFade: Double = 0.08
-  /// Compact content as a close regrows from the bare pill: the reference shows it soft at ~60% of
-  /// the regrow and sharp by ~97%.
-  static let regrowArrival: ClosedRange<CGFloat> = 0.6...0.97
-  /// How much of the shell spring the black over the glass takes: it leaves in the open's first
-  /// quarter and closes over the glass in the close's last quarter, so the island stays glass while
-  /// it shrinks, as in the reference.
-  static let glassShows: ClosedRange<CGFloat> = 0...0.25
+  /// The open card's content blurring out as a close starts, in seconds, eased out: mostly gone by
+  /// ~35% of the close spring's travel and fully by ~55%, so there is something to follow while the
+  /// shell starts to move.
+  static let departureFade: Double = 0.12
+  /// Compact content (and the bubbles) as a close lands: soft from 70% of the close spring's travel,
+  /// sharp by 97%, so the end does not pop.
+  static let compactArrival: ClosedRange<CGFloat> = 0.7...0.97
+  /// How much of the shell spring the black over the glass takes: it thins out over the open's first
+  /// 45%, so the tint arrives with the growth rather than on the still-small island before it grows,
+  /// and closes over the glass in the close's last 45%, so the island stays glass while it shrinks.
+  static let glassShows: ClosedRange<CGFloat> = 0...0.45
   static let hiddenScale: CGFloat = 0.96
 
   /// A merging bubble (its transition running 1 -> 0) is under the island once progress drops to here.

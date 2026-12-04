@@ -263,7 +263,7 @@ struct NotchShelfView: View {
   }
 
   private func shell(geometry: NotchGeometry, expanded: Bool) -> some View {
-    // Open, the bare pill mid-close (IslandCloseSequence.swift), or the compact island.
+    // Open or the compact island (IslandCloseSequence.swift).
     let surfaceWidth = geometry.shellSize(expanded: expanded).width
     let surfaceHeight = geometry.shellSize(expanded: expanded).height
     // One surface morphs throughout the transition. Content keeps its final
@@ -287,8 +287,15 @@ struct NotchShelfView: View {
         clarity: theme.clarity, light: theme.usesLightGlass, windowTint: theme.windowTint,
         drawsMaterial: !materialOutside, settled: materialUp)
       .modifier(ShellGlassMasking(mask: glassMask))
-      if expanded && presentation.contentMounted {
-        // Mounted with the open, shown once its spring reaches the arrival window (IslandContentReveal).
+      if !expanded {
+        // Arrives as a close lands, blurring in over the close spring's last third.
+        compactContent
+          .frame(width: geometry.collapsedSize.width, height: geometry.collapsedSize.height)
+          .transition(.islandCloseCompact)
+      }
+      if presentation.contentMounted {
+        // Mounted with the open, shown once its spring reaches the arrival window; on close it blurs
+        // out with the shrinking shell, then unmounts (IslandContentReveal).
         let revealed = presentation.contentRevealed && !presentation.pageHidden
         expandedContent
           .padding(contentInsets(geometry))
@@ -301,15 +308,10 @@ struct NotchShelfView: View {
           .opacity(revealed ? 1 : 0)
           .allowsHitTesting(revealed)
           .transition(.identity)
-      } else if !geometry.bareClose {
-        // Arrives as the shell regrows from the bare pill, blurring in over the regrow's second half.
-        compactContent
-          .frame(width: geometry.collapsedSize.width, height: geometry.collapsedSize.height)
-          .transition(.islandRegrowCompact)
       }
     }
-    .frame(width: surfaceWidth, height: surfaceHeight, alignment: .top)
-    .clipShape(NotchSurfaceShape(expansion: shapeExpansion(expanded, geometry), floating: geometry.isFloating, closedHeight: geometry.notchHeight))
+    // Frame and clip from the same in-flight outline as the glass (ShellOutlineFrame), every frame.
+    .modifier(ShellOutlineFrame(mask: glassMask))
     .background(alignment: .top) {
       if materialOutside {
         IslandShellGlass(

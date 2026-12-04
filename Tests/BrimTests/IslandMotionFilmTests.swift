@@ -174,6 +174,24 @@ struct IslandMotionFilmTests {
     defer { link.invalidate() }
     var pacing: [String] = []
     func film(_ name: String, seconds: Double = 0.9, _ trigger: () async -> Void) async throws {
+      // QS_MOTION_LAYERS=1: no capture; on every display-link tick, the window's material and filled
+      // layers with their in-flight frames (IslandLayerProbe), to <scene>/layers.txt.
+      if env["QS_MOTION_LAYERS"] != nil, only?.contains(name) ?? true, let root = panel.contentView?.layer {
+        var lines: [String] = []
+        let start = CACurrentMediaTime()
+        lines.append(IslandLayerProbe.line(-0.001, IslandLayerProbe.materials(in: root)))
+        ticker.onTick = {
+          lines.append(IslandLayerProbe.line(CACurrentMediaTime() - start, IslandLayerProbe.materials(in: root)))
+        }
+        await trigger()
+        try await Task.sleep(for: .seconds(seconds))
+        ticker.onTick = nil
+        let folder = output.appendingPathComponent(name)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try lines.joined(separator: "\n").write(
+          to: folder.appendingPathComponent("layers.txt"), atomically: true, encoding: .utf8)
+        return
+      }
       guard only?.contains(name) ?? true, env["QS_MOTION_PACING"] == nil else {
         ticker.stamps.removeAll()
         await trigger()
@@ -306,7 +324,11 @@ struct IslandMotionFilmTests {
 @MainActor
 private final class FilmTicker: NSObject {
   var stamps: [CFTimeInterval] = []
-  @objc func tick(_ link: CADisplayLink) { stamps.append(link.timestamp) }
+  var onTick: (() -> Void)?
+  @objc func tick(_ link: CADisplayLink) {
+    stamps.append(link.timestamp)
+    onTick?()
+  }
 
   /// Tick count, median and worst interval, and intervals over 1.5 times the median (dropped frames).
   var summary: String {
