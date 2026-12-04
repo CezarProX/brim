@@ -15,8 +15,8 @@ enum NotchMotion {
         /// moves more than ~10% of it, with a spring-natural undershoot of under 1%.
         static let retract = Spring(response: 0.44, damping: 0.86)
 
-        /// Layout changes inside the open island, page changes included.
-        static let pageResize = Spring(response: 0.5, damping: 0.75)
+        /// Layout changes inside the open island, page changes included: no visible bounce in size.
+        static let pageResize = Spring(response: 0.42, damping: 0.85)
 
         static var open: Spring { tuned(measuredOpen, key: "Open") }
         static var close: Spring { tuned(retract, key: "Close") }

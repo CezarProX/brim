@@ -85,79 +85,12 @@ struct IslandOwnershipTests {
     #expect(notch.shellSize(expanded: false) == notch.collapsedSize)
   }
 
-  /// A close blurs the open content out over the close's first third while the shell moves, then
-  /// unmounts it; reopening during the fade keeps it and reveals it again.
-  @Test func closeFadesTheContentThenUnmountsIt() async throws {
-    let presentation = presentation()
-    presentation.isExpanded = true
-    presentation.followExpansion(true, animated: false)
-    presentation.isExpanded = false
-    presentation.followExpansion(false, animated: true, speedScale: 1)
-    #expect(!presentation.contentRevealed, "fading out")
-    #expect(presentation.contentMounted, "still on the shrinking shell")
-    // The view repeats the call unanimated; the fade keeps running.
-    presentation.followExpansion(false, animated: false)
-    #expect(presentation.contentMounted)
-    try await Task.sleep(for: .seconds(IslandMorphTiming.departureFade + 0.1))
-    #expect(!presentation.contentMounted)
-    // Reopened mid-fade: kept mounted and revealed again on the open spring.
-    presentation.isExpanded = true
-    presentation.followExpansion(true, animated: false)
-    presentation.isExpanded = false
-    presentation.followExpansion(false, animated: true, speedScale: 1)
-    presentation.isExpanded = true
-    presentation.followExpansion(true, animated: true, speedScale: 1)
-    #expect(presentation.contentMounted)
-    try await Task.sleep(for: .seconds(
-      max(IslandMorphTiming.departureFade, IslandMorphTiming.arrivalDelay(speedScale: 1)) + 0.15))
-    #expect(presentation.contentMounted && presentation.contentRevealed)
-    // Unanimated (Reduce Motion), it goes at once.
-    presentation.isExpanded = false
-    presentation.followExpansion(false, animated: false)
-    #expect(!presentation.contentMounted)
-  }
-
   @Test func flickHandsTheNotchToTheBubblesActivity() {
     let presentation = presentation()
     presentation.lead(with: .timer)
     #expect(presentation.leader == .timer)
     #expect(presentation.activities.primary == .timer)
     #expect(presentation.bubbles == IslandBubblePair(leading: .agent, trailing: .music))
-  }
-
-  @Test func openContentWaitsForTheSpringAndCloseHidesItAtOnce() async throws {
-    let presentation = presentation()
-    presentation.isExpanded = true
-    presentation.followExpansion(true, animated: true, speedScale: 1)
-    #expect(!presentation.contentRevealed, "hidden while the shell grows")
-    // Repeating it (the view's onChange does) does not restart or skip the wait.
-    presentation.followExpansion(true, animated: true, speedScale: 1)
-    #expect(!presentation.contentRevealed)
-    try await Task.sleep(for: .seconds(IslandMorphTiming.arrivalDelay(speedScale: 1) + 0.15))
-    #expect(presentation.contentRevealed)
-    presentation.isExpanded = false
-    presentation.followExpansion(false, animated: true, speedScale: 1)
-    #expect(!presentation.contentRevealed, "gone before the close animates")
-  }
-
-  @Test func aCloseBeforeTheRevealCancelsIt() async throws {
-    let presentation = presentation()
-    presentation.isExpanded = true
-    presentation.followExpansion(true, animated: true, speedScale: 1)
-    presentation.isExpanded = false
-    presentation.followExpansion(false, animated: true, speedScale: 1)
-    // Reopened at once: the island must not stay open and empty.
-    presentation.isExpanded = true
-    presentation.followExpansion(true, animated: true, speedScale: 1)
-    try await Task.sleep(for: .seconds(IslandMorphTiming.arrivalDelay(speedScale: 1) + 0.15))
-    #expect(presentation.contentRevealed)
-  }
-
-  @Test func unanimatedOpenShowsContentAtOnce() {
-    let presentation = presentation()
-    presentation.isExpanded = true
-    presentation.followExpansion(true, animated: false)
-    #expect(presentation.contentRevealed)
   }
 
   /// Only a change of what Home draws swaps the open content; the song has no card on Home and a

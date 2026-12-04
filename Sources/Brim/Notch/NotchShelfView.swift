@@ -155,16 +155,19 @@ struct NotchShelfView: View {
   var body: some View {
     let geometry = layoutGeometry
     let expanded = presentation.isExpanded
+    let target = stageTarget(geometry)
     VStack(spacing: IslandNavigationLayout.gap) {
-      shell(geometry: geometry, expanded: expanded)
-      if expanded && presentation.contentRevealed && !isDropMode && !isNotificationOpen && geometry.showsNavigation {
+      shell(geometry: geometry, target: target)
+      IslandChromePresence(
+        clock: presentation.stage.clock, fallback: .resting(target), drop: 14,
+        enabled: !isDropMode && !isNotificationOpen && geometry.showsNavigation
+      ) {
         IslandNavigationCapsule(
           page: page, trayCount: tray.items.count, unreadCount: notifications.inbox.unreadTotal,
           pages: visiblePages,
           favorites: geometry.tuning.favorites, highlight: theme.highlight,
           updateAvailable: updater.availableVersion != nil, onUpdate: openUpdateDialog,
           openFavorite: openWidget, select: setPage) { optionsMenu }
-          .transition(.islandCapsule)
           .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { frame in
             presentation.capsuleFrameInWindow = frame
             if abs((presentation.geometry.navigationWidth ?? 0) - frame.width) > 0.5 {
@@ -229,16 +232,17 @@ struct NotchShelfView: View {
     .onChange(of: visibleCompanions, initial: true) { _, companions in
       presentation.setBubbles(companions, route: route)
     }
-    // The controller sets the reveal up before it animates; this covers opening from elsewhere and
-    // an island that is already open when it appears (no wait then).
-    .onChange(of: presentation.isExpanded, initial: true) { was, open in
-      presentation.followExpansion(open, animated: open && !was && !reduceMotion)
+    // The single entry point of every transition: the target derived from the state, whoever
+    // changed it. The first one (and Reduce Motion's) lands at once or crossfades.
+    .onChange(of: target, initial: true) { _, next in
+      presentation.stage.transition(to: next, animated: true, reduceMotion: reduceMotion)
     }
     // Once open, the pages' thumbnails load off the main thread, so a page change does not stall on them.
-    .onChange(of: presentation.contentRevealed) { _, shown in
-      guard shown else { return }
+    .onChange(of: presentation.isExpanded) { _, open in
+      guard open else { return }
       store.prewarmThumbnails()
       (clipboard ?? DemoController.clipboardOverride ?? .shared).prewarmThumbnails()
+      warmPagesAfterOpen()
     }
     .onChange(of: isMusicHome, initial: true) { _, _ in
       presentation.geometry.compactMusicLayout = false
@@ -266,72 +270,61 @@ struct NotchShelfView: View {
     }
   }
 
-  private func shell(geometry: NotchGeometry, expanded: Bool) -> some View {
-    // Open or the compact island (IslandCloseSequence.swift).
-    let surfaceWidth = geometry.shellSize(expanded: expanded).width
-    let surfaceHeight = geometry.shellSize(expanded: expanded).height
-    // One surface morphs throughout the transition. Content keeps its final
-    // layout size, so text and controls never squeeze into the collapsed width.
-    let scale = geometry.effectiveOpenScale
-    let natural = geometry.naturalExpandedSize
-    let glassMask = ShellGlassMask(
-      size: CGSize(width: surfaceWidth, height: surfaceHeight), expansion: shapeExpansion(expanded, geometry),
-      floating: geometry.isFloating, closedHeight: geometry.notchHeight)
-    // Live, the AppKit glass is drawn outside the clip (IslandShellGlass); render tests blur a
-    // wallpaper snapshot in SwiftUI, which the clip handles.
+  /// Where the stage is going, from the island's state now. `IslandStage` gets it from one place,
+  /// `body`'s onChange, whatever changed the state (the controller, a tab, the demo, a test).
+  func stageTarget(_ geometry: NotchGeometry) -> IslandStageTarget {
+    let expanded = presentation.isExpanded
+    let outline = IslandOutline(
+      size: geometry.shellSize(expanded: expanded), expansion: shapeExpansion(expanded, geometry),
+      offsetX: expanded ? 0 : geometry.collapsedMainOffset)
+    guard expanded else { return IslandStageTarget(open: false, slot: .compact, outline: outline) }
+    return IslandStageTarget(
+      open: true, slot: currentOpenSlot, outline: outline,
+      layout: IslandSlotLayout(natural: geometry.naturalExpandedSize, scale: geometry.effectiveOpenScale,
+                               size: geometry.expandedSize, insets: contentInsets(geometry)))
+  }
+
+  private func shell(geometry: NotchGeometry, target: IslandStageTarget) -> some View {
+    let stage = presentation.stage
+    let clock = stage.clock
+    let fallback = IslandStageFrame.resting(target)
+    let expanded = presentation.isExpanded
+    let floating = geometry.isFloating
+    let closedHeight = geometry.notchHeight
+    // Live, the glass is drawn outside the clip (IslandShellGlass); render tests blur a wallpaper
+    // snapshot in SwiftUI, which the clip handles.
     let materialOutside = backdropSnapshot == nil
-    let materialUp = presentation.contentRevealed || ShellMaterialPolicy.showsInMotion(
+    let materialUp = expanded || ShellMaterialPolicy.showsInMotion(
       ShellMaterialPolicy.kind(hasLiquidGlass: GlassSupport.hasLiquidGlass, reduceTransparency: reduceTransparency))
     return ZStack(alignment: .top) {
       DynamicGlassShellBackdrop(
         // One backdrop for both states: it turns itself solid black when closed.
         style: theme.effectiveSurface,
         level: theme.glassLevel, tinted: theme.tinted, expanded: expanded,
-        solidHeight: geometry.isFloating ? 0 : (max(geometry.notchHeight, 12) + 6) * scale,
+        solidHeight: floating ? 0 : (max(geometry.notchHeight, 12) + 6) * geometry.effectiveOpenScale,
         clarity: theme.clarity, light: theme.usesLightGlass, windowTint: theme.windowTint,
-        drawsMaterial: !materialOutside, settled: materialUp)
-      .modifier(ShellGlassMasking(mask: glassMask))
-      if !expanded {
-        // Arrives as a close lands, blurring in over the close spring's last third.
-        compactContent
-          .frame(width: geometry.collapsedSize.width, height: geometry.collapsedSize.height)
-          .transition(.islandCloseCompact)
-      }
-      if presentation.contentMounted {
-        // Mounted with the open, shown once its spring reaches the arrival window; on close it blurs
-        // out with the shrinking shell, then unmounts (IslandContentReveal).
-        let revealed = presentation.contentRevealed
-        expandedContent
-          .padding(contentInsets(geometry))
-          .frame(width: natural.width, height: natural.height, alignment: .top)
-          .scaleEffect(scale, anchor: .top)
-          .frame(width: geometry.expandedSize.width, height: geometry.expandedSize.height, alignment: .top)
-          .offset(x: presentation.pageDrag)
-          .blur(radius: revealed ? 0 : IslandMorphTiming.maxBlur)
-          .scaleEffect(revealed ? 1 : IslandMorphTiming.hiddenScale, anchor: .top)
-          .opacity(revealed ? 1 : 0)
-          .allowsHitTesting(revealed)
-          .transition(.identity)
+        drawsMaterial: !materialOutside, settled: materialUp, stageClock: clock, stageFallback: fallback)
+      .modifier(IslandStageGlassMask(clock: clock, fallback: fallback, floating: floating, closedHeight: closedHeight))
+      // Every slot showing, each at its own final layout, faded and blurred by the engine.
+      IslandStageSlots(stage: stage, fallback: fallback) { slot in
+        AnyView(slotView(slot, geometry: geometry, target: target))
       }
     }
-    // Frame and clip from the same in-flight outline as the glass (ShellOutlineFrame), every frame.
-    .modifier(ShellOutlineFrame(mask: glassMask))
+    // Frame and clip: the engine's in-flight outline, the same value the glass reads.
+    .modifier(IslandStageOutline(clock: clock, fallback: fallback, floating: floating, closedHeight: closedHeight))
     .background(alignment: .top) {
       if materialOutside {
         IslandShellGlass(
           style: theme.effectiveSurface, tinted: theme.tinted, clarity: theme.clarity, light: theme.usesLightGlass,
-          expanded: expanded, canvas: geometry.hostingFrame.size, mask: glassMask,
-          settled: presentation.contentRevealed)
+          expanded: expanded, canvas: geometry.hostingFrame.size, settled: expanded)
+        .modifier(IslandStageGlassMask(clock: clock, fallback: fallback, floating: floating, closedHeight: closedHeight))
       }
     }
+    .background { IslandStageClockHost(stage: stage).frame(width: 1, height: 1) }
     .overlay {
       if glass {
-        // The bottom lip where the glass meets the wallpaper. It stays mounted and fades, so it
-        // morphs with the shell: inserted on open, it would land at the final size ahead of the shell.
-        ShellRimView(shape: NotchSurfaceShape(
-          expansion: shapeExpansion(expanded, geometry), floating: geometry.isFloating,
-          closedHeight: geometry.notchHeight))
-          .opacity(expanded ? 1 : 0)
+        // The bottom lip where the glass meets the wallpaper, on the in-flight outline.
+        IslandStageRim(clock: clock, fallback: fallback, floating: floating, closedHeight: closedHeight)
       }
       if geometry.isSimulatedNotch && !(expanded && glass) {
         // External displays have no physical cutout and often use a
@@ -344,57 +337,87 @@ struct NotchShelfView: View {
     // Behind the shell, so a bubble splits out from under the island's edge and merges back under it.
     .background(alignment: .topLeading) { bubble(.leading, geometry: geometry) }
     .background(alignment: .topTrailing) { bubble(.trailing, geometry: geometry) }
-    // Furthest back, so the bubbles beside the open card are not under its blur.
+    // Furthest back, so the bubbles beside the open card are not under its blur. An AppKit blur that
+    // cannot fade: it mounts once the card has opened and goes as a close starts.
     .background(alignment: .top) {
-      if expanded && presentation.contentRevealed && theme.showsProgressiveBlur {
-        ProgressiveBlurHalo(size: CGSize(width: surfaceWidth, height: surfaceHeight), floating: geometry.isFloating)
-          .transition(.islandHalo)
+      if theme.showsProgressiveBlur {
+        IslandOpenChromeGate(clock: clock, fallback: fallback) { outline in
+          ProgressiveBlurHalo(size: outline.size, floating: floating)
+        }
       }
     }
     .overlay(alignment: .top) { if !expanded { pillGlances(geometry) } }
-    .offset(x: expanded ? 0 : geometry.collapsedMainOffset)
-    // Bubbles come and go from model updates that carry no animation: the pill resizes and re-centres
-    // for them on the shell's spring instead of jumping, so a leaving bubble is seen merging into it.
+    .modifier(IslandStageOffset(clock: clock, fallback: fallback))
+    // Bubbles and the compact row's own swaps still ride these springs (not the stage's: see
+    // IslandStage); the shell's outline does not, it is the engine's.
     .animation(NotchMotion.expansion(true, reduceMotion: reduceMotion), value: presentation.bubbles)
     .animation(NotchMotion.layout(reduceMotion: reduceMotion), value: activities)
     .animation(NotchMotion.layout(reduceMotion: reduceMotion), value: route)
     .animation(NotchMotion.layout(reduceMotion: reduceMotion), value: glances.reservedWidth(.left) + glances.reservedWidth(.right))
     .animation(NotchMotion.expansion(presentation.geometry.hudHovered, reduceMotion: reduceMotion), value: presentation.geometry.hudHovered)
-    .animation(
-      expanded ? NotchMotion.layout(reduceMotion: reduceMotion) : nil, value: geometry.expandedSize
-    )
   }
 
+  /// Once the open has settled, builds the main pages hidden, one every few frames, so a page change
+  /// never pays a page's build cost mid-animation. They go when the island has closed.
+  private func warmPagesAfterOpen() {
+    let presentation = presentation
+    Task { @MainActor in
+      try? await Task.sleep(for: .seconds(0.4 * AppSettings.shared.shellAnimationSpeed.durationScale))
+      for (slot, layout) in warmPages {
+        guard presentation.isExpanded else { return }
+        presentation.stage.warm(slot, layout: layout)
+        try? await Task.sleep(for: .milliseconds(60))
+      }
+    }
+  }
+
+  /// One slot of the stage. Open slots are laid out at their own final size, anchored top-centre, so
+  /// the moving outline reveals them; a slot that is leaving keeps the layout it was shown with.
   @ViewBuilder
-  private var expandedContent: some View {
-    if isNotificationOpen {
+  private func slotView(_ slot: IslandSlot, geometry: NotchGeometry, target: IslandStageTarget) -> some View {
+    switch slot {
+    case .compact:
+      compactContent
+    case .page, .card:
+      let layout = (slot == target.slot ? target.layout : nil) ?? presentation.stage.layout(for: slot)
+        ?? IslandSlotLayout(natural: geometry.naturalExpandedSize, scale: geometry.effectiveOpenScale,
+                            size: geometry.expandedSize, insets: contentInsets(geometry))
+      openContent(slot)
+        .padding(layout.insets)
+        .frame(width: layout.natural.width, height: layout.natural.height, alignment: .top)
+        .scaleEffect(layout.scale, anchor: .top)
+        .frame(width: layout.size.width, height: layout.size.height, alignment: .top)
+        .offset(x: slot == target.slot ? presentation.pageDrag : 0)
+    }
+  }
+
+  /// An open slot's content. No transition or animation of its own: the stage shows and hides it.
+  @ViewBuilder
+  private func openContent(_ slot: IslandSlot) -> some View {
+    switch slot {
+    case .card(.notification):
       NotificationHUDHost(model: notifications)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .transition(.islandContent)
-    } else if !presentation.convertURLs.isEmpty {
+    case .card(.convert):
       ConvertCard(urls: presentation.convertURLs) {
         withAnimation(NotchMotion.layout(reduceMotion: reduceMotion)) { presentation.convertURLs = [] }
       }
-      .transition(.islandContent)
-    } else if !presentation.localSendURLs.isEmpty {
+    case .card(.localSend):
       LocalSendView(model: .shared, files: presentation.localSendURLs) {
         withAnimation(NotchMotion.layout(reduceMotion: reduceMotion)) { presentation.localSendURLs = [] }
       }
-      .transition(.islandContent)
-    } else if presentation.isShowingDropTargets {
+    case .card(.dropTargets):
       QuickActionTilesRow(transform: { urls in
         withAnimation(NotchMotion.layout(reduceMotion: reduceMotion)) {
           presentation.isShowingDropTargets = false
           presentation.convertURLs = urls
         }
       }, uninstall: presentation.dropOffersUninstall)
-      .transition(.islandContent)
-    } else {
-      pageContent
-        .id(morphContentKey)
-        // Old and new crossfade with the switch while the shell resizes (IslandPageCrossfade).
-        .transition(.islandPage)
+    case .page(let key):
+      pageContent(for: key)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    case .compact:
+      EmptyView()
     }
   }
 

@@ -47,24 +47,6 @@ struct IslandMorphTimingTests {
     #expect(opacity(13) > 0.9)
   }
 
-  /// Closing: the open content blurs out over about the close's first third (not gone on frame 1,
-  /// not lingering past half the travel), and the compact content arrives over its last third.
-  @Test func closeContentHandoffSpansTheRetract() throws {
-    let close = NotchMotion.Spring.retract
-    let third = try #require(IslandMorphTiming.time(toReach: 0.25, response: close.response, damping: close.damping))
-    let most = try #require(IslandMorphTiming.time(toReach: 0.6, response: close.response, damping: close.damping))
-    #expect(IslandMorphTiming.departureFade >= third && IslandMorphTiming.departureFade <= most)
-    #expect(IslandMorphTiming.departureFade > 2.0 / 60, "visible over several frames")
-    func compact(_ t: Double) -> CGFloat {
-      IslandMorphTiming.reveal(spring(t, response: close.response, damping: close.damping),
-                               window: IslandMorphTiming.compactArrival).opacity
-    }
-    let landing = try #require(IslandMorphTiming.time(toReach: 0.7, response: close.response, damping: close.damping))
-    #expect(compact(landing - 0.01) == 0, "nothing while the shell is still wide")
-    let near = try #require(IslandMorphTiming.time(toReach: 0.97, response: close.response, damping: close.damping))
-    #expect(compact(near) > 0.99, "sharp before the shell lands")
-  }
-
   /// The retract is one spring from open to compact: velocity continuous from the first frame to
   /// rest, no frame moving more than a quarter of the travel at 120 Hz (40% at 60 Hz, the owner's
   /// bound for "visible as motion"), an undershoot past compact of under 1%, settled in 0.3–0.5 s.
@@ -86,25 +68,6 @@ struct IslandMorphTimingTests {
     #expect(settled >= 36 && settled <= 60, "within 1% of compact between 0.3 and 0.5 s")
   }
 
-  /// A page change is one crossfade: the windows overlap, the card is never empty (old + new opacity
-  /// never below 0.5), the new page starts by 0.06 s and is sharp by ~0.22 s, the old is gone by 0.12 s.
-  @Test func pageCrossfadeNeverLeavesTheCardEmpty() {
-    typealias Plan = IslandPageCrossfade
-    #expect(Plan.incomingDelay < Plan.outgoing, "the windows overlap")
-    #expect(Plan.incomingDelay <= 0.06)
-    #expect(Plan.incomingDelay + Plan.incoming <= 0.22)
-    #expect(Plan.outgoing >= 0.1 && Plan.outgoing <= 0.13)
-    for ms in 0...300 {
-      let t = Double(ms) / 1000
-      #expect(Plan.outgoingOpacity(t) + Plan.incomingOpacity(t) >= 0.5, "card nearly empty at \(ms) ms")
-    }
-    #expect(Plan.outgoingOpacity(0) == 1 && Plan.incomingOpacity(0) == 0)
-    #expect(Plan.outgoingOpacity(Plan.outgoing) < 0.001)
-    #expect(Plan.incomingOpacity(Plan.incomingDelay + Plan.incoming) > 0.999)
-    // The curves are SwiftUI's: easeOut is ahead of linear, easeIn behind.
-    #expect(Plan.easeOut(0.5) > 0.65 && Plan.easeIn(0.5) < 0.35)
-  }
-
   /// `defaults write … debugCloseResponse/Damping` override the built-in springs, within range only.
   @Test func debugDefaultsTuneTheSprings() throws {
     let defaults = try #require(UserDefaults(suiteName: "IslandMorphTimingTests.\(UUID().uuidString)"))
@@ -118,18 +81,6 @@ struct IslandMorphTimingTests {
     defaults.set(40.0, forKey: "debugOpenResponse")
     #expect(NotchMotion.Spring.tuned(.measuredOpen, key: "Open", defaults: defaults) == .measuredOpen,
             "out of range is ignored")
-  }
-
-  /// Open content hosted in AppKit (scroll views) cannot be windowed frame by frame, so the open card
-  /// mounts its content when the open spring reaches the arrival window: ~frame 10 at 60 Hz.
-  @Test func contentMountsWhenTheOpenSpringReachesTheWindow() throws {
-    let open = NotchMotion.Spring.open
-    let t = try #require(IslandMorphTiming.time(toReach: IslandMorphTiming.arrival.lowerBound, response: open.response,
-                                   damping: open.damping))
-    #expect(abs(spring(t, response: open.response, damping: open.damping) - IslandMorphTiming.arrival.lowerBound) < 0.01)
-    #expect(t > 9.0 / 60 && t < 11.0 / 60)
-    #expect(IslandMorphTiming.arrivalDelay(speedScale: 2) == 2 * IslandMorphTiming.arrivalDelay(speedScale: 1))
-    #expect(IslandMorphTiming.time(toReach: 2, response: 0.4, damping: 1) == nil, "never reached")
   }
 
   /// Open is the reference's fit; the close was slowed from the fitted 0.34 / 0.80, which read as

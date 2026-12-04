@@ -297,17 +297,6 @@ struct IslandHandoff: ViewModifier, Animatable {
   }
 }
 
-/// A page in a page change's crossfade: blurred and transparent at 0, sharp at 1.
-private struct IslandPageFade: ViewModifier {
-  let shown: CGFloat
-
-  func body(content: Content) -> some View {
-    content
-      .opacity(shown)
-      .blur(radius: (1 - shown) * IslandMorphTiming.maxBlur)
-  }
-}
-
 /// Content arrives the way Dynamic Island content does: it sharpens and settles into place.
 private struct IslandReveal: ViewModifier {
   let progress: CGFloat
@@ -348,25 +337,9 @@ extension AnyTransition {
       removal: .opacity.animation(.easeOut(duration: 0.08)))
   }
 
-  /// A page change in the open island: old and new crossfade on their own eases, started with the
-  /// switch (`IslandPageCrossfade`). Each carries its animation, which content hosted in AppKit (the
-  /// Clipboard and Home scroll views) follows, where it ignored a window on the resize spring.
-  static var islandPage: AnyTransition {
-    if reducesMotion { return .identity }
-    let speed = AppSettings.shared.shellAnimationSpeed.durationScale
-    let fade = AnyTransition.modifier(active: IslandPageFade(shown: 0), identity: IslandPageFade(shown: 1))
-    return .asymmetric(
-      insertion: fade.animation(.easeOut(duration: IslandPageCrossfade.incoming * speed)
-        .delay(IslandPageCrossfade.incomingDelay * speed)),
-      removal: fade.animation(.easeIn(duration: IslandPageCrossfade.outgoing * speed)))
-  }
-
   /// The closed island's content: the same handoff, centred. On close it arrives once the shell has
   /// nearly shut around it; on a swap the old activity blurs away before the new one blurs in.
   static var islandMorphCompact: AnyTransition { handoff(anchor: .center) }
-
-  /// The compact content as a close lands: in over the close spring's last third.
-  static var islandCloseCompact: AnyTransition { handoff(anchor: .center, arrival: IslandMorphTiming.compactArrival) }
 
   private static func handoff(anchor: UnitPoint, arrival: ClosedRange<CGFloat> = IslandMorphTiming.arrival) -> AnyTransition {
     if reducesMotion { return .identity }
@@ -378,17 +351,6 @@ extension AnyTransition {
                          identity: IslandHandoff(progress: 1, window: departure, anchor: anchor)))
   }
 
-  /// The blur halo around the open shell: it is inserted at the final size, so it mounts with the
-  /// content, once the shell has nearly reached it, instead of flashing a full-size outline.
-  static var islandHalo: AnyTransition {
-    if reducesMotion { return .opacity }
-    return .asymmetric(
-      insertion: .opacity.animation(.easeOut(duration: 0.2)),
-      // Gone at once with the content: the halo is an AppKit blur, which ignored the fade and showed
-      // as a dark slab under the closing shell for the whole close spring.
-      removal: .identity)
-  }
-
   /// Rows and drawers that grow out of the control above them.
   static var islandDrop: AnyTransition {
     if reducesMotion { return .identity }
@@ -396,17 +358,5 @@ extension AnyTransition {
       insertion: .modifier(active: IslandReveal(progress: 0), identity: IslandReveal(progress: 1))
         .combined(with: .offset(y: -8)),
       removal: .opacity.combined(with: .offset(y: -4)))
-  }
-
-  /// The navigation capsule drops out from under the island after it opens.
-  static var islandCapsule: AnyTransition {
-    if reducesMotion { return .identity }
-    return .asymmetric(
-      insertion: .modifier(active: IslandReveal(progress: 0), identity: IslandReveal(progress: 1))
-        .combined(with: .offset(y: -14))
-        .animation(.spring(duration: 0.46, bounce: 0.3)),
-      // Gone at once: its glass is AppKit, which ignored the fade and lingered as a square slab
-      // under the closing shell. It mounts and unmounts with the open card's content.
-      removal: .identity)
   }
 }

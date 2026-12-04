@@ -21,6 +21,9 @@ struct DynamicGlassShellBackdrop: View {
   /// only once the island has settled with the frosted fallback (`ShellMaterialPolicy.showsInMotion`).
   /// While it is down the veil's readability floor is computed for the unfiltered wallpaper.
   var settled = true
+  /// The transition engine's clock: the black over the glass follows its openness (live island).
+  var stageClock: IslandStageClock?
+  var stageFallback: IslandStageFrame?
   /// Keeps the blur mounted through the close, under the black, instead of only while open.
   @State private var blurHeld = false
   @State private var blurRelease: Task<Void, Never>?
@@ -71,9 +74,14 @@ struct DynamicGlassShellBackdrop: View {
               }
           } else {
             // The material outside the clip covers the shell's in-flight outline on every frame, so
-            // the glass can stay glass while the island shrinks: the black only closes over it at
-            // the end of the close (and leaves at the start of the open), on the shell's own spring.
-            Color.black.modifier(ShellGlassVeil(progress: expanded ? 1 : 0))
+            // the glass can stay glass while the island shrinks: the black closes over it in the
+            // close's last part and thins in the open's first, on the engine's clock.
+            if let stageClock {
+              Color.black.modifier(IslandBlackOverGlass(
+                clock: stageClock, fallback: stageFallback ?? Self.restingFrame(expanded)))
+            } else {
+              Color.black.opacity(expanded ? 0 : 1)
+            }
           }
         } else {
           Color.black
@@ -83,6 +91,11 @@ struct DynamicGlassShellBackdrop: View {
     .allowsHitTesting(false)
     .accessibilityHidden(true)
     .onChange(of: expanded, initial: true) { _, open in holdBlur(open) }
+  }
+
+  private static func restingFrame(_ open: Bool) -> IslandStageFrame {
+    IslandStageFrame(outline: IslandOutline(size: .zero, expansion: open ? 1 : 0), openness: open ? 1 : 0,
+                     opacity: [:], arriving: .compact, progress: 1)
   }
 
   private func holdBlur(_ open: Bool) {
@@ -195,24 +208,10 @@ struct SnapshotBlur: View {
   }
 }
 
-/// The black over the island's glass, on the shell's own transaction: see `IslandMorphTiming.glassShows`.
-struct ShellGlassVeil: ViewModifier, Animatable {
-  var progress: CGFloat
-
-  var animatableData: CGFloat {
-    get { progress }
-    set { progress = newValue }
-  }
-
-  func body(content: Content) -> some View {
-    content.opacity(1 - IslandMorphTiming.ramp(progress, IslandMorphTiming.glassShows))
-  }
-}
-
 /// The island's glass material, drawn outside the shell's clip. With Liquid Glass it is the system
 /// glass shaped by the shell's outline (`ShellSystemGlass`), up through the whole transition: filmed
 /// under a moving outline it follows every frame. Before Liquid Glass it is the frosted AppKit
-/// material at a fixed canvas size, masked to the in-flight outline (`ShellGlassMasking`), and shown
+/// material at a fixed canvas size, masked to the in-flight outline (`IslandStageGlassMask`), and shown
 /// only once the island has settled, because that material's blur region lags a moving mask.
 struct IslandShellGlass: View {
   let style: IslandSurfaceStyle
@@ -221,7 +220,6 @@ struct IslandShellGlass: View {
   let light: Bool
   let expanded: Bool
   let canvas: CGSize
-  let mask: ShellGlassMask
   /// The open island has settled (its content is showing).
   var settled = true
   @State private var held = false
@@ -248,9 +246,6 @@ struct IslandShellGlass: View {
       }
     }
     .frame(width: canvas.width, height: canvas.height, alignment: .top)
-    // On the always-mounted container: the material below reads the in-flight outline every frame,
-    // even on the frame it is inserted.
-    .modifier(ShellGlassMasking(mask: mask))
     // The frosted fallback fades in with the content and goes at once when it does.
     .opacity(shows ? 1 : 0)
     .animation(shows ? .easeOut(duration: 0.15) : nil, value: shows)
