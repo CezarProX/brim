@@ -83,7 +83,11 @@ struct IslandPresentationTests {
         presentation.selectedActivity = .timer
         presentation.updateActivities(IslandActivities(recording: true, call: false, music: false, timer: true))
         #expect(presentation.selectedActivity == .timer)
-        #expect(presentation.geometry.secondaryActivity == .recording)
+        // Open, the card has swallowed its bubbles; closed, the recording leads and the timer rides beside.
+        #expect(presentation.geometry.secondaryActivity == nil)
+        presentation.isExpanded = false
+        presentation.refreshBubbles()
+        #expect(presentation.geometry.secondaryActivity == .timer)
     }
 
     @Test func recordingInterruptsMusicAndRestoresItAfterStopping() {

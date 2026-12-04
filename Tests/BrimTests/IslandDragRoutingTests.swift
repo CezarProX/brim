@@ -31,6 +31,17 @@ struct IslandDragRoutingTests {
     #expect(IslandDragRouting.route(open: false, openWidget: nil, remembered: .cleaner, dragged: [app]) == .widget)
   }
 
+  /// A drop widget keeps only what it can take: an app for the Cleaner, an image for Remove
+  /// Background. A PNG dragged while the Cleaner was the last page still gets the tiles.
+  @Test func dropWidgetKeepsOnlyWhatItTakes() {
+    #expect(IslandDragRouting.route(open: false, openWidget: nil, remembered: .cleaner, dragged: [photo]) == .tiles(uninstall: false))
+    #expect(IslandDragRouting.route(open: true, openWidget: .cleaner, remembered: nil, dragged: [photo]) == .tiles(uninstall: false))
+    #expect(IslandDragRouting.route(open: true, openWidget: .removeBackground, remembered: nil, dragged: [app]) == .tiles(uninstall: true))
+    #expect(IslandDragRouting.route(open: false, openWidget: nil, remembered: .removeBackground, dragged: [photo]) == .widget)
+    #expect(IslandDragRouting.route(open: true, openWidget: .cleaner, remembered: nil, dragged: []) == .tiles(uninstall: false),
+            "nothing readable yet (a promise): the tiles")
+  }
+
   @Test func otherwiseTilesWithUninstallOnlyForApps() {
     #expect(IslandDragRouting.route(open: false, openWidget: nil, remembered: nil, dragged: [app]) == .tiles(uninstall: true))
     #expect(IslandDragRouting.route(open: false, openWidget: nil, remembered: .calendar, dragged: [photo]) == .tiles(uninstall: false))

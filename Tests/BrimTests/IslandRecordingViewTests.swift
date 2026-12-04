@@ -38,10 +38,15 @@ struct IslandRecordingViewTests {
         let x = Int((frame.midX - presentation.geometry.hostingFrame.minX) * scale)
         let y = Int(17 * scale)
         let bubble = try #require(bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB))
-        #expect(bubble.alphaComponent > 0.9, "Detached bubble must not be clipped outside the main shell")
-        let gapX = Int((frame.minX - 4 - presentation.geometry.hostingFrame.minX) * scale)
-        let gap = try #require(bitmap.colorAt(x: gapX, y: y))
-        #expect(gap.alphaComponent < 0.01, "The bubble must be separated by a transparent gap")
+        if expanded {
+            // The open card swallows the bubbles, as the reference's growing shell does.
+            #expect(bubble.alphaComponent < 0.01, "No bubble beside the open card")
+        } else {
+            #expect(bubble.alphaComponent > 0.9, "Detached bubble must not be clipped outside the main shell")
+            let gapX = Int((frame.minX - 4 - presentation.geometry.hostingFrame.minX) * scale)
+            let gap = try #require(bitmap.colorAt(x: gapX, y: y))
+            #expect(gap.alphaComponent < 0.01, "The bubble must be separated by a transparent gap")
+        }
         var redPixels = 0
         for row in 0..<bitmap.pixelsHigh {
             for col in stride(from: 0, to: bitmap.pixelsWide, by: 2) {

@@ -55,6 +55,12 @@ struct WaveformTransitionTests {
                 }
                 try await Task.sleep(for: .milliseconds(180))
             }
+            // The open island swallows its bubbles (as the reference does), so the waveform is
+            // checked where it lands once the island closes: the song back on the island.
+            withAnimation(NotchMotion.expansion(false, reduceMotion: false)) {
+                presentation.isExpanded = false
+                presentation.refreshBubbles()
+            }
         } else {
             await probe.stop()
             await recording.refreshNow()
@@ -66,19 +72,20 @@ struct WaveformTransitionTests {
             host.cacheDisplay(in: host.bounds, to: bitmap)
             let scale = CGFloat(bitmap.pixelsWide) / size.width
             let geometry = presentation.geometry
-            let bubble = geometry.secondaryFrame(expanded: true)
-            let expected = switchingTimer
-                ? CGRect(x: bubble.midX - geometry.hostingFrame.minX - 10, y: 0, width: 20, height: geometry.secondarySize.height)
-                // The waveform hugs the right wing's outer inset (CompactLayout.wingOuter); it may
-                // be up to 32pt wide, and a shift of even a few points left of that fails.
-                : CGRect(x: size.width / 2 + geometry.collapsedSize.width / 2 - CompactLayout.wingOuter - 32,
-                         y: 0, width: 34, height: geometry.collapsedSize.height)
+            // The waveform hugs the right wing's outer inset (CompactLayout.wingOuter); it may
+            // be up to 32pt wide, and a shift of even a few points left of that fails.
+            let main = size.width / 2 + geometry.collapsedMainOffset
+            let expected = CGRect(x: main + geometry.collapsedSize.width / 2 - CompactLayout.wingOuter - 32,
+                                  y: 0, width: 34, height: geometry.collapsedSize.height)
             var bright = 0
             var outside = 0
-            let sampledHeight = switchingTimer ? Int(geometry.secondarySize.height * scale) : bitmap.pixelsHigh
-            let sampledLeft = switchingTimer ? Int((size.width / 2 + geometry.expandedSize.width / 2) * scale) : bitmap.pixelsWide / 2
+            // Up to the timer's bubble (when it shows): its readout is bright too.
+            let sampledHeight = bitmap.pixelsHigh
+            let sampledLeft = bitmap.pixelsWide / 2
+            let sampledRight = geometry.hasSecondaryActivity
+                ? Int((geometry.secondaryFrame(expanded: false).minX - geometry.hostingFrame.minX) * scale) : bitmap.pixelsWide
             for y in 0..<sampledHeight {
-                for x in sampledLeft..<bitmap.pixelsWide {
+                for x in sampledLeft..<max(sampledLeft, sampledRight) {
                     guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB),
                           color.alphaComponent > 0.5, color.redComponent > 0.5,
                           color.greenComponent > 0.5, color.blueComponent > 0.5 else { continue }
