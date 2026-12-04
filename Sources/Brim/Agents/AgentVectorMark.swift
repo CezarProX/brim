@@ -86,13 +86,21 @@ struct AgentVectorMark: View {
     face([center, upperRight, lowerRight, bottom], 0.34)
     // The bright facet that turns the cube into Cursor's pointer.
     face([center, upperRight, CGPoint(x: w * 0.5, y: h * 0.71)], 0.78)
+    var outline = Path()
+    outline.addLines([top, upperRight, lowerRight, bottom, lowerLeft, upperLeft])
+    outline.closeSubpath()
+    context.stroke(outline, with: .color(edge), style: StrokeStyle(lineWidth: max(0.75, w * 0.03), lineJoin: .round))
   }
+
+  /// Keeps the light greys of Cursor and OpenCode visible on the light Settings window too.
+  private static let edge = Color(white: 0.5, opacity: 0.7)
 
   /// A rounded block with a hollow top and a filled lower half.
   private static func block(_ context: inout GraphicsContext, _ rect: CGRect) {
     let w = rect.width, h = rect.height
     let outer = CGRect(x: w * 0.18, y: h * 0.10, width: w * 0.64, height: h * 0.80)
     context.fill(Path(roundedRect: outer, cornerRadius: w * 0.05), with: .color(Color(white: 0.92)))
+    context.stroke(Path(roundedRect: outer, cornerRadius: w * 0.05), with: .color(edge), lineWidth: max(0.75, w * 0.03))
     let inner = CGRect(x: w * 0.32, y: h * 0.26, width: w * 0.36, height: h * 0.48)
     context.fill(Path(roundedRect: inner, cornerRadius: w * 0.02), with: .color(Color(white: 0.12)))
     let lower = CGRect(x: w * 0.32, y: h * 0.50, width: w * 0.36, height: h * 0.24)

@@ -119,8 +119,19 @@ struct AgentsHubRenderTests {
     let sheet = VStack(alignment: .leading, spacing: 18) {
       row(vectorOnly: false)
       row(vectorOnly: true)
+      // The Settings window follows the system appearance: the drawings must hold up on light too.
+      HStack(spacing: 18) {
+        ForEach(CodingAgentSession.Tool.allCases, id: \.self) { AgentMascot(tool: $0, size: 18, vectorOnly: true) }
+        ForEach(CodingAgentSession.Tool.allCases, id: \.self) { AgentMascot(tool: $0, size: 18) }
+      }
+      .padding(8).background(Color.white, in: RoundedRectangle(cornerRadius: 8))
+      // The closed island's wing: the mark inside its usage ring, as installed on this Mac.
+      HStack(spacing: 14) {
+        ForEach(CodingAgentSession.Tool.allCases, id: \.self) { AgentGlyph(tool: $0, size: 22, usageFraction: 0.4, attention: false) }
+        ForEach(CodingAgentSession.Tool.allCases, id: \.self) { AgentBubble(tool: $0, state: .working, diameter: 30) }
+      }
     }
-    try await render(sheet, "agents-hub-marks.png", height: 300)
+    try await render(sheet, "agents-hub-marks.png", height: 360)
   }
 
   @Test func usageStates() async throws {
