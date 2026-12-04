@@ -115,6 +115,37 @@ struct MessagesBannerStatesRenderTests {
     try await Self.shoot(sheet, size: CGSize(width: 2 * 372 + 3 * 28, height: 1080), name: "messages-banner-states")
   }
 
+  /// The locked "Photo" row (no Full Disk Access) in English and Romanian, next to the unlocked chip.
+  @Test func lockedPhotoStates() async throws {
+    typealias M = NotificationCardMetrics
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+      .deletingLastPathComponent()
+    let roBundle = try #require(Bundle(path: root.appendingPathComponent("Resources/ro.lproj").path))
+    let idleVoice = VoiceNoteRecorder(previewState: .idle, levels: [], elapsed: 0)
+    let player = VoiceNotePlayer()
+    let photo = try samplePhoto()
+    let pic = NotificationContent(
+      bundleID: NotificationApps.messages, appName: "Messages", title: "Sam", body: "Attachment: 1 Image")
+    let lockedHeight = M.height(M.Layout(replyBar: true, lockedPhoto: true))
+    func locked() -> some View {
+      island(NotificationCardView(content: pic, photoLocked: true, voice: idleVoice, player: player), height: lockedHeight)
+    }
+    let unlocked = island(
+      NotificationCardView(content: pic, attachment: photo, voice: idleVoice, player: player),
+      height: M.height(M.Layout(replyBar: true, attachmentChip: true)))
+    let size = CGSize(width: 372 + 56, height: 3 * 200 + 2 * 22 + 56)
+    func sheet(_ cards: some View) -> some View {
+      cards.padding(28).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).background(Self.backdrop)
+    }
+    try await L10n.$bundle.withValue(roBundle) {
+      try await Self.shoot(sheet(VStack(spacing: 22) { locked() }), size: CGSize(width: size.width, height: 260),
+                           name: "messages-banner-locked-photo-ro")
+    }
+    try await Self.shoot(
+      sheet(VStack(spacing: 22) { locked(); unlocked }), size: CGSize(width: size.width, height: 2 * 220 + 22 + 56),
+      name: "messages-banner-locked-photo")
+  }
+
   /// The download activity and the open Messages card through the real shell, on a notch and on the pill.
   @Test func throughTheShell() async throws {
     let screen = CGRect(x: 0, y: 0, width: 1512, height: 982)

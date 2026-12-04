@@ -13,6 +13,7 @@ final class NotificationHUDModel: ObservableObject {
   static let shared: NotificationHUDModel = {
     let model = NotificationHUDModel()
     model.attachmentLookup = { MessagesAttachmentLookup.find(for: $0) }
+    model.databaseAccess = { MessagesDatabaseAccess.probe() }
     return model
   }()
 
@@ -27,8 +28,10 @@ final class NotificationHUDModel: ObservableObject {
   /// What a card shows once a reply went out: "You: …", or the voice message's player row.
   @Published private(set) var sent: [UUID: SentReply] = [:]
   /// Pictures found for Messages cards. Needs Full Disk Access, which Brim never asks for here:
-  /// without it this stays empty and no "Photo" chip shows.
+  /// without it this stays empty and the card shows the locked "Photo" row instead.
   @Published private(set) var attachments: [UUID: URL] = [:]
+  /// Cards that look like a picture but cannot be read for lack of Full Disk Access.
+  @Published private(set) var lockedPhotos: Set<UUID> = []
   /// The card whose picture is open under it.
   @Published private(set) var photoOpen: UUID?
   /// The card's voice message recorder and the player for sent ones.
@@ -37,6 +40,9 @@ final class NotificationHUDModel: ObservableObject {
   /// Finds a card's picture; runs off the main thread. Off for every model but `shared`, so tests,
   /// the tour and previews never open the user's Messages database.
   var attachmentLookup: @Sendable (NotificationContent) -> URL? = { _ in nil }
+  /// Whether Messages' database can be read, found without prompting. `.missing` (no lock, ever) for
+  /// every model but `shared`, so tests never touch the real chat.db.
+  var databaseAccess: @Sendable () -> MessagesDatabaseAccess = { .missing }
   /// Looks again a little later: the banner can arrive before Messages has saved the picture.
   static let attachmentRetries: [Double] = [0, 1.5, 4]
 
@@ -63,6 +69,9 @@ final class NotificationHUDModel: ObservableObject {
   private var replyWatch: AnyCancellable?
   private var heldByReply = false
   private var voiceWatch: AnyCancellable?
+  private var activeWatch: AnyCancellable?
+  /// Re-checks Full Disk Access every 2 s, only while the current card is locked.
+  private var lockTimer: Timer?
   /// The file picker of the "+" button is open: the card must stay.
   private var pickingFile = false
   /// Replies on their way, by the notification they answer, so the thread shows them once sent.
@@ -85,6 +94,9 @@ final class NotificationHUDModel: ObservableObject {
       self?.objectWillChange.send()
       Task { @MainActor [weak self] in self?.syncReplyHold() }
     }
+    // Full Disk Access granted while Brim ran unlocks the photo row without a restart.
+    activeWatch = NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
+      .sink { [weak self] _ in Task { @MainActor [weak self] in self?.refreshPhotoAccess() } }
     // Only the recorder's state matters here; its 20 Hz levels redraw the recorder bar alone.
     voiceWatch = self.voice.$state.removeDuplicates().dropFirst().sink { [weak self] _ in
       self?.objectWillChange.send()
@@ -103,8 +115,8 @@ final class NotificationHUDModel: ObservableObject {
     guard let current else { return NotificationCardMetrics.plain }
     return NotificationCardMetrics.height(NotificationCardMetrics.Layout(
       replyBar: current.supportsReply, linking: replies.linkingItemID == current.id,
-      attachmentChip: attachments[current.id] != nil, photoOpen: photoOpen == current.id, sent: sent[current.id],
-      replyCaption: showsReplyCaption))
+      attachmentChip: attachments[current.id] != nil, lockedPhoto: lockedPhotos.contains(current.id),
+      photoOpen: photoOpen == current.id, sent: sent[current.id], replyCaption: showsReplyCaption))
   }
 
   /// The reply bar (or the recorder) has a line under it: a failure, a microphone note or "Connecting…".
@@ -207,17 +219,35 @@ final class NotificationHUDModel: ObservableObject {
     if merged {
       sent[target.id] = nil
       attachments[target.id] = nil
+      lockedPhotos.remove(target.id)
       if photoOpen == target.id { photoOpen = nil }
       scheduleDismiss()
     }
     if before.current == nil { replies.resetState(); scheduleDismiss() }
-    lookUpAttachment(for: target)
+    // The decision uses the original body: `shown.body` is blank when previews are off.
+    if content.bundleID == NotificationApps.messages { refreshPhotoAccess() }
+    lookUpAttachment(for: target, originalBody: content.body)
+    syncLockTimer()
   }
 
-  /// Looks for the picture of a Messages notification off the main thread, a few times while
-  /// Messages saves it. A result for a message the card no longer shows is dropped.
-  private func lookUpAttachment(for item: NotificationContent) {
+  /// Messages card: look for its picture when the database can be read, or mark it locked when it
+  /// looks like a picture but Full Disk Access is missing.
+  private func lookUpAttachment(for item: NotificationContent, originalBody: String) {
     guard item.bundleID == NotificationApps.messages else { return }
+    // Privacy choice: with message previews off the island never shows what a message says, so it must
+    // not reveal that one is a picture either. No lookup and no lock.
+    guard settings.notificationHUDShowBody else { return }
+    switch databaseAccess() {
+    case .readable: runAttachmentLookup(for: item)
+    case .denied:
+      if MessagesAttachmentHint.classify(originalBody) == .placeholder { lockedPhotos.insert(item.id) }
+    case .missing: break
+    }
+  }
+
+  /// Looks for the picture off the main thread, a few times while Messages saves it. A result for a
+  /// message the card no longer shows is dropped.
+  private func runAttachmentLookup(for item: NotificationContent) {
     let lookup = attachmentLookup
     Task { [weak self] in
       for delay in Self.attachmentRetries {
@@ -229,6 +259,34 @@ final class NotificationHUDModel: ObservableObject {
           return
         }
       }
+    }
+  }
+
+  /// Full Disk Access may have been granted since the card was locked: when the database turns
+  /// readable, every lock goes and the current card gets the normal lookup.
+  func refreshPhotoAccess() {
+    guard !lockedPhotos.isEmpty, databaseAccess() == .readable else { return }
+    lockedPhotos = []
+    syncLockTimer()
+    if let current, current.bundleID == NotificationApps.messages { runAttachmentLookup(for: current) }
+  }
+
+  /// The 2 s re-check runs only while the current card is locked.
+  private func syncLockTimer() {
+    let locked = queue.current.map { lockedPhotos.contains($0.id) } ?? false
+    if locked, lockTimer == nil {
+      lockTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+        Task { @MainActor [weak self] in self?.refreshPhotoAccess() }
+      }
+    } else if !locked {
+      lockTimer?.invalidate()
+      lockTimer = nil
+    }
+  }
+
+  func openFullDiskAccessSettings() {
+    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") {
+      NSWorkspace.shared.open(url)
     }
   }
 
@@ -245,6 +303,7 @@ final class NotificationHUDModel: ObservableObject {
       replies.cardClosed(id)
       sent[id] = nil
       attachments[id] = nil
+      lockedPhotos.remove(id)
     }
     photoOpen = nil
     if voice.state.isActive { voice.cancel() }
@@ -252,11 +311,14 @@ final class NotificationHUDModel: ObservableObject {
     queue = queue.dismissed()
     paused = false
     scheduleDismiss()
+    syncLockTimer()
   }
 
   private func clearBannerExtras() {
     sent = [:]
     attachments = [:]
+    lockedPhotos = []
+    syncLockTimer()
     photoOpen = nil
     outgoing = [:]
     if voice.state.isActive { voice.cancel() }

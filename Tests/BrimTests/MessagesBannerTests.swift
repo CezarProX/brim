@@ -199,12 +199,30 @@ private func message(_ body: String, from title: String = "Sam", date: Date = Da
   /// A chat.db with the tables and columns the lookup reads.
   /// A row with `path == nil` is a text-only message.
   private static func fixture(_ rows: [(chat: Int64, chatName: String?, fromMe: Bool, date: Date, path: String?, mime: String)]) throws -> URL {
+    try fixture(detailed: rows.map {
+      FixtureRow(chat: $0.chat, chatName: $0.chatName, fromMe: $0.fromMe, date: $0.date, path: $0.path, mime: $0.mime)
+    })
+  }
+
+  struct FixtureRow {
+    var chat: Int64
+    var chatName: String? = nil
+    var fromMe = false
+    var date: Date
+    var path: String? = nil
+    var mime = ""
+    var text = "text"
+    var handle: String? = nil
+  }
+
+  private static func fixture(detailed rows: [FixtureRow]) throws -> URL {
     let url = FileManager.default.temporaryDirectory.appendingPathComponent("chat-\(UUID().uuidString).db")
     var db: OpaquePointer?
     try #require(sqlite3_open(url.path, &db) == SQLITE_OK)
     defer { sqlite3_close(db) }
     let schema = """
-      CREATE TABLE message (ROWID INTEGER PRIMARY KEY, text TEXT, is_from_me INTEGER, date INTEGER);
+      CREATE TABLE message (ROWID INTEGER PRIMARY KEY, text TEXT, is_from_me INTEGER, date INTEGER, handle_id INTEGER);
+      CREATE TABLE handle (ROWID INTEGER PRIMARY KEY, id TEXT);
       CREATE TABLE attachment (ROWID INTEGER PRIMARY KEY, filename TEXT, mime_type TEXT, transfer_name TEXT);
       CREATE TABLE message_attachment_join (message_id INTEGER, attachment_id INTEGER);
       CREATE TABLE chat (ROWID INTEGER PRIMARY KEY, display_name TEXT);
@@ -220,9 +238,11 @@ private func message(_ body: String, from title: String = "Sam", date: Date = Da
         INSERT INTO message_attachment_join VALUES (\(id), \(id));
         """
       } ?? ""
+      let handle = row.handle.map { "INSERT INTO handle VALUES (\(id), '\($0)');" } ?? ""
       let sql = """
         INSERT OR IGNORE INTO chat VALUES (\(row.chat), \(name));
-        INSERT INTO message VALUES (\(id), 'text', \(row.fromMe ? 1 : 0), \(appleNanos(row.date)));
+        \(handle)
+        INSERT INTO message VALUES (\(id), '\(row.text)', \(row.fromMe ? 1 : 0), \(appleNanos(row.date)), \(row.handle == nil ? 0 : id));
         \(attachment)
         INSERT INTO chat_message_join VALUES (\(row.chat), \(id), \(appleNanos(row.date)));
         """
@@ -334,9 +354,98 @@ private func message(_ body: String, from title: String = "Sam", date: Date = Da
     defer { try? FileManager.default.removeItem(at: image) }
     let db = try Self.fixture([(1, nil, false, now - 2, image.path, "image/jpeg")])
     defer { try? FileManager.default.removeItem(at: db) }
-    let found = MessagesAttachmentLookup.find(for: message("x", date: now), database: db)
+    let found = MessagesAttachmentLookup.find(for: message("Attachment: 1 Image", date: now), database: db)
     #expect(found?.standardizedFileURL == image.standardizedFileURL)
     try FileManager.default.removeItem(at: image)
-    #expect(MessagesAttachmentLookup.find(for: message("x", date: now), database: db) == nil)
+    #expect(MessagesAttachmentLookup.find(for: message("Attachment: 1 Image", date: now), database: db) == nil)
+  }
+
+  // MARK: Wrong-photo tightening
+
+  /// Only chat B (someone else) has a photo, a minute ago; Ana's text banner has no row yet.
+  @Test func aTextBannerWhoseRowIsNotWrittenYetFindsNothing() throws {
+    let db = try Self.fixture(detailed: [
+      FixtureRow(chat: 2, date: now - 60, path: "~/a/b.jpg", mime: "image/jpeg", text: "", handle: "+40711111111")
+    ])
+    defer { try? FileManager.default.removeItem(at: db) }
+    let rows = try MessagesAttachmentLookup.query(database: db, around: now)
+    #expect(rows.count == 1)
+    #expect(MessagesAttachmentLookup.pick(rows, title: "Ana", body: "Are you coming tonight?", around: now) == nil)
+  }
+
+  @Test func theCaptionPinsThePhoto() throws {
+    let db = try Self.fixture(detailed: [
+      FixtureRow(chat: 1, date: now - 2, path: "~/a/beach.jpg", mime: "image/jpeg", text: "", handle: "+40711111111"),
+      FixtureRow(chat: 1, date: now - 1, text: "Look at this", handle: "+40711111111"),
+      FixtureRow(chat: 2, date: now - 3, path: "~/a/other.jpg", mime: "image/jpeg", text: "", handle: "+40722222222"),
+    ])
+    defer { try? FileManager.default.removeItem(at: db) }
+    let rows = try MessagesAttachmentLookup.query(database: db, around: now)
+    #expect(MessagesAttachmentLookup.pick(rows, title: "Ana", body: "Look  at this", around: now)?.path == "~/a/beach.jpg")
+  }
+
+  @Test func aTruncatedCaptionStillPins() throws {
+    let long = "Look at this view from the top of the mountain we climbed"
+    let db = try Self.fixture(detailed: [
+      FixtureRow(chat: 1, date: now - 2, path: "~/a/view.jpg", mime: "image/jpeg", text: "", handle: "a@b.co"),
+      FixtureRow(chat: 1, date: now - 1, text: long, handle: "a@b.co"),
+      FixtureRow(chat: 2, date: now - 3, path: "~/a/other.jpg", mime: "image/jpeg", text: ""),
+    ])
+    defer { try? FileManager.default.removeItem(at: db) }
+    let rows = try MessagesAttachmentLookup.query(database: db, around: now)
+    #expect(MessagesAttachmentLookup.pick(rows, title: "X", body: "Look at this view from the top…", around: now)?.path == "~/a/view.jpg")
+  }
+
+  @Test func theHandleTitlePinsTheChat() throws {
+    let db = try Self.fixture(detailed: [
+      FixtureRow(chat: 1, date: now - 2, path: "~/a/mine.jpg", mime: "image/jpeg", text: "", handle: "+40 711 111 111"),
+      FixtureRow(chat: 2, date: now - 3, path: "~/a/other.jpg", mime: "image/jpeg", text: "", handle: "+40722222222"),
+    ])
+    defer { try? FileManager.default.removeItem(at: db) }
+    let rows = try MessagesAttachmentLookup.query(database: db, around: now)
+    #expect(MessagesAttachmentLookup.pick(rows, title: "0711 111 111", body: "Attachment: 1 Image", around: now)?.path == "~/a/mine.jpg")
+    #expect(MessagesAttachmentLookup.pick(rows, title: "+40722222222", body: "", around: now)?.path == "~/a/other.jpg")
+  }
+
+  @Test func anEmailTitleMatchesCaseInsensitively() throws {
+    let db = try Self.fixture(detailed: [
+      FixtureRow(chat: 1, date: now - 2, path: "~/a/mine.jpg", mime: "image/jpeg", text: "", handle: "Sam@Example.com"),
+      FixtureRow(chat: 2, date: now - 3, path: "~/a/other.jpg", mime: "image/jpeg", text: "", handle: "x@y.com"),
+    ])
+    defer { try? FileManager.default.removeItem(at: db) }
+    let rows = try MessagesAttachmentLookup.query(database: db, around: now)
+    #expect(MessagesAttachmentLookup.pick(rows, title: "sam@example.com", body: "Photo", around: now)?.path == "~/a/mine.jpg")
+  }
+
+  @Test func theSameTextInTwoChatsIsAmbiguous() throws {
+    let db = try Self.fixture(detailed: [
+      FixtureRow(chat: 1, date: now - 2, path: "~/a/one.jpg", mime: "image/jpeg", text: "", handle: "a@a.com"),
+      FixtureRow(chat: 1, date: now - 1, text: "ok", handle: "a@a.com"),
+      FixtureRow(chat: 2, date: now - 3, path: "~/a/two.jpg", mime: "image/jpeg", text: "", handle: "b@b.com"),
+      FixtureRow(chat: 2, date: now - 2.5, text: "ok", handle: "b@b.com"),
+    ])
+    defer { try? FileManager.default.removeItem(at: db) }
+    let rows = try MessagesAttachmentLookup.query(database: db, around: now)
+    #expect(MessagesAttachmentLookup.pick(rows, title: "Sam", body: "ok", around: now) == nil)
+  }
+
+  @Test func anOldAnnouncedRowIsNotATextlessBannersMessage() throws {
+    // A placeholder banner whose newest row is 40 s old: too far back to be the one announced.
+    let db = try Self.fixture(detailed: [
+      FixtureRow(chat: 1, date: now - 40, path: "~/a/old.jpg", mime: "image/jpeg", text: "")
+    ])
+    defer { try? FileManager.default.removeItem(at: db) }
+    let rows = try MessagesAttachmentLookup.query(database: db, around: now)
+    #expect(MessagesAttachmentLookup.pick(rows, title: "Sam", body: "Photo", around: now) == nil)
+  }
+
+  @Test func handleMatchingRules() {
+    typealias L = MessagesAttachmentLookup
+    #expect(L.handleMatches(title: "Sam@x.com", handle: "sam@X.com"))
+    #expect(L.handleMatches(title: "+40 711-111-111", handle: "+40711111111"))
+    #expect(L.handleMatches(title: "0711 111 111", handle: "+40711111111"))
+    #expect(!L.handleMatches(title: "0711 111 112", handle: "+40711111111"))
+    #expect(!L.handleMatches(title: "12345", handle: "+40712345"))  // under 8 digits and not equal
+    #expect(!L.handleMatches(title: "Ana", handle: "+40711111111"))
   }
 }

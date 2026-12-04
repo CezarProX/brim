@@ -78,6 +78,38 @@ struct NotificationPhotoChip: View {
   }
 }
 
+/// Where the "Photo" chip goes when the picture cannot be read: the chip with a lock, why, and a
+/// button to Full Disk Access. Not interactive apart from that button.
+struct NotificationLockedPhotoRow: View {
+  let action: () -> Void
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 6) {
+      HStack(spacing: IslandSpace.s) {
+        HStack(spacing: 5) {
+          Image(systemName: "lock.fill").font(.system(size: 10, weight: .semibold))
+          Text(verbatim: L10n.tr("Photo")).font(.system(size: 11, weight: .semibold))
+        }
+        .foregroundStyle(IslandInk.secondary)
+        .padding(.horizontal, 9).frame(height: 24)
+        .background(IslandFill.raised, in: Capsule())
+        .accessibilityElement(children: .combine)
+        Spacer(minLength: IslandSpace.s)
+        Button(action: action) {
+          Text(verbatim: L10n.tr("Open Settings")).font(.system(size: 11, weight: .semibold)).lineLimit(1)
+            .foregroundStyle(IslandInk.primary)
+            .padding(.horizontal, 10).frame(height: 24)
+            .background(IslandFill.raised, in: Capsule())
+        }
+        .buttonStyle(IslandPressStyle())
+      }
+      Text(verbatim: L10n.tr("Allow Full Disk Access to see photos here"))
+        .font(.system(size: 11)).foregroundStyle(IslandInk.secondary).lineLimit(1).minimumScaleFactor(0.85)
+        .frame(height: 14, alignment: .leading)
+    }
+  }
+}
+
 /// The message's picture in a rounded card, with expand (opens it in Preview) and close.
 struct NotificationPhotoCard: View {
   let url: URL

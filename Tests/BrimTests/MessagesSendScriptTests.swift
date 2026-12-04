@@ -77,8 +77,9 @@ import Testing
 
   /// Both voice formats encode and read back here (AVAudioFile uses the same encoders the recorder does).
   @Test func voiceFormatsEncodeAndPlayBack() throws {
-    #expect(VoiceNoteFormat.preferred.first == .opusCAF)
-    for format in VoiceNoteFormat.preferred {
+    #expect(VoiceNoteFormat.order(override: nil) == [.opusCAF, .aacM4A])
+    #expect(VoiceNoteFormat.order(override: "M4A") == [.aacM4A, .opusCAF])
+    for format in VoiceNoteFormat.allCases {
       let url = FileManager.default.temporaryDirectory.appendingPathComponent("voice-\(UUID().uuidString).\(format.fileExtension)")
       defer { try? FileManager.default.removeItem(at: url) }
       do {
