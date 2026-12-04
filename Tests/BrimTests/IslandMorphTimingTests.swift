@@ -94,6 +94,8 @@ struct IslandMorphTimingTests {
     defaults.set(0.9, forKey: "debugCloseDamping")
     #expect(NotchMotion.Spring.tuned(.retract, key: "Close", defaults: defaults)
             == NotchMotion.Spring(response: 0.5, damping: 0.9))
+    defaults.set(0.6, forKey: "debugPageResponse")
+    #expect(NotchMotion.Spring.tuned(.pageResize, key: "Page", defaults: defaults).response == 0.6)
     defaults.set(40.0, forKey: "debugOpenResponse")
     #expect(NotchMotion.Spring.tuned(.measuredOpen, key: "Open", defaults: defaults) == .measuredOpen,
             "out of range is ignored")

@@ -164,7 +164,7 @@ struct IslandOwnershipTests {
     #expect(presentation.pageHidden, "the page hides; the capsule and halo stay (contentRevealed)")
     #expect(presentation.contentRevealed)
     let delay = IslandMorphTiming.pageArrivalDelay(speedScale: 1)
-    #expect(delay > 0.2 && delay < 0.35, "the layout spring at 86%")
+    #expect(delay > 0.05 && delay < 0.15, "the new page blurs in from about a third of the resize")
     try await Task.sleep(for: .seconds(delay + 0.15))
     #expect(!presentation.pageHidden)
     presentation.followPageChange(reduceMotion: true, speedScale: 1)

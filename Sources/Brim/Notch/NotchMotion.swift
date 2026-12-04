@@ -15,11 +15,16 @@ enum NotchMotion {
         /// moves more than ~10% of it, with a spring-natural undershoot of under 1%.
         static let retract = Spring(response: 0.44, damping: 0.86)
 
+        /// Layout changes inside the open island, page changes included.
+        static let pageResize = Spring(response: 0.5, damping: 0.75)
+
         static var open: Spring { tuned(measuredOpen, key: "Open") }
         static var close: Spring { tuned(retract, key: "Close") }
+        static var page: Spring { tuned(pageResize, key: "Page") }
 
         /// Debug tuning without a rebuild: `defaults write io.github.cezarprox.brim debugCloseResponse
-        /// 0.5` (and `debugCloseDamping`, `debugOpenResponse`, `debugOpenDamping`). Read each time a
+        /// 0.5` (and `debugCloseDamping`, `debugOpenResponse`, `debugOpenDamping`, `debugPageResponse`,
+        /// `debugPageDamping`). Read each time a
         /// transition starts; absent or out of range keeps the built-in value.
         static func tuned(_ base: Spring, key: String, defaults: UserDefaults = .standard) -> Spring {
             var spring = base
@@ -51,9 +56,11 @@ enum NotchMotion {
         return spring(response: shell.response, damping: shell.damping)
     }
 
-    /// State and layout changes inside the open island (response 0.5 s, damping 0.75).
+    /// State and layout changes inside the open island, page changes included (`Spring.page`).
     static func layout(reduceMotion: Bool) -> Animation? {
-        reduceMotion ? nil : spring(response: 0.5, damping: 0.75)
+        guard !reduceMotion else { return nil }
+        let page = Spring.page
+        return spring(response: page.response, damping: page.damping)
     }
 
     /// Hover highlights.

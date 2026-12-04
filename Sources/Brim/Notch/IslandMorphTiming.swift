@@ -84,8 +84,15 @@ enum IslandMorphTiming {
   /// When content revealed after a page change shows: the layout spring (`NotchMotion.layout`,
   /// response 0.5, damping 0.75) reaching the arrival window.
   static func pageArrivalDelay(speedScale: Double) -> Double {
-    (time(toReach: arrival.lowerBound, response: 0.5, damping: 0.75) ?? 0) * speedScale
+    let page = NotchMotion.Spring.page
+    return (time(toReach: pageArrival, response: page.response, damping: page.damping) ?? 0) * speedScale
   }
+
+  /// A page change: the new page starts to blur in when the resize is this far along (the reference
+  /// fades new rows in at about half the resize), over `pageArrivalFade`, so the card is never empty
+  /// for more than a few frames. At 86% the resized card sat empty for most of the change.
+  static let pageArrival: CGFloat = 0.35
+  static let pageArrivalFade: Double = 0.16
 
   static func arrivalDelay(speedScale: Double) -> Double {
     let open = NotchMotion.Spring.open

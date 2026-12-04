@@ -151,7 +151,6 @@ extension NotchShelfView {
         .padding(.horizontal, 28)
         .padding(.top, 8)
         .padding(.bottom, 20)
-        .transition(.islandContent)
     case .widgets:
       IslandWidgetsPage(
         opened: openedWidget, center: extensions, store: store, nowPlaying: nowPlaying, outputs: outputs,
@@ -164,8 +163,9 @@ extension NotchShelfView {
     case .home:
       homePage
     case .messages:
+      // No transition of its own here or on Clipboard: the page handoff reveals it (a second, delayed
+      // fade on top left the resized card empty for most of the change).
       NotificationInboxHost(model: notifications)
-        .transition(.islandContent)
     }
   }
 
