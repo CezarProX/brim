@@ -181,7 +181,13 @@ struct IslandMotionFilmTests {
         let start = CACurrentMediaTime()
         lines.append(IslandLayerProbe.line(-0.001, IslandLayerProbe.materials(in: root)))
         ticker.onTick = {
-          lines.append(IslandLayerProbe.line(CACurrentMediaTime() - start, IslandLayerProbe.materials(in: root)))
+          // The engine's own frame first (outline and each slot's share), then the layers it drew.
+          let stage = presentation.stage.clock.frame.map { frame in
+            String(format: "stage w%.0f h%.0f open%.2f ", frame.outline.size.width, frame.outline.size.height, frame.openness)
+              + frame.opacity.map { "\($0.key)=" + String(format: "%.2f", $0.value) }.sorted().joined(separator: " ")
+          } ?? "stage -"
+          lines.append(IslandLayerProbe.line(CACurrentMediaTime() - start, IslandLayerProbe.materials(in: root))
+            .replacingOccurrences(of: " | ", with: " | \(stage) || "))
         }
         await trigger()
         try await Task.sleep(for: .seconds(seconds))
@@ -224,13 +230,9 @@ struct IslandMotionFilmTests {
       try times.write(to: folder.appendingPathComponent("times.txt"), atomically: true, encoding: .utf8)
     }
 
+    // The controller's own call (NotchShelfController.setExpanded), so the film shows what ships.
     func setExpanded(_ expanded: Bool) {
-      presentation.followExpansion(expanded, animated: true)
-      withAnimation(NotchMotion.expansion(expanded, reduceMotion: false)) {
-        presentation.isExpanded = expanded
-        presentation.beginExpansionPhase(expanded, animated: true)
-        presentation.refreshBubbles()
-      }
+      presentation.applyExpanded(expanded, reduceMotion: false)
     }
 
     // Warm-up: the first open builds every view once and stalls the main thread ~170 ms.

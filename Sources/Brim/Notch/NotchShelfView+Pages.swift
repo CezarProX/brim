@@ -135,10 +135,71 @@ extension NotchShelfView {
     return EdgeInsets(top: geometry.isFloating ? 18 : band + 10, leading: side, bottom: 22, trailing: side)
   }
 
+  /// The pages the stage builds ahead of time once the island has opened, in their default view
+  /// (Home's shelf, the Widgets grid), each at the layout it has when shown that way.
+  var warmPages: [(IslandSlot, IslandSlotLayout)] {
+    var pages: [IslandPage] = [.home, .clipboard, .widgets, .music]
+    if tray.items.count > 0 { pages.append(.tray) }
+    return pages.map { (.page(MorphContentKey(page: $0, activity: nil)), warmLayout(for: $0)) }
+  }
+
+  /// A page's layout in its default view, outside any drop or card mode: what `preferredWidth`,
+  /// `utilityContentHeight` and `contentInsets` give while it is the page showing that way.
+  func warmLayout(for page: IslandPage) -> IslandSlotLayout {
+    var geometry = presentation.geometry
+    geometry.compactMusicLayout = false
+    geometry.compactStatusLayout = false
+    geometry.notificationBodyHeight = nil
+    let band = max(geometry.notchHeight, 12)
+    let top = geometry.isFloating ? 0 : band
+    let insets: EdgeInsets
+    switch page {
+    case .music:
+      geometry.preferredWidth = musicCardSize.width + 2 * shoulderInset
+      geometry.utilityContentHeight = max(0, musicCardSize.height - band)
+      insets = EdgeInsets(top: 0, leading: shoulderInset, bottom: 0, trailing: shoulderInset)
+    case .tray:
+      geometry.preferredWidth = IslandPageLayout.trayWidth
+      geometry.utilityContentHeight = IslandPageLayout.trayHeight(count: tray.items.count)
+      insets = EdgeInsets(top: geometry.isFloating ? 4 : top, leading: 0, bottom: 0, trailing: 0)
+    case .messages:
+      geometry.preferredWidth = IslandPageLayout.trayWidth
+      geometry.utilityContentHeight = notifications.inboxPageHeight
+      insets = EdgeInsets(top: geometry.isFloating ? 10 : top, leading: 0, bottom: 0, trailing: 0)
+    case .clipboard:
+      geometry.preferredWidth = IslandPageLayout.widgetsWidth
+      geometry.utilityContentHeight = IslandPageLayout.clipboardHeight
+      insets = EdgeInsets(top: geometry.isFloating ? 10 : top, leading: 0, bottom: 0, trailing: 0)
+    case .widgets:
+      geometry.preferredWidth = IslandPageLayout.widgetsWidth
+      geometry.utilityContentHeight = IslandPageLayout.widgetsHeight(tiles: IslandWidgetTile.allCases.count)
+      insets = EdgeInsets(top: geometry.isFloating ? 4 : top, leading: 0, bottom: 0, trailing: 0)
+    case .home:
+      geometry.preferredWidth = homeWidgets.shelfWidth + 2 * shoulderInset
+      geometry.utilityContentHeight = homeWidgets.shelfHeight
+      let side = HomeWidgetStore.horizontalPadding / 2 + shoulderInset
+      insets = EdgeInsets(top: geometry.isFloating ? 18 : band + 10, leading: side, bottom: 22, trailing: side)
+    }
+    return IslandSlotLayout(natural: geometry.naturalExpandedSize, scale: geometry.effectiveOpenScale,
+                            size: geometry.expandedSize, insets: insets)
+  }
+
   // MARK: Content
 
-  @ViewBuilder var pageContent: some View {
-    switch page {
+  /// What the open island shows now, as a stage slot: a card that takes it over, else the page.
+  var currentOpenSlot: IslandSlot {
+    if isNotificationOpen { return .card(.notification) }
+    if !presentation.convertURLs.isEmpty { return .card(.convert) }
+    if !presentation.localSendURLs.isEmpty { return .card(.localSend) }
+    if presentation.isShowingDropTargets { return .card(.dropTargets) }
+    return .page(morphContentKey)
+  }
+
+  /// A page drawn from its key alone, so the stage can show the page leaving and the page arriving
+  /// at the same time. No transition, animation or delay of its own: the stage (`IslandStage`) fades,
+  /// blurs and reveals it (IslandStageSourceTests holds this function to that).
+  @ViewBuilder func pageContent(for key: MorphContentKey) -> some View {
+    switch key.page {
     case .tray:
       FileTrayView(store: tray, selection: initialTraySelection)
     case .clipboard:
@@ -153,23 +214,47 @@ extension NotchShelfView {
         .padding(.bottom, 20)
     case .widgets:
       IslandWidgetsPage(
-        opened: openedWidget, center: extensions, store: store, nowPlaying: nowPlaying, outputs: outputs,
+        opened: key.widget, center: extensions, store: store, nowPlaying: nowPlaying, outputs: outputs,
         outputDrawer: $presentation.isPresentingAudioOutputs, weather: weather, open: openWidget,
         onClipboardConfirmation: { presentation.isPresentingLibraryConfirmation = $0 })
     case .music:
-      // The idle card and the player share a footprint; they cross-fade as music starts or stops.
       musicPage
-        .animation(NotchMotion.layout(reduceMotion: reduceMotion), value: nowPlaying.track == nil)
     case .home:
-      homePage
+      homePage(card: key.activity)
     case .messages:
-      // No transition of its own here or on Clipboard: the page handoff reveals it (a second, delayed
-      // fade on top left the resized card empty for most of the change).
       NotificationInboxHost(model: notifications)
     }
   }
 
-  @ViewBuilder var musicPage: some View {
+  /// Home with `card` (nil: the widget shelf), as `homePage` resolves it.
+  @ViewBuilder func homePage(card: IslandActivity?) -> some View {
+    switch card {
+    case nil:
+      shelf
+    case .recording?:
+      ScreenRecordingActivityView(model: recording, namespace: activityNamespace)
+    case .timer?:
+      if let timer = timers.activeTimer { NativeTimerActivityView(timer: timer, model: timers) } else { shelf }
+    case .call?:
+      CallActivityView(
+        model: calls, embedded: true,
+        onConfirmationChange: { presentation.isPresentingCallConfirmation = $0 })
+    case let activity?:
+      ScrollView {
+        ExtendedActivityView(activity: activity, center: extensions)
+          .frame(maxWidth: .infinity, alignment: .topLeading)
+      }
+      .scrollIndicators(.hidden)
+    }
+  }
+
+  /// The idle card and the player share a footprint; they cross-fade as music starts or stops
+  /// (a change inside the page, not a page change).
+  var musicPage: some View {
+    musicCard.animation(NotchMotion.layout(reduceMotion: reduceMotion), value: nowPlaying.track == nil)
+  }
+
+  @ViewBuilder private var musicCard: some View {
     if nowPlaying.track != nil {
       MusicPlayerCard(
         model: nowPlaying, queue: playingNext, outputs: outputs, topInset: musicTopInset, showsQueue: $musicQueueOpen,
@@ -182,28 +267,6 @@ extension NotchShelfView {
         .padding(EdgeInsets(top: musicTopInset, leading: 20, bottom: 20, trailing: 20))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .transition(.opacity)
-    }
-  }
-
-  @ViewBuilder var homePage: some View {
-    if isShelfHome {
-      shelf.transition(.opacity)
-    } else if selectedActivity == .recording {
-      ScreenRecordingActivityView(model: recording, namespace: activityNamespace)
-    } else if selectedActivity == .timer, let timer = timers.activeTimer {
-      NativeTimerActivityView(timer: timer, model: timers)
-    } else if selectedActivity == .call {
-      CallActivityView(
-        model: calls, embedded: true,
-        onConfirmationChange: { presentation.isPresentingCallConfirmation = $0 })
-    } else if let selectedActivity, ![IslandActivity.music, .call, .recording, .timer].contains(selectedActivity) {
-      ScrollView {
-        ExtendedActivityView(activity: selectedActivity, center: extensions)
-          .frame(maxWidth: .infinity, alignment: .topLeading)
-      }
-      .scrollIndicators(.hidden)
-    } else {
-      shelf
     }
   }
 

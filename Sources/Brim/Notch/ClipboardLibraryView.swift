@@ -43,6 +43,7 @@ struct ClipboardLibraryView: View {
     private let settings: AppSettings
     @Namespace private var filterSelection
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.islandPageActive) private var pageActive
 
     init(store: ShelfStore, clipboard: ClipboardStore? = nil,
          onConfirmationChange: @escaping (Bool) -> Void = { _ in },
@@ -137,7 +138,10 @@ struct ClipboardLibraryView: View {
         .focused($listFocused)
         .onKeyPress(phases: [.down, .repeat]) { press in handleKey(press) }
         .background { shortcutButtons }
-        .onAppear { focusOnOpen() }
+        // Mounted ahead of time (hidden) by the island's stage: it takes focus only once it is the
+        // page showing, never while it waits.
+        .onAppear { if pageActive { focusOnOpen() } }
+        .onChange(of: pageActive) { _, active in if active { focusOnOpen() } }
         .onChange(of: items.map(\.id)) { _, ids in selection.prune(keeping: ids) }
         .popover(isPresented: $taggingTargets, arrowEdge: .bottom) { tagPicker }
         .onChange(of: confirmClear) { _, value in onConfirmationChange(value) }

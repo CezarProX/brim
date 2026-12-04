@@ -103,16 +103,10 @@ final class NotchPresentation: ObservableObject {
         if geometry.hasSecondaryActivity != trailing { geometry.hasSecondaryActivity = trailing }
     }
 
-    /// The open card's content is showing; see `IslandContentReveal.swift`.
-    @Published var contentRevealed = false
-    /// The open card's content is in the view tree (from the start of an open until a close begins).
-    @Published var contentMounted = false
-    /// The pending reveal of an open in flight.
-    var contentReveal: Task<Void, Never>?
+    /// The transition engine: every change of what the island shows goes through it.
+    let stage = IslandStage()
     /// The bubbles' return as a close lands, pending; see IslandCloseSequence.swift.
     var bubbleReturn: Task<Void, Never>?
-    /// The open content's removal once it has blurred out at the start of a close.
-    var contentUnmount: Task<Void, Never>?
 
     /// Bubbles show beside the closed island only. The opening card swallows them and they pinch
     /// back off once a close has regrown to the compact size, as in the reference.
@@ -981,7 +975,6 @@ final class NotchShelfController: NSObject {
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         surface.transitionID += 1
         let transitionID = surface.transitionID
-        let animation = NotchMotion.expansion(expanded, reduceMotion: reduceMotion)
         surface.summoned = expanded
         if expanded { wake() }
         if expanded && !surface.presentation.isExpanded {
@@ -996,12 +989,7 @@ final class NotchShelfController: NSObject {
             if !surface.pinnedOpen { surface.focusedWidget = p.navigation.openedWidget }
         }
         (surface.panel as? IslandPanel)?.keyAllowed = expanded
-        surface.presentation.followExpansion(expanded, animated: !reduceMotion)
-        withAnimation(animation, completionCriteria: .removed) {
-            surface.presentation.isExpanded = expanded
-            surface.presentation.beginExpansionPhase(expanded, animated: !reduceMotion)
-            surface.presentation.refreshBubbles()
-        } completion: {
+        surface.presentation.applyExpanded(expanded, reduceMotion: reduceMotion) {
             guard !expanded, !surface.presentation.isExpanded, surface.transitionID == transitionID else { return }
             surface.lastNavigation = surface.presentation.navigation
             // Closing the island ends Home's edit mode, keeping the changes (as leaving an iPhone
