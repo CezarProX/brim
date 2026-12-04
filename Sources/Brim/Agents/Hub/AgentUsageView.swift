@@ -6,6 +6,7 @@ struct AgentUsageView: View {
   @ObservedObject var usage: AgentUsageStore
   @Binding var selected: CodingAgentSession.Tool?
   var now: Date = .now
+  @State private var connecting = false
 
   var body: some View {
     let tools = usage.tools
@@ -23,6 +24,8 @@ struct AgentUsageView: View {
             .transition(.opacity.combined(with: .move(edge: .top)))
         } else if !usage.settings.agentLiveUsageEnabled {
           offNote
+        } else if selected == nil, tools.contains(.claude), usage.state(for: .claude) == .needsConnect {
+          AgentConnectNote(failed: usage.claudeConnectFailed)
         }
       }
     }
@@ -38,6 +41,8 @@ struct AgentUsageView: View {
       Button {
         if state == .off {
           turnOn()
+        } else if state == .needsConnect {
+          connect()
         } else if plan != nil {
           selected = selected == tool ? nil : tool
         } else {
@@ -55,7 +60,11 @@ struct AgentUsageView: View {
       if selected == nil {
         VStack(spacing: 1) {
           Text(tool.shortName).font(.system(size: 13, weight: .semibold)).foregroundStyle(IslandInk.primary)
-          caption(model)
+          if state == .needsConnect {
+            connectButton
+          } else {
+            caption(model)
+          }
         }
         .transition(.opacity)
       }
@@ -84,6 +93,24 @@ struct AgentUsageView: View {
     .frame(maxWidth: 440)
   }
 
+  /// "Connect" under Claude's ring: reads Claude Code's Keychain sign-in once, with the user's go-ahead.
+  private var connectButton: some View {
+    Button(L10n.tr("Connect")) { connect() }
+      .buttonStyle(IslandPillStyle(prominent: true, tint: AgentBrand.color(.claude), compact: true))
+      .disabled(connecting)
+      .opacity(connecting ? 0.5 : 1)
+      .padding(.top, 3)
+  }
+
+  private func connect() {
+    guard !connecting else { return }
+    connecting = true
+    Task {
+      await usage.connectClaude()
+      connecting = false
+    }
+  }
+
   private func turnOn() {
     usage.settings.agentLiveUsageEnabled = true
     usage.refresh(force: true)
@@ -93,6 +120,7 @@ struct AgentUsageView: View {
     switch state {
     case .off: L10n.tr("Show this agent's plan limits, read with its own sign-in")
     case .loading: L10n.tr("Checking usage…")
+    case .needsConnect: L10n.tr("Uses the Claude Code sign-in on this Mac. Sent only to Anthropic.")
     case .signedOut:
       tool == .claude ? L10n.tr("Sign in to Claude Code (run claude in Terminal), then refresh.")
         : L10n.tr("Sign in to Codex (run codex login in Terminal), then refresh.")
@@ -125,10 +153,16 @@ struct AgentUsageRingView: View {
       case .empty:
         Circle().stroke(Color.white.opacity(0.32), style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [0.5, 6.5]))
       }
-      RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white.opacity(0.07))
-        .frame(width: 36, height: 36)
-      AgentMascot(tool: tool, size: 22)
-        .opacity(style == .exhausted ? 0.75 : 1)
+      // App artwork brings its own tile; the mascot and drawings sit on a quiet plate.
+      if AgentMarkImages.source(for: tool).isAppArtwork {
+        AgentMascot(tool: tool, size: 38)
+          .opacity(style == .exhausted ? 0.75 : 1)
+      } else {
+        RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white.opacity(0.07))
+          .frame(width: 38, height: 38)
+        AgentMascot(tool: tool, size: 26)
+          .opacity(style == .exhausted ? 0.75 : 1)
+      }
     }
     .padding(line / 2)
     .overlay(alignment: .topTrailing) {
@@ -217,5 +251,18 @@ struct AgentUsageDetailView: View {
     .buttonStyle(IslandPressStyle(pressedScale: 0.94))
     .disabled(working)
     .help(L10n.tr("Spend one banked Codex reset to start your limits over"))
+  }
+}
+
+/// The line under the rings while Claude waits to be connected: what Connect reads and where it goes.
+struct AgentConnectNote: View {
+  let failed: Bool
+
+  var body: some View {
+    Text(failed ? L10n.tr("The Keychain did not hand over the sign-in. Press Connect to try again.")
+      : L10n.tr("Uses the Claude Code sign-in on this Mac. Sent only to Anthropic."))
+      .font(.system(size: 12)).foregroundStyle(failed ? Color.orange : IslandInk.tertiary)
+      .multilineTextAlignment(.center).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+      .frame(maxWidth: 440)
   }
 }

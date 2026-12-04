@@ -11,6 +11,7 @@ struct AgentsSettingsSection: View {
   @State private var answerInNotch = AppSettings.shared.agentQuestionsEnabled
   @State private var hookInstalled = ClaudeHookInstallFlow.isInstalled
   @State private var liveUsage = AppSettings.shared.agentLiveUsageEnabled
+  @State private var claudeConnected = AppSettings.shared.agentClaudeKeychainConnected
 
   var body: some View {
     Group {
@@ -37,7 +38,25 @@ struct AgentsSettingsSection: View {
           }
         Toggle("Flash the island at 80% and 95% of the limit", isOn: $alerts)
           .onChange(of: alerts) { _, value in AppSettings.shared.agentUsageAlertsEnabled = value }
-        Text("Claude's 5-hour and weekly limits come from Anthropic, asked with Claude Code's own sign-in on this Mac. Codex's come from the Codex app itself. Only Anthropic and OpenAI are contacted; the sign-in is never stored or sent anywhere else.")
+        if liveUsage {
+          HStack {
+            if claudeConnected {
+              Text("Claude Code sign-in connected").font(.footnote).foregroundStyle(.secondary)
+              Button("Disconnect") {
+                AgentUsageStore.shared.disconnectClaude()
+                claudeConnected = false
+              }
+            } else {
+              Button("Connect Claude Code sign-in") {
+                Task {
+                  await AgentUsageStore.shared.connectClaude()
+                  claudeConnected = AppSettings.shared.agentClaudeKeychainConnected
+                }
+              }
+            }
+          }
+        }
+        Text("Claude's 5-hour and weekly limits come from Anthropic, asked with Claude Code's own sign-in on this Mac: the file ~/.claude/.credentials.json when Claude Code keeps one, otherwise its Keychain item, read only after you press Connect. Codex's come from the Codex app itself. Only Anthropic and OpenAI are contacted; the sign-in is never logged, stored or sent anywhere else.")
           .font(.footnote).foregroundStyle(.secondary)
       }
       group("Answer from the notch") {

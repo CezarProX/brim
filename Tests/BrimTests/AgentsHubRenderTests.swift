@@ -49,7 +49,7 @@ struct AgentsHubRenderTests {
     settings.agentLiveUsageEnabled = live
     let store = AgentUsageStore(
       settings: settings,
-      sources: AgentUsageSources(claude: { claude }, codex: { codex }, consumeCodexReset: { _ in .nothingToReset }),
+      sources: AgentUsageSources(claude: { _ in claude }, codex: { codex }, consumeCodexReset: { _ in .nothingToReset }),
       installed: { _ in true })
     await store.refresh(force: true)
     return store
@@ -95,6 +95,45 @@ struct AgentsHubRenderTests {
     try await render(AgentsHubView(coding: coding, status: status, usage: usage, mode: .progress), "agents-hub-idle.png", height: 330)
   }
 
+  /// Every agent's mark at the hub's sizes: as resolved on this Mac (top row) and Brim's own drawing (bottom row),
+  /// in a step-list header, a session chip and a ring.
+  @Test func marksAtHubSizes() async throws {
+    func row(vectorOnly: Bool) -> some View {
+      HStack(alignment: .center, spacing: 16) {
+        ForEach(CodingAgentSession.Tool.allCases, id: \.self) { tool in
+          VStack(spacing: 8) {
+            HStack(spacing: 8) {
+              AgentMascot(tool: tool, size: 20, vectorOnly: vectorOnly)
+              Text(tool.shortName).font(.system(size: 14, weight: .semibold))
+            }
+            HStack(spacing: 5) {
+              AgentMascot(tool: tool, size: 13, vectorOnly: vectorOnly)
+              Text("Chip").font(.system(size: 11, weight: .medium))
+            }
+            .padding(.horizontal, 9).frame(height: 24).background(IslandFill.subtle, in: Capsule())
+            AgentMascot(tool: tool, size: 38, vectorOnly: vectorOnly)
+          }
+        }
+      }
+    }
+    let sheet = VStack(alignment: .leading, spacing: 18) {
+      row(vectorOnly: false)
+      row(vectorOnly: true)
+      // The Settings window follows the system appearance: the drawings must hold up on light too.
+      HStack(spacing: 18) {
+        ForEach(CodingAgentSession.Tool.allCases, id: \.self) { AgentMascot(tool: $0, size: 18, vectorOnly: true) }
+        ForEach(CodingAgentSession.Tool.allCases, id: \.self) { AgentMascot(tool: $0, size: 18) }
+      }
+      .padding(8).background(Color.white, in: RoundedRectangle(cornerRadius: 8))
+      // The closed island's wing: the mark inside its usage ring, as installed on this Mac.
+      HStack(spacing: 14) {
+        ForEach(CodingAgentSession.Tool.allCases, id: \.self) { AgentGlyph(tool: $0, size: 22, usageFraction: 0.4, attention: false) }
+        ForEach(CodingAgentSession.Tool.allCases, id: \.self) { AgentBubble(tool: $0, state: .working, diameter: 30) }
+      }
+    }
+    try await render(sheet, "agents-hub-marks.png", height: 360)
+  }
+
   @Test func usageStates() async throws {
     let status = AgentActivityModel()
     let coding = CodingAgentModel()
@@ -107,6 +146,9 @@ struct AgentsHubRenderTests {
 
     let weeklyOnly = await store(plan(fiveHour: nil, weekly: 0.29), .signedOut)
     try await render(AgentsHubView(coding: coding, status: status, usage: weeklyOnly, mode: .usage), "agents-hub-usage-signed-out.png")
+
+    let connect = await store(.needsConnect, plan(fiveHour: 0.07, weekly: 0.30, credits: 1))
+    try await render(AgentsHubView(coding: coding, status: status, usage: connect, mode: .usage), "agents-hub-usage-connect.png")
 
     let off = await store(.signedOut, .signedOut, live: false)
     try await render(AgentsHubView(coding: coding, status: status, usage: off, mode: .usage), "agents-hub-usage-off.png")

@@ -158,7 +158,7 @@ struct AgentUsageSourceTests {
 struct AgentUsageLiveCheck {
   @Test(.enabled(if: ProcessInfo.processInfo.environment["BRIM_LIVE_USAGE"] == "1"))
   func readsTheRealSources() async {
-    for (name, state) in [("Claude", await ClaudeUsageSource.fetch()), ("Codex", await CodexUsageSource.fetch())] {
+    for (name, state) in [("Claude", await ClaudeUsageSource.fetch(access: .allowed)), ("Codex", await CodexUsageSource.fetch())] {
       switch state {
       case .ready(let usage):
         let windows = usage.windows.map { window in

@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 /// Claude Code's own artwork (Clawd), read from the Claude Code editor extension already installed on
-/// this Mac rather than bundled into Brim. Without the extension the notch falls back to an SF Symbol.
+/// this Mac rather than bundled into Brim. Without the extension Brim draws the mascot itself (`AgentVectorMark`).
 enum ClaudeArt {
   static let extensionRoots: [URL] = [".antigravity-ide/extensions", ".vscode/extensions", ".cursor/extensions",
                                       ".windsurf/extensions"].map {
@@ -26,8 +26,8 @@ enum ClaudeArt {
   }
 }
 
-/// The agent's mark for the compact wing: Clawd for Claude Code when available, otherwise a vector mascot,
-/// wrapped in the plan-usage ring and a pulse while the agent waits for the user.
+/// The agent's mark for the compact wing (`AgentMascot`: Clawd for Claude, the Codex mark, the other agents'
+/// app icons), wrapped in the plan-usage ring and a pulse while the agent waits for the user.
 struct AgentGlyph: View {
   let tool: CodingAgentSession.Tool
   var size: CGFloat = 20
@@ -58,12 +58,7 @@ struct AgentGlyph: View {
 
   private var markSize: CGFloat { size * (ringFraction == nil ? 1 : 0.7) }
 
-  @ViewBuilder
   private var mark: some View {
-    if tool == .claude, !vectorOnly, let clawd = ClaudeArt.clawd {
-      Image(nsImage: clawd).resizable().aspectRatio(contentMode: .fit).frame(width: markSize, height: markSize)
-    } else {
-      AgentMascot(tool: tool, size: markSize)
-    }
+    AgentMascot(tool: tool, size: markSize, vectorOnly: vectorOnly)
   }
 }

@@ -15,6 +15,9 @@ struct AgentUsageStoreTests {
     private var keyList: [String] = []
     func key(_ key: String) { lock.withLock { keyList.append(key) } }
     var keys: [String] { lock.withLock { keyList } }
+    private var accessList: [ClaudeKeychainAccess] = []
+    func access(_ access: ClaudeKeychainAccess) { lock.withLock { accessList.append(access) } }
+    var accesses: [ClaudeKeychainAccess] { lock.withLock { accessList } }
   }
 
   /// Hands out queued answers, then repeats the last one.
@@ -36,16 +39,17 @@ struct AgentUsageStoreTests {
   }
 
   private func store(
-    live: Bool, calls: Calls, outcomes: [CodexResetOutcome] = [.reset], claudeAnswers: [AgentUsageState]? = nil,
+    live: Bool, connected: Bool = false, calls: Calls, outcomes: [CodexResetOutcome] = [.reset], claudeAnswers: [AgentUsageState]? = nil,
     clock: @escaping () -> Date
   ) -> AgentUsageStore {
     let settings = DropletRender.isolatedSettings()
     settings.agentLiveUsageEnabled = live
+    settings.agentClaudeKeychainConnected = connected
     let claude = Script(claudeAnswers ?? [.ready(usage(fiveHourUsed: 0.41))])
     let codex = usage(fiveHourUsed: 0.07, credits: 1)
     let resets = Script(outcomes)
     let sources = AgentUsageSources(
-      claude: { calls.hit("claude"); return claude.next() },
+      claude: { access in calls.hit("claude"); calls.access(access); return claude.next() },
       codex: { calls.hit("codex"); return .ready(codex) },
       consumeCodexReset: { key in calls.hit("consume"); calls.key(key); return resets.next() })
     return AgentUsageStore(settings: settings, sources: sources, installed: { _ in true }, clock: clock)
@@ -160,5 +164,58 @@ struct AgentUsageStoreTests {
     #expect(store.isDue)
     await store.tick()
     #expect(calls.count("claude") == 2)
+  }
+
+  // MARK: Connect
+
+  @Test func withoutConnectingTheKeychainIsNotAllowed() async {
+    let calls = Calls()
+    let store = store(live: true, calls: calls, claudeAnswers: [.needsConnect], clock: { self.now })
+    await store.refresh(force: true)
+    #expect(calls.accesses == [.notAllowed])
+    #expect(store.state(for: .claude) == .needsConnect)
+    #expect(!store.settings.agentClaudeKeychainConnected)
+    #expect(!store.claudeConnectFailed, "not having connected yet is not a failure")
+  }
+
+  @Test func connectingReadsOnceWithTheUsersGoAheadAndIsRemembered() async {
+    let calls = Calls()
+    let store = store(
+      live: true, calls: calls, claudeAnswers: [.needsConnect, .ready(usage(fiveHourUsed: 0.2))], clock: { self.now })
+    await store.refresh(force: true)
+    await store.connectClaude()
+    #expect(calls.accesses == [.notAllowed, .connecting])
+    #expect(store.settings.agentClaudeKeychainConnected)
+    #expect(store.state(for: .claude) == .ready(usage(fiveHourUsed: 0.2)))
+    await store.refresh(force: true)
+    #expect(calls.accesses.last == .allowed, "later refreshes proceed without asking again")
+  }
+
+  @Test func aRefusedConnectIsNotRememberedAndSaysSo() async {
+    let calls = Calls()
+    let store = store(live: true, calls: calls, claudeAnswers: [.needsConnect], clock: { self.now })
+    await store.connectClaude()
+    #expect(!store.settings.agentClaudeKeychainConnected)
+    #expect(store.claudeConnectFailed)
+    #expect(store.state(for: .claude) == .needsConnect)
+  }
+
+  @Test func aLaterRefusalForgetsTheConnectionSoItDoesNotAskEveryRefresh() async {
+    let calls = Calls()
+    let store = store(live: true, connected: true, calls: calls, claudeAnswers: [.needsConnect], clock: { self.now })
+    await store.refresh(force: true)
+    #expect(calls.accesses == [.allowed])
+    #expect(!store.settings.agentClaudeKeychainConnected)
+    await store.refresh(force: true)
+    #expect(calls.accesses.last == .notAllowed)
+  }
+
+  @Test func disconnectingStopsKeychainReads() async {
+    let calls = Calls()
+    let store = store(live: true, connected: true, calls: calls, clock: { self.now })
+    store.disconnectClaude()
+    #expect(!store.settings.agentClaudeKeychainConnected)
+    await store.refresh(force: true)
+    #expect(calls.accesses == [.notAllowed])
   }
 }
