@@ -103,7 +103,17 @@ final class NotificationHUDModel: ObservableObject {
     guard let current else { return NotificationCardMetrics.plain }
     return NotificationCardMetrics.height(NotificationCardMetrics.Layout(
       replyBar: current.supportsReply, linking: replies.linkingItemID == current.id,
-      attachmentChip: attachments[current.id] != nil, photoOpen: photoOpen == current.id, sent: sent[current.id]))
+      attachmentChip: attachments[current.id] != nil, photoOpen: photoOpen == current.id, sent: sent[current.id],
+      replyCaption: showsReplyCaption))
+  }
+
+  /// The reply bar (or the recorder) has a line under it: a failure, a microphone note or "Connecting…".
+  private var showsReplyCaption: Bool {
+    if case .failed = voice.state { return true }
+    switch replyState {
+    case .failed, .connecting: return true
+    default: return false
+    }
   }
 
   // MARK: Lifecycle
