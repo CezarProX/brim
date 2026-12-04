@@ -1,9 +1,12 @@
 import CoreGraphics
 import Foundation
 
-/// One clock for the island. Content handoffs and the bubbles' split/merge carry no animation of
-/// their own: they are windows on the progress of the transaction that moves the shell (the open,
-/// close or layout spring), so shape and content cannot drift and the speed preset scales both.
+/// Timing for the island's content handoffs, read off the reference films. Pure SwiftUI content
+/// (the closed island's rows, activity cards, page changes) is a window on the progress of the
+/// transaction that moves the shell, so shape and content cannot drift and the speed preset scales
+/// both. Two things are timed from those springs instead: the open card's reveal
+/// (`IslandContentReveal.swift`, for AppKit-hosted content) and a bubble swap (`IslandBubbleSlot`,
+/// on the layout spring).
 /// Windows were read off the reference films; see docs/ISLAND-MOTION-REFERENCE.md.
 enum IslandMorphTiming {
   /// Incoming content: hidden while the shell travels, blurring in over its last ~13%.

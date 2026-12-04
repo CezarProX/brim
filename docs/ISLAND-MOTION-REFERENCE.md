@@ -127,7 +127,7 @@ animation, so a few frames repeat in places; these are noted, not hidden.
 |---|---|---|---|---|
 | reference | 0.38 s / 0.77 | at 92–100% of the shell's travel, ~3 frames | merge 9 f, then split | absorbed |
 | Brim before | 0.49 s / 0.64 (8% overshoot, ~35 f to settle) | from ~45% of the travel, cropped by the shell | glyph cut over in place, content cross-faded ~15 f | bubbles jumped to their final places in one frame |
-| Brim after | 0.38 s / 0.80 | at 95–100% of the travel, ~3 frames | glyph out, merge under the island ~5 f, split ~6 f, content blurs in | clicked bubble merges into the opening island, the song splits off |
+| Brim after | 0.36–0.38 s / 0.80 (close 0.31 s / 0.88) | at 95–100% of the travel, ~3 frames | glyph out, merge under the island ~5 f, split ~6 f, content blurs in | clicked bubble merges into the opening island, the song splits off |
 
 How the open content is timed: pure SwiftUI content (the closed island's rows, activity cards,
 page changes) is windowed on the shell transaction's own progress (`IslandMorphTiming`). The open

@@ -51,7 +51,7 @@ struct DynamicGlassShellBackdrop: View {
           // after the close, both times beneath the black.
           if expanded || blurHeld {
             // Both glass styles are clear Liquid Glass (macOS 26) under a dark veil, as in the
-            // reference: the wallpaper keeps its colour, darkened, and bends at the edges. The frosted
+            // reference: the wallpaper keeps its colour, darkened (its edge lensing is not matched). The frosted
             // HUD material turned every wallpaper grey. Light mode keeps its pale frost.
             let clear = liquidShell && !light
             IslandBackdropBlur(liquid: liquidShell, tinted: tinted, clarity: clear ? Self.shellClarity(clarity) : clarity,
