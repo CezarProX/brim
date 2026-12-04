@@ -77,6 +77,12 @@ enum IslandMorphTiming {
   /// When the open card mounts its content: the open spring reaching the arrival window, scaled by
   /// the speed preset. Content hosted in AppKit (scroll views) takes its opacity from the
   /// transaction it was inserted in, not frame by frame, so it is inserted then rather than windowed.
+  /// When content revealed after a page change shows: the layout spring (`NotchMotion.layout`,
+  /// response 0.5, damping 0.75) reaching the arrival window.
+  static func pageArrivalDelay(speedScale: Double) -> Double {
+    (time(toReach: arrival.lowerBound, response: 0.5, damping: 0.75) ?? 0) * speedScale
+  }
+
   static func arrivalDelay(speedScale: Double) -> Double {
     let open = NotchMotion.Spring.open
     return (time(toReach: arrival.lowerBound, response: open.response, damping: open.damping) ?? 0) * speedScale

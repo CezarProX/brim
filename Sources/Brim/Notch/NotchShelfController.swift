@@ -103,8 +103,12 @@ final class NotchPresentation: ObservableObject {
     @Published var contentRevealed = false
     /// The open card's content is in the view tree (from the start of an open until a close begins).
     @Published var contentMounted = false
+    /// The open content is hidden for a page change (the capsule and halo stay); see followPageChange.
+    @Published var pageHidden = false
     /// The pending reveal of an open in flight.
     var contentReveal: Task<Void, Never>?
+    /// The pending reveal after a page change.
+    var pageReveal: Task<Void, Never>?
     /// The second phase of a close, pending; see IslandCloseSequence.swift.
     var regrow: Task<Void, Never>?
 

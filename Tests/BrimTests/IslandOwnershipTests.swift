@@ -132,6 +132,34 @@ struct IslandOwnershipTests {
     #expect(presentation.contentRevealed)
   }
 
+  /// A page change inside the open island hides the content and shows it when the layout spring
+  /// reaches the arrival window; a closed island ignores it.
+  @Test func pageChangeHidesThenRevealsOnTheLayoutSpring() async throws {
+    let presentation = presentation()
+    presentation.isExpanded = true
+    presentation.followExpansion(true, animated: false)
+    #expect(presentation.contentRevealed && presentation.contentMounted)
+    presentation.followPageChange(reduceMotion: false, speedScale: 1)
+    #expect(presentation.pageHidden, "the page hides; the capsule and halo stay (contentRevealed)")
+    #expect(presentation.contentRevealed)
+    let delay = IslandMorphTiming.pageArrivalDelay(speedScale: 1)
+    #expect(delay > 0.2 && delay < 0.35, "the layout spring at 86%")
+    try await Task.sleep(for: .seconds(delay + 0.15))
+    #expect(!presentation.pageHidden)
+    presentation.followPageChange(reduceMotion: true, speedScale: 1)
+    #expect(!presentation.pageHidden, "Reduce Motion swaps at once")
+    // A page change while the open reveal is pending must not cancel it.
+    let opening = self.presentation()
+    opening.isExpanded = true
+    opening.followExpansion(true, animated: true, speedScale: 1)
+    opening.followPageChange(reduceMotion: false, speedScale: 1)
+    try await Task.sleep(for: .seconds(max(delay, IslandMorphTiming.arrivalDelay(speedScale: 1)) + 0.15))
+    #expect(opening.contentRevealed && !opening.pageHidden)
+    let closed = self.presentation()
+    closed.followPageChange(reduceMotion: false, speedScale: 1)
+    #expect(!closed.pageHidden && closed.pageReveal == nil)
+  }
+
   @Test func unanimatedOpenShowsContentAtOnce() {
     let presentation = presentation()
     presentation.isExpanded = true

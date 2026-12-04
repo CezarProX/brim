@@ -233,6 +233,8 @@ struct NotchShelfView: View {
     .onChange(of: presentation.isExpanded, initial: true) { was, open in
       presentation.followExpansion(open, animated: open && !was && !reduceMotion)
     }
+    // Another page, widget or card in the open island: hidden, then revealed on the layout spring.
+    .onChange(of: morphContentKey) { _, _ in presentation.followPageChange(reduceMotion: reduceMotion) }
     .onChange(of: isMusicHome, initial: true) { _, _ in
       presentation.geometry.compactMusicLayout = false
     }
@@ -284,7 +286,7 @@ struct NotchShelfView: View {
       .modifier(ShellGlassMasking(mask: glassMask))
       if expanded && presentation.contentMounted {
         // Mounted with the open, shown once its spring reaches the arrival window (IslandContentReveal).
-        let revealed = presentation.contentRevealed
+        let revealed = presentation.contentRevealed && !presentation.pageHidden
         expandedContent
           .padding(contentInsets(geometry))
           .frame(width: natural.width, height: natural.height, alignment: .top)
