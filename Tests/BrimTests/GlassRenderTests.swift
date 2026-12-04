@@ -128,7 +128,7 @@ struct GlassRenderTests {
     window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
     defer { window.orderOut(nil); window.close() }
     window.setFrameOrigin(NSPoint(x: 40, y: 40))
-    window.orderFrontRegardless()
+    TestWindows.show(window)
     try await Task.sleep(for: .milliseconds(wait))
 
     let url = try DropletRender.url("\(file).png")
@@ -202,7 +202,7 @@ struct GlassCapsuleFadeTests {
     window.ignoresMouseEvents = true
     defer { window.orderOut(nil); window.close() }
     window.setFrameOrigin(NSPoint(x: 40, y: 40))
-    window.orderFrontRegardless()
+    TestWindows.show(window)
     try await Task.sleep(for: .milliseconds(500))
     gate.shown = true
     try await Task.sleep(for: .milliseconds(after))
