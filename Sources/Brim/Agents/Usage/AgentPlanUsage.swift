@@ -79,6 +79,8 @@ enum AgentUsageState: Equatable {
   case loading
   /// The agent's own sign-in is missing or expired.
   case signedOut
+  /// Claude Code's sign-in is only in the Keychain, and the user has not connected Brim to it yet.
+  case needsConnect
   /// Asked, but no answer; the message says why.
   case unavailable(String)
   case ready(AgentPlanUsage)
@@ -141,6 +143,7 @@ struct AgentUsageRingModel: Equatable {
     case .off: self.init(style: .empty, caption: L10n.tr("Set up"), alert: false)
     case .loading: self.init(style: .empty, caption: L10n.tr("Checking…"), alert: false)
     case .signedOut: self.init(style: .empty, caption: L10n.tr("Sign in"), alert: false)
+    case .needsConnect: self.init(style: .empty, caption: L10n.tr("Connect"), alert: false)
     case .unavailable: self.init(style: .empty, caption: L10n.tr("Unavailable"), alert: false)
     case .ready(let usage):
       let live = usage.current(now: now)

@@ -3,7 +3,7 @@ import Foundation
 /// Claude Code's own sign-in on this Mac. Brim only reads it, to ask Anthropic for this account's plan
 /// usage; the token is never logged, stored or sent anywhere but `api.anthropic.com`, and the refresh
 /// token is never used (refreshing would rotate it under Claude Code).
-struct ClaudeCredentials {
+struct ClaudeCredentials: Equatable {
   let accessToken: String
   let expiresAt: Date?
 
@@ -23,31 +23,6 @@ struct ClaudeCredentials {
   static func fileURL(home: URL, environment: [String: String]) -> URL {
     let folder = environment["CLAUDE_CONFIG_DIR"].map { URL(fileURLWithPath: $0) } ?? home.appendingPathComponent(".claude")
     return folder.appendingPathComponent(".credentials.json")
-  }
-
-  /// The credentials file first, then the keychain item Claude Code writes. The keychain is read through
-  /// `/usr/bin/security`, the tool Claude Code itself writes the item with, so macOS doesn't ask again.
-  static func load(home: URL, environment: [String: String]) -> ClaudeCredentials? {
-    if let data = try? Data(contentsOf: fileURL(home: home, environment: environment)), let credentials = parse(data) {
-      return credentials
-    }
-    return keychain()
-  }
-
-  private static func keychain() -> ClaudeCredentials? {
-    let process = Process()
-    process.executableURL = URL(fileURLWithPath: "/usr/bin/security")
-    process.arguments = ["find-generic-password", "-s", "Claude Code-credentials", "-w"]
-    let output = Pipe()
-    process.standardOutput = output
-    process.standardError = FileHandle.nullDevice
-    do { try process.run() } catch { return nil }
-    // A keychain prompt nobody answers must not stall usage: give up after a few seconds.
-    DispatchQueue.global().asyncAfter(deadline: .now() + 5) { if process.isRunning { process.terminate() } }
-    let data = output.fileHandleForReading.readDataToEndOfFile()
-    process.waitUntilExit()
-    guard process.terminationStatus == 0 else { return nil }
-    return parse(data)
   }
 }
 
@@ -89,12 +64,21 @@ enum ClaudeUsageSource {
     }
   }
 
-  /// One read for the signed-in account. Only this host is contacted, redirects are refused.
-  static func fetch(home: URL = FileManager.default.homeDirectoryForCurrentUser,
-                    environment: [String: String] = ProcessInfo.processInfo.environment) async -> AgentUsageState {
-    guard let credentials = ClaudeCredentials.load(home: home, environment: environment), !credentials.isExpired(now: .now) else {
-      return .signedOut
+  /// What the sign-in alone decides, before anything is sent: nil means there is a token to ask with.
+  static func preflight(_ signIn: ClaudeSignIn, now: Date) -> AgentUsageState? {
+    switch signIn {
+    case .none: .signedOut
+    case .needsConnect, .keychainRefused: .needsConnect
+    case .credentials(let credentials): credentials.isExpired(now: now) ? .signedOut : nil
     }
+  }
+
+  /// One read for the signed-in account. Only this host is contacted, redirects are refused.
+  static func fetch(access: ClaudeKeychainAccess, home: URL = FileManager.default.homeDirectoryForCurrentUser,
+                    environment: [String: String] = ProcessInfo.processInfo.environment) async -> AgentUsageState {
+    let signIn = ClaudeSignIn.resolve(.live(home: home, environment: environment), access: access)
+    if let decided = preflight(signIn, now: .now) { return decided }
+    guard case .credentials(let credentials) = signIn else { return .signedOut }
     var request = URLRequest(url: endpoint, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: 15)
     request.setValue("Bearer \(credentials.accessToken)", forHTTPHeaderField: "Authorization")
     request.setValue("oauth-2025-04-20", forHTTPHeaderField: "anthropic-beta")

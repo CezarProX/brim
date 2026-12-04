@@ -4,20 +4,20 @@ import SwiftUI
 /// Where each agent's plan usage is read from. Replaced in tests so they never touch the keychain,
 /// the network or a `codex` process.
 struct AgentUsageSources: Sendable {
-  var claude: @Sendable () async -> AgentUsageState
+  var claude: @Sendable (ClaudeKeychainAccess) async -> AgentUsageState
   var codex: @Sendable () async -> AgentUsageState
   /// Spends one banked reset; the argument is the attempt's idempotency key.
   var consumeCodexReset: @Sendable (String) async -> CodexResetOutcome
 
   static let live = AgentUsageSources(
-    claude: { await ClaudeUsageSource.fetch() },
+    claude: { await ClaudeUsageSource.fetch(access: $0) },
     codex: { await CodexUsageSource.fetch() },
     consumeCodexReset: { await CodexUsageSource.consumeReset(idempotencyKey: $0) })
 }
 
 /// Plan usage per agent, as each agent reports it for the signed-in account: Claude from Anthropic's usage
-/// endpoint with Claude Code's own sign-in, Codex from `codex app-server`. Nothing is asked until the user
-/// turns live usage on.
+/// endpoint with Claude Code's own sign-in, Codex from `codex app-server`. On by default; Claude's Keychain
+/// sign-in is only read once the user presses Connect.
 @MainActor
 final class AgentUsageStore: ObservableObject {
   static let shared = AgentUsageStore()
@@ -32,6 +32,8 @@ final class AgentUsageStore: ObservableObject {
 
   @Published private(set) var states: [CodingAgentSession.Tool: AgentUsageState] = [:]
   @Published private(set) var refreshing = false
+  /// The last Connect did not get the sign-in out of the Keychain.
+  @Published private(set) var claudeConnectFailed = false
   let settings: AppSettings
   private let sources: AgentUsageSources
   private let installed: (CodingAgentSession.Tool) -> Bool
@@ -54,7 +56,10 @@ final class AgentUsageStore: ObservableObject {
     self.sources = sources
     self.installed = installed
     self.clock = clock
+    settings.seedClaudeKeychainConnection()
   }
+
+  private var claudeAccess: ClaudeKeychainAccess { settings.agentClaudeKeychainConnected ? .allowed : .notAllowed }
 
   /// The agents the usage view shows: supported, followed, and present on this Mac.
   var tools: [CodingAgentSession.Tool] {
@@ -125,12 +130,13 @@ final class AgentUsageStore: ObservableObject {
     defer { refreshing = false }
     let tools = tools
     let sources = sources
+    let access = claudeAccess
     var next: [CodingAgentSession.Tool: AgentUsageState] = [:]
     await withTaskGroup(of: (CodingAgentSession.Tool, AgentUsageState).self) { group in
       for tool in tools {
         group.addTask {
           switch tool {
-          case .claude: return (tool, await sources.claude())
+          case .claude: return (tool, await sources.claude(access))
           case .codex: return (tool, await sources.codex())
           default: return (tool, .unavailable(""))
           }
@@ -138,12 +144,34 @@ final class AgentUsageStore: ObservableObject {
       }
       for await (tool, state) in group { next[tool] = state }
     }
+    // Connected, yet the Keychain refused: forget the connection so the next refresh does not ask again.
+    if access == .allowed, next[.claude] == .needsConnect { settings.agentClaudeKeychainConnected = false }
     for (tool, state) in next {
       if case .ready = state { answeredAt[tool] = now }
       next[tool] = Self.merge(old: states[tool], new: state, answeredAt: answeredAt[tool], now: now)
     }
     if states != next { states = next }
     raiseAlerts()
+  }
+
+  /// The user pressed Connect: read Claude Code's Keychain sign-in once, and remember it when that worked.
+  func connectClaude() async {
+    claudeConnectFailed = false
+    let state = await sources.claude(.connecting)
+    let worked = state != .needsConnect
+    settings.agentClaudeKeychainConnected = worked
+    claudeConnectFailed = !worked
+    let now = clock()
+    if case .ready = state { answeredAt[.claude] = now }
+    states[.claude] = Self.merge(old: states[.claude], new: state, answeredAt: answeredAt[.claude], now: now)
+    raiseAlerts()
+  }
+
+  /// Stops reading the Keychain; the ring goes back to Connect on the next read.
+  func disconnectClaude() {
+    settings.agentClaudeKeychainConnected = false
+    claudeConnectFailed = false
+    refresh(force: true)
   }
 
   /// A failed read (offline, rate-limited) keeps the last good answer for a while instead of blanking the ring;
@@ -202,10 +230,10 @@ enum AgentSessionFiles {
 }
 
 extension AppSettings {
-  /// Ask Claude and Codex for this account's plan limits. Off until the user turns it on, because it
-  /// contacts each vendor with the agent's own sign-in.
+  /// Ask Claude and Codex for this account's plan limits, each vendor with the agent's own sign-in. On unless
+  /// the user turned it off; Claude's Keychain sign-in still waits for Connect.
   var agentLiveUsageEnabled: Bool {
-    get { defaults.bool(forKey: "agents.usage.live") }
+    get { defaults.object(forKey: "agents.usage.live") as? Bool ?? true }
     set { defaults.set(newValue, forKey: "agents.usage.live") }
   }
 }
