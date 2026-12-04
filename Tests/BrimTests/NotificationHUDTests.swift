@@ -216,7 +216,7 @@ struct MessagesReplyEscapingTests {
     let result = MessagesReply.runCapturing(arguments: ["-e", "delay 10"], timeout: 0.5)
     #expect(result == .failure(.timedOut))
     #expect(Date().timeIntervalSince(began) < 5)
-    #expect(ReplyError.fromMessages(.timedOut) == .timeout)
+    #expect(ReplyError.fromMessages(.timedOut) == .messagesTimedOut)  // may still go out: says to check first
   }
 
   @Test func osascriptReturnsArgumentsVerbatim() {

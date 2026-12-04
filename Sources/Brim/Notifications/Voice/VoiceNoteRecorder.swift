@@ -1,8 +1,8 @@
 // VoiceNoteRecorder.swift
 // Brim
 //
-// Records the reply bar's voice message: asks for the microphone the first time, records AAC into
-// the Messages outbox, and meters the input 20 times a second for the live waveform. The flow itself
+// Records the reply bar's voice message: asks for the microphone the first time, records Opus in a
+// CAF file (AAC .m4a when Opus cannot start, see VoiceNoteFormat) into the Messages outbox, and meters the input 20 times a second for the live waveform. The flow itself
 // is `VoiceNoteState`; this class only drives AVAudioRecorder and feeds it events.
 
 import AVFoundation
@@ -107,15 +107,8 @@ final class VoiceNoteRecorder: ObservableObject {
   // MARK: Recording
 
   private func begin() {
-    do {
-      let url = try outbox.newFile(named: Self.fileName(), extension: "m4a")
-      let settings: [String: Any] = [
-        AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 44_100, AVNumberOfChannelsKey: 1,
-        AVEncoderAudioQualityKey: AVAudioQuality.high.rawValue,
-      ]
-      let recorder = try AVAudioRecorder(url: url, settings: settings)
-      recorder.isMeteringEnabled = true
-      guard recorder.record(forDuration: VoiceNote.maximumDuration) else { throw VoiceNoteFailure.recorderFailed }
+    for format in VoiceNoteFormat.preferred {
+      guard let (recorder, url) = try? makeRecorder(format) else { continue }
       self.recorder = recorder
       fileURL = url
       levels = []
@@ -124,9 +117,22 @@ final class VoiceNoteRecorder: ObservableObject {
       meter = Timer.scheduledTimer(withTimeInterval: Self.meterInterval, repeats: true) { [weak self] _ in
         Task { @MainActor in self?.tick() }
       }
+      return
+    }
+    apply(.recorderFailed)
+  }
+
+  /// A recorder already recording in `format`, or a throw (its file removed) so the next format is tried.
+  private func makeRecorder(_ format: VoiceNoteFormat) throws -> (AVAudioRecorder, URL) {
+    let url = try outbox.newFile(named: Self.fileName(), extension: format.fileExtension)
+    do {
+      let recorder = try AVAudioRecorder(url: url, settings: format.settings)
+      recorder.isMeteringEnabled = true
+      guard recorder.record(forDuration: VoiceNote.maximumDuration) else { throw VoiceNoteFailure.recorderFailed }
+      return (recorder, url)
     } catch {
-      discardFile()
-      apply(.recorderFailed)
+      try? FileManager.default.removeItem(at: url)
+      throw error
     }
   }
 
@@ -158,3 +164,26 @@ final class VoiceNoteRecorder: ObservableObject {
 }
 
 extension VoiceNoteFailure: Error {}
+
+/// How a voice message is encoded. Messages' own audio messages are Opus in a CAF file, mono; AppleScript
+/// cannot mark a file as an audio message, so the closest match is sending exactly that format. AAC in
+/// .m4a is the fallback when the Opus encoder cannot start.
+enum VoiceNoteFormat: CaseIterable, Equatable {
+  case opusCAF, aacM4A
+
+  static let preferred: [VoiceNoteFormat] = [.opusCAF, .aacM4A]
+
+  var fileExtension: String { self == .opusCAF ? "caf" : "m4a" }
+
+  var settings: [String: Any] {
+    switch self {
+    case .opusCAF:
+      return [AVFormatIDKey: kAudioFormatOpus, AVSampleRateKey: 24_000, AVNumberOfChannelsKey: 1]
+    case .aacM4A:
+      return [
+        AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 44_100, AVNumberOfChannelsKey: 1,
+        AVEncoderAudioQualityKey: AVAudioQuality.high.rawValue,
+      ]
+    }
+  }
+}

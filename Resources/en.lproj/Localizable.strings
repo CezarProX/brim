@@ -815,6 +815,8 @@
 "Couldn't Save Screenshot" = "Couldn't Save Screenshot";
 "Couldn't encode the screenshot to the requested format." = "Couldn't encode the screenshot to the requested format.";
 "Couldn't find that conversation" = "Couldn't find that conversation";
+"Messages couldn't send it. Try again." = "Messages couldn't send it. Try again.";
+"Messages didn't answer. Check the chat before retrying." = "Messages didn't answer. Check the chat before retrying.";
 "Couldn't match a display to an on-screen NSScreen." = "Couldn't match a display to an on-screen NSScreen.";
 "Couldn't read the screenshot's pixel data." = "Couldn't read the screenshot's pixel data.";
 "Couldn't send the reply" = "Couldn't send the reply";
