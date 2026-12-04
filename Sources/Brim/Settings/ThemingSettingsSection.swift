@@ -125,7 +125,9 @@ private struct ThemingPreview: View {
         let veil = GlassClarity(theme.clarity).veilOpacity(tinted: theme.tinted)
         // The same readable tint the island paints with (`GlassStyle`).
         let darkVeil = ShellMaterialPolicy.shellVeil(
-          prefs: GlassPreferences(tinted: theme.tinted, clarity: theme.clarity), materialGray: GlassMaterialGray.liquidClear)
+          prefs: GlassPreferences(tinted: theme.tinted, clarity: theme.clarity), materialGray: GlassMaterialGray.liquidClear,
+          style: theme.surface,
+          meltBottom: DynamicGlassMelt(style: theme.surface, height: 100, solidHeight: 22, level: theme.glassLevel).bottomBlack)
         if theme.usesLightGlass { Color(white: 0.34).opacity(veil + 0.14) } else { Color.black.opacity(darkVeil) }
         if let tint = theme.windowTint { tint.opacity(0.28).blendMode(.plusLighter) }
       }

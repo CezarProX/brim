@@ -1,3 +1,4 @@
+import CoreGraphics
 import Testing
 
 @testable import Brim
@@ -47,6 +48,40 @@ import Testing
         #expect(primary >= (tinted ? GlassContrast.aa : GlassContrast.large) - 0.01, "tinted \(tinted) clarity \(c)")
         #expect(veil >= ShellMaterialPolicy.veil(clarity: c) - 0.0001)
       }
+    }
+  }
+
+  /// Dynamic Glass at full level is the reference's measured curve: black to half the card's height,
+  /// then an eased fade to 30% black at the bottom edge (0.69 at three quarters, 0.30 from 0.97).
+  @Test func dynamicGlassMeltMatchesTheReference() {
+    let melt = DynamicGlassMelt(style: .dynamicGlass, height: 300, solidHeight: 38, level: 1)
+    func black(at f: CGFloat) -> Double {
+      let stops = melt.stops
+      guard let upper = stops.firstIndex(where: { $0.location >= f }) else { return stops.last?.blackOpacity ?? 0 }
+      guard upper > 0 else { return stops[0].blackOpacity }
+      let (a, b) = (stops[upper - 1], stops[upper])
+      let t = Double((f - a.location) / max(0.0001, b.location - a.location))
+      return a.blackOpacity + (b.blackOpacity - a.blackOpacity) * t
+    }
+    #expect(black(at: 0.45) == 1)
+    #expect(abs(black(at: 0.5) - 1) < 0.01)
+    #expect(abs(black(at: 0.75) - 0.69) < 0.05)
+    #expect(abs(black(at: 0.85) - 0.50) < 0.06)
+    #expect(abs(black(at: 1) - 0.30) < 0.01)
+  }
+
+  /// With the melt already darkening the bottom, the uniform veil only adds what readability on a
+  /// white wallpaper still needs there: text over the bottom band keeps its contrast promise.
+  @Test func dynamicGlassVeilCountsTheMelt() {
+    for tinted in [true, false] {
+      let prefs = GlassPreferences(tinted: tinted, clarity: 0.59)
+      let gray = GlassMaterialGray.liquidClear
+      let veil = ShellMaterialPolicy.shellVeil(prefs: prefs, materialGray: gray, style: .dynamicGlass, meltBottom: 0.3)
+      let total = 1 - (1 - veil) * (1 - 0.3)
+      let primary = GlassContrast.worstCase(veil: total, materialGray: gray, textOpacity: GlassContrast.primaryText)
+      #expect(primary >= (tinted ? GlassContrast.aa : GlassContrast.large) - 0.01)
+      // Lighter than stacking the liquid style's full veil on the melt.
+      #expect(veil < ShellMaterialPolicy.shellVeil(prefs: prefs, materialGray: gray))
     }
   }
 }

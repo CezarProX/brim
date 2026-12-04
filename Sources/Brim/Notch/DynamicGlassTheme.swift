@@ -189,14 +189,15 @@ struct DynamicGlassMelt: Equatable {
            Stop(location: fade, blackOpacity: 0), Stop(location: 1, blackOpacity: 0)]
         : [Stop(location: 0, blackOpacity: 0), Stop(location: 1, blackOpacity: 0)]
     case .dynamicGlass:
-      // More glass pulls the solid stop up and thins the black at the bottom edge.
-      let solid = min(0.92, housing + CGFloat(1 - level) * 0.34)
-      let middle = solid + (1 - solid) * 0.5
-      let bottom = 0.06 + 0.42 * (1 - level)
+      // At full level, the reference's measured curve: black to half the height, an eased fade to
+      // 30% black by 97% of the height. Less glass keeps the black lower and thicker at the edge.
+      let solid = min(0.92, max(housing, 0.5 + CGFloat(1 - level) * 0.3))
+      let end: CGFloat = 0.97
+      let bottom = 0.30 + 0.36 * (1 - level)
       stops = [
         Stop(location: 0, blackOpacity: 1), Stop(location: solid, blackOpacity: 1),
-        Stop(location: middle, blackOpacity: 0.55 + 0.35 * (1 - level)),
-        Stop(location: 1, blackOpacity: bottom),
+        Stop(location: solid + (end - solid) * 0.53, blackOpacity: bottom + (1 - bottom) * 0.57),
+        Stop(location: end, blackOpacity: bottom), Stop(location: 1, blackOpacity: bottom),
       ]
     }
     guard lightness > 0 else { return }
@@ -204,6 +205,9 @@ struct DynamicGlassMelt: Equatable {
       stop.blackOpacity >= 1 ? stop : Stop(location: stop.location, blackOpacity: stop.blackOpacity * (1 - 0.5 * lightness))
     }
   }
+
+  /// How dark the melt leaves the bottom edge.
+  var bottomBlack: Double { stops.last?.blackOpacity ?? 0 }
 
   var gradient: Gradient {
     Gradient(stops: stops.map { .init(color: .black.opacity($0.blackOpacity), location: $0.location) })

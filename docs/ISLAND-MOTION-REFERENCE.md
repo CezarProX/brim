@@ -167,4 +167,59 @@ server's blur region lags a moving mask by several frames, and on film that show
 panel of the wrong size inside the opening and closing shell (the visible-rectangle class of bug).
 The material fades in with the content and goes at once when a close starts. Edge refraction and a
 stronger rim are not added: SwiftUI cannot sample the desktop behind the window, and the existing
-0.75 pt rim was left as is.
+0.75 pt rim was left as is. (Superseded by round three.)
+
+## Round three: the glass (measured 2026-12-04)
+
+### The reference's recipe
+
+Measured on the reference site's films (h264, ±3 levels of noise; scale ≈ 2 px/pt from the title's
+cap height). "M" is measured from pixels, "E" estimated.
+
+| | Dynamic Glass | Liquid Glass (uniform plate) | Black |
+|---|---|---|---|
+| fill, top to bottom | pure black to 50% of the height, eased fade to 30% black by 97% (0.69 at 75%, 0.50 at 85%) (M); a 7–10% white veil at the bottom edge (E) | one flat navy plate, (12, 13, 75) over (12, 18, 203): ~62% darkening, no melt (M) | opaque black |
+| blur | light: σ ≈ 0.5 pt in the upper melt, 1–2 pt at the bottom edge (E); about 1% of the card's height, not a frosted slab | wallpaper detail visible, dimmed (M) | none |
+| rim | a lower lip: 0.5 pt line at ~45% white on the bottom edge, a soft 4 pt ramp above it, round the lower corners, gone a third of the way up the sides; none at the top (M) | thin light line round the outline (E) | none over a wallpaper |
+| shadow | none (M) | none | soft, ≈ blur 24 pt, y 6–8 pt, 0.45 (fitted) |
+| refraction | at rest only the last 3–4 pt above the bottom edge: backdrop smeared horizontally by 1–3 px (E); in motion the bottom 20–25% shows long horizontal streaks, tens of px, stopping exactly at the outline (E) | same band at the bottom and corners | none |
+
+In motion the material is there from the first frame, clipped exactly to the outline, overshoot
+included; the melt is deeper while the shape is small (bottom 0.78 black at two-thirds size, 0.29 at
+full size). No film shows an all-clear Liquid Glass island; the magnification factor at the edge
+could not be measured.
+
+### Why 1.1.0 dropped the glass in motion, and what replaced it
+
+Filmed in isolation (a probe panel with one glass shape animated on the island's spring over a page
+of text), four constructions were compared under the same moving outline:
+
+| construction | blurred region vs outline in motion | display link |
+|---|---|---|
+| `NSGlassEffectView` at canvas size, `CAShapeLayer` mask (1.1.0's glass) | on the outline every frame | 120 Hz |
+| `NSGlassEffectView` shaped with the private `_setPath:` | on the outline every frame | 120 Hz |
+| SwiftUI `glassEffect(.clear, in: shape)` | on the outline every frame | 120 Hz |
+| behind-window `NSVisualEffectView` under the same mask (1.1.0's frost layer) | several frames late: the open-sized panel inside the shell | stalls up to 289 ms |
+
+So the "wrong-sized panel" was the frost `NSVisualEffectView` laid over the glass, not the glass.
+The island now draws SwiftUI `glassEffect(.clear)` in the shell's own outline (`ShellSystemGlass`),
+sized each frame from the in-flight outline, kept mounted and shown at once when the island opens
+(inserted on open, it materialized over the whole spring and the text showed through sharp). The
+frosted material survives only before macOS 26, still shown once settled; Reduce Transparency is a
+solid fill; low battery is black (`ShellMaterialPolicy`).
+
+On top of the glass: Liquid Glass keeps the 0.62 plate, and Clarity now sets it (0.85 − 0.4 × clarity,
+the reference's depth at 0.59). Dynamic Glass takes its depth from the melt, tuned to the reference's
+curve at full level; its plate only adds what readability on a white wallpaper still needs once the
+melt is counted. The rim is the reference's lower lip (`ShellRim`).
+
+Not reproduced: the edge refraction. The film harness composites the windows through
+`CGWindowListCreateImageFromArray`, and on that path every glass construction (system glass shaped by
+its own outline included) renders as a plain blur with no lensing, so refraction can be neither shown
+nor ruled out on film. Since the glass now owns the outline, whatever refraction the system draws on
+screen falls on the island's edge rather than on a rectangle cut away by a mask (inferred, not seen:
+this Mac grants no Screen Recording).
+
+Film harness: its two windows sit just above the desktop, under every app window, take no clicks
+and never come forward; the capture composites only them. `QS_MOTION_SCENES` films a subset;
+`QS_MOTION_PACING=1` captures nothing and logs display-link ticks per scene.

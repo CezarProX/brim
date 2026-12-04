@@ -320,12 +320,11 @@ struct NotchShelfView: View {
     }
     .overlay {
       if glass {
-        // A faint rim where the glass meets the wallpaper. It stays mounted and fades, so it morphs
-        // with the shell: inserted on open, it would land at the final size ahead of the shell.
-        NotchSurfaceShape(
+        // The bottom lip where the glass meets the wallpaper. It stays mounted and fades, so it
+        // morphs with the shell: inserted on open, it would land at the final size ahead of the shell.
+        ShellRimView(shape: NotchSurfaceShape(
           expansion: shapeExpansion(expanded, geometry), floating: geometry.isFloating,
-          closedHeight: geometry.notchHeight)
-          .stroke(ShellRim.gradient, lineWidth: ShellRim.width)
+          closedHeight: geometry.notchHeight))
           .opacity(expanded ? 1 : 0)
       }
       if geometry.isSimulatedNotch && !(expanded && glass) {

@@ -36,6 +36,8 @@ struct DynamicGlassShellBackdrop: View {
 
   var body: some View {
     GeometryReader { proxy in
+      let melt = DynamicGlassMelt(
+        style: style, height: proxy.size.height, solidHeight: solidHeight, level: level, lightness: light ? 1 : 0)
       ZStack(alignment: .top) {
         if style.usesGlass {
           // The blur is never swapped out mid-transition. Removed while the island closed, it froze
@@ -44,22 +46,18 @@ struct DynamicGlassShellBackdrop: View {
           // after the close, both times beneath the black.
           if expanded || blurHeld {
             // Both glass styles are clear Liquid Glass (macOS 26) under a dark veil, as in the
-            // reference: the wallpaper keeps its colour, darkened. Clarity sets the veil's depth
-            // (`ShellMaterialPolicy.veil`). The frosted HUD material turned every wallpaper grey.
+            // reference: the wallpaper keeps its colour, darkened. Liquid Glass is a uniform plate
+            // whose depth Clarity sets; Dynamic Glass takes its depth from the melt below
+            // (`ShellMaterialPolicy.styleVeil`). The frosted HUD material turned every wallpaper grey.
             let clear = liquidShell && !light
-            IslandBackdropBlur(liquid: liquidShell, tinted: tinted, clarity: clarity,
-                               light: light, veilFloor: clear ? ShellMaterialPolicy.veil(clarity: clarity) : 0,
+            IslandBackdropBlur(liquid: liquidShell, tinted: tinted, clarity: clarity, light: light,
+                               shellStyle: clear ? style : nil, meltBottom: melt.bottomBlack,
                                part: drawsMaterial ? .all : .veil, bare: clear && !drawsMaterial && !settled)
           }
           if let windowTint {
             windowTint.opacity(0.28).blendMode(.plusLighter).opacity(expanded ? 1 : 0)
           }
-          LinearGradient(
-            gradient: DynamicGlassMelt(
-              style: style, height: proxy.size.height, solidHeight: solidHeight, level: level,
-              lightness: light ? 1 : 0
-            ).gradient,
-            startPoint: .top, endPoint: .bottom)
+          LinearGradient(gradient: melt.gradient, startPoint: .top, endPoint: .bottom)
           // Closed, the island is solid black like the hardware notch. Over the glass, so the shell
           // is never see-through: it thins out as the island opens and goes black at once on close,
           // because the AppKit blur only covers the closed frame while the shell shrinks around it.
@@ -128,8 +126,10 @@ struct IslandBackdropBlur: View {
   var tinted = true
   var clarity = 0.5
   var light = false
-  /// The darkest the wallpaper may show through: the island's clear glass keeps the reference's depth.
-  var veilFloor = 0.0
+  /// The island's clear glass: its style picks the veil (`ShellMaterialPolicy.shellVeil`), and the
+  /// melt's darkening at the bottom edge counts toward readability. Nil for other glass.
+  var shellStyle: IslandSurfaceStyle?
+  var meltBottom = 0.0
   /// The material and the veil can be drawn apart: the island keeps its AppKit material outside its
   /// clip (masked to the shell's in-flight outline) and the veil inside it.
   var part: Part = .all
@@ -170,7 +170,9 @@ struct IslandBackdropBlur: View {
     // Clear Liquid Glass carries no frost now, so it lets through its own grey (`liquidClear`).
     let systemGlass = liquid && snapshot == nil && GlassSupport.hasLiquidGlass
     let gray = bare ? 1 : systemGlass ? GlassMaterialGray.liquidClear : prefs.materialGray(for: .shell, liquid: false)
-    return max(veilFloor, prefs.veil(for: .shell, materialGray: gray))
+    guard let shellStyle else { return prefs.veil(for: .shell, materialGray: gray) }
+    return ShellMaterialPolicy.shellVeil(prefs: prefs, materialGray: gray, style: shellStyle,
+                                         meltBottom: shellStyle == .dynamicGlass ? meltBottom : 0)
   }
 }
 
