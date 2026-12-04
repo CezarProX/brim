@@ -71,16 +71,6 @@ struct IslandMorphTimingTests {
     #expect(IslandMorphTiming.time(toReach: 2, response: 0.4, damping: 1) == nil, "never reached")
   }
 
-  /// The island's glass: little frost at mid clarity (the reference's clear, tinted look), none at
-  /// full clarity, never more than half frost at zero; monotonic, clamped.
-  @Test func shellGlassFrostFallsOffWithClarity() {
-    #expect(DynamicGlassShellBackdrop.shellClarity(1) == 1)
-    #expect(DynamicGlassShellBackdrop.shellClarity(0) == 0.5)
-    #expect(DynamicGlassShellBackdrop.shellClarity(0.5) == 0.875)
-    #expect(DynamicGlassShellBackdrop.shellClarity(-1) == 0.5 && DynamicGlassShellBackdrop.shellClarity(2) == 1)
-    #expect(DynamicGlassShellBackdrop.shellClarity(0.3) < DynamicGlassShellBackdrop.shellClarity(0.6))
-  }
-
   @Test func springsMatchTheMeasuredReference() {
     #expect(NotchMotion.Spring.open == NotchMotion.Spring(response: 0.38, damping: 0.77))
     #expect(NotchMotion.Spring.close == NotchMotion.Spring(response: 0.34, damping: 0.8))

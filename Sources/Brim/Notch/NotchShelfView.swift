@@ -81,6 +81,7 @@ struct NotchShelfView: View {
   @Namespace var activityNamespace
   @Environment(\.accessibilityReduceMotion) var reduceMotion
   @Environment(\.islandBackdropSnapshot) private var backdropSnapshot
+  @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
   var activities: IslandActivities {
     IslandActivities(
@@ -275,6 +276,8 @@ struct NotchShelfView: View {
     // Live, the AppKit glass is drawn outside the clip (IslandShellGlass); render tests blur a
     // wallpaper snapshot in SwiftUI, which the clip handles.
     let materialOutside = backdropSnapshot == nil
+    let materialUp = presentation.contentRevealed || ShellMaterialPolicy.showsInMotion(
+      ShellMaterialPolicy.kind(hasLiquidGlass: GlassSupport.hasLiquidGlass, reduceTransparency: reduceTransparency))
     return ZStack(alignment: .top) {
       DynamicGlassShellBackdrop(
         // One backdrop for both states: it turns itself solid black when closed.
@@ -282,7 +285,7 @@ struct NotchShelfView: View {
         level: theme.glassLevel, tinted: theme.tinted, expanded: expanded,
         solidHeight: geometry.isFloating ? 0 : (max(geometry.notchHeight, 12) + 6) * scale,
         clarity: theme.clarity, light: theme.usesLightGlass, windowTint: theme.windowTint,
-        drawsMaterial: !materialOutside, settled: presentation.contentRevealed)
+        drawsMaterial: !materialOutside, settled: materialUp)
       .modifier(ShellGlassMasking(mask: glassMask))
       if expanded && presentation.contentMounted {
         // Mounted with the open, shown once its spring reaches the arrival window (IslandContentReveal).
@@ -322,10 +325,7 @@ struct NotchShelfView: View {
         NotchSurfaceShape(
           expansion: shapeExpansion(expanded, geometry), floating: geometry.isFloating,
           closedHeight: geometry.notchHeight)
-          .stroke(
-            LinearGradient(
-              colors: [.clear, .white.opacity(0.18)], startPoint: .top, endPoint: .bottom),
-            lineWidth: 0.75)
+          .stroke(ShellRim.gradient, lineWidth: ShellRim.width)
           .opacity(expanded ? 1 : 0)
       }
       if geometry.isSimulatedNotch && !(expanded && glass) {
