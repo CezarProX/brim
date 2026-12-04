@@ -93,7 +93,7 @@ extension NotchPresentation {
       try? await Task.sleep(for: .seconds(delay))
       guard let self, !Task.isCancelled else { return }
       self.pageReveal = nil
-      withAnimation(.easeOut(duration: IslandMorphTiming.arrivalFade)) { self.pageHidden = false }
+      withAnimation(.easeOut(duration: IslandMorphTiming.pageArrivalFade * speedScale)) { self.pageHidden = false }
     }
   }
 }

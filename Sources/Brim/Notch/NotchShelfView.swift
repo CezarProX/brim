@@ -236,6 +236,12 @@ struct NotchShelfView: View {
     }
     // Another page, widget or card in the open island: hidden, then revealed on the layout spring.
     .onChange(of: morphContentKey) { _, _ in presentation.followPageChange(reduceMotion: reduceMotion) }
+    // Once open, the pages' thumbnails load off the main thread, so a page change does not stall on them.
+    .onChange(of: presentation.contentRevealed) { _, shown in
+      guard shown else { return }
+      store.prewarmThumbnails()
+      (clipboard ?? DemoController.clipboardOverride ?? .shared).prewarmThumbnails()
+    }
     .onChange(of: isMusicHome, initial: true) { _, _ in
       presentation.geometry.compactMusicLayout = false
     }

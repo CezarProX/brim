@@ -179,6 +179,17 @@ final class ShelfStore: ObservableObject {
         return image
     }
 
+    /// Loads the newest thumbnails into memory off the main thread (`ThumbnailPrewarm`).
+    func prewarmThumbnails(limit: Int = 48) {
+        let files = entries.prefix(limit).filter { thumbnails[$0.id] == nil }.map { ($0.id, thumbnailURL($0)) }
+        ThumbnailPrewarm.load(files) { [weak self] decoded in
+            guard let self else { return }
+            for item in decoded where self.thumbnails[item.id] == nil && self.entries.contains(where: { $0.id == item.id }) {
+                self.thumbnails[item.id] = item.image
+            }
+        }
+    }
+
     func fileURL(for entry: ShelfEntry) -> URL {
         directory.appendingPathComponent("\(entry.id.uuidString).png")
     }
