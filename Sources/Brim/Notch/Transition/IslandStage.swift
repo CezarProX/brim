@@ -21,6 +21,7 @@ final class IslandStage: ObservableObject {
 
   /// No frame of the running transition has been drawn yet (see `IslandStageModel.rebaseStart`).
   private var awaitingFirstFrame = false
+  private var watchdog: Task<Void, Never>?
 
   /// The layout an open slot is shown with (the last it was shown at, else its ahead-of-time one).
   func layout(for slot: IslandSlot) -> IslandSlotLayout? { model.layout(for: slot) }
@@ -42,10 +43,36 @@ final class IslandStage: ObservableObject {
     guard target != model.target else { return }
     model.reduceMotion = reduceMotion
     model.speedScale = speedScale
-    model.retarget(target, at: now, animated: animated && model.target != nil)
+    // Without a display link (a view not in a window: offscreen renders, tests) nothing would ever
+    // tick the transition, so it lands at once: what is drawn is always the settled state.
+    let ticking = driver?.canTick ?? false
+    model.retarget(target, at: now, animated: animated && ticking && model.target != nil)
     awaitingFirstFrame = model.transition != nil
     publish(at: now)
-    if model.transition != nil { driver?.start() }
+    if model.transition != nil {
+      driver?.start()
+      watchForStall()
+    }
+  }
+
+  /// If the display link never fires for a transition (a window that stopped drawing), the island
+  /// lands rather than staying frozen part-way.
+  private func watchForStall() {
+    watchdog?.cancel()
+    watchdog = Task { @MainActor [weak self] in
+      try? await Task.sleep(for: .milliseconds(400))
+      guard let self, !Task.isCancelled, self.awaitingFirstFrame, self.model.transition != nil else { return }
+      self.settle()
+    }
+  }
+
+  /// Lands any transition in flight at once (tests that render a moment after a change).
+  func settle() {
+    guard let target = model.target else { return }
+    model.retarget(target, at: CACurrentMediaTime(), animated: false)
+    awaitingFirstFrame = false
+    publish(at: CACurrentMediaTime())
+    driver?.stop()
   }
 
   /// One display frame: `time` is when it will be on screen.
@@ -109,6 +136,13 @@ final class IslandDisplayLinkDriver: NSObject {
   func stop() {
     link?.invalidate()
     link = nil
+  }
+
+  /// The view is in a window that is on screen, so its display link will fire (a window that was
+  /// never ordered in, as offscreen renders use, has none).
+  var canTick: Bool {
+    guard let window = view?.window else { return false }
+    return window.isVisible && window.screen != nil
   }
 
   @objc private func fire(_ link: CADisplayLink) {
