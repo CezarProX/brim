@@ -50,6 +50,8 @@ enum DemoCommand: Equatable {
   case editorOpen(URL)
   case editorClose
   case mark(Mark)
+  /// Saves a PNG of every window the app is showing into a folder, to check the demo without filming.
+  case snap(URL)
 
   /// An annotation drawn into the demo editor, in the image's points with the origin at the top left.
   enum Mark: Equatable {
@@ -96,6 +98,7 @@ enum DemoCommand: Equatable {
       return .ring(point)
     case "thumb": return thumbnail(args, rest: rest(of: text, after: 2))
     case "editor": return editor(args, rest: rest(of: text, after: 2))
+    case "snap": return fileURL(rest(of: text, after: 1)).map(DemoCommand.snap)
     default: return nil
     }
   }

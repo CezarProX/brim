@@ -68,6 +68,7 @@ final class DemoController {
   private func run(_ command: DemoCommand) {
     switch command {
     case .prepare: prepare()
+    case .snap(let folder): DemoSnapshot.save(to: folder)
     case .finish: finish()
     case .open(let page): show(.showing(page))
     case .widget(let tile): show(.opening(tile))
