@@ -168,16 +168,3 @@ struct IslandBubbleSlot<Bubble: View>: View {
   }
 }
 
-extension AnyTransition {
-  /// A bubble arriving or leaving outright (no activity in its slot before or after).
-  static func islandBubble(_ side: IslandBubbleSide, travel: CGFloat, reduceMotion: Bool,
-                           bridge: IslandBubbleBridge? = nil) -> AnyTransition {
-    if reduceMotion { return .opacity }
-    return .asymmetric(
-      insertion: .modifier(active: IslandBubbleSplit(progress: 0, side: side, travel: travel, bridge: bridge),
-                           identity: IslandBubbleSplit(progress: 1, side: side, travel: travel, bridge: bridge)),
-      removal: .modifier(
-        active: IslandBubbleSplit(progress: 0, side: side, travel: travel, merging: true, bridge: bridge),
-        identity: IslandBubbleSplit(progress: 1, side: side, travel: travel, merging: true, bridge: bridge)))
-  }
-}
