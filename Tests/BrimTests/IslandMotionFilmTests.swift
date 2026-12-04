@@ -16,7 +16,7 @@ import Testing
 @MainActor
 @Suite(.serialized)
 struct IslandMotionFilmTests {
-  private typealias WindowImage = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+  private typealias WindowImage = @convention(c) (CGRect, CFArray, UInt32) -> Unmanaged<CGImage>?
 
   private struct Player: NowPlayingProviding {
     func connect(_ source: NowPlayingSource) async throws {}
@@ -87,7 +87,7 @@ struct IslandMotionFilmTests {
   func filmTransitions() async throws {
     let env = ProcessInfo.processInfo.environment
     let output = URL(fileURLWithPath: try #require(env["QS_MOTION_FILM"]))
-    let symbol = try #require(dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage"))
+    let symbol = try #require(dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImageFromArray"))
     let capture = unsafeBitCast(symbol, to: WindowImage.self)
     let screen = try #require(NSScreen.screens.first)
     let style = IslandSurfaceStyle(rawValue: env["QS_MOTION_STYLE"] ?? "") ?? .dynamicGlass
@@ -124,26 +124,33 @@ struct IslandMotionFilmTests {
       playingNext: PlayingNextModel(read: { _ in "" }, perform: { _ in "" }, fetchArtwork: { _ in nil }))
 
     let frame = geometry.hostingFrame
+    // Both windows sit just above the desktop, under every app window, take no clicks and never come
+    // forward, so filming never covers the screen. The glass samples the backdrop directly beneath
+    // it, and the capture composites only these two windows, so occluding apps do not show.
+    let desktop = Int(CGWindowLevelForKey(.desktopWindow))
+    let behavior: NSWindow.CollectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
+    let backdrop = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+    backdrop.isReleasedWhenClosed = false
+    backdrop.level = NSWindow.Level(rawValue: desktop + 1)
+    backdrop.collectionBehavior = behavior
+    backdrop.ignoresMouseEvents = true
+    let backdropView = NSImageView(image: Self.backdropImage(frame.size))
+    backdropView.imageScaling = .scaleAxesIndependently
+    backdrop.contentView = backdropView
+    backdrop.setFrame(frame, display: true)
+    backdrop.orderBack(nil)
+    defer { backdrop.close() }
     let panel = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     panel.isReleasedWhenClosed = false
     panel.isOpaque = false
     panel.backgroundColor = .clear
     panel.hasShadow = false
-    panel.level = .statusBar + 2
-    panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
-    let backdrop = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-    backdrop.isReleasedWhenClosed = false
-    backdrop.level = .statusBar + 1
-    backdrop.collectionBehavior = panel.collectionBehavior
-    let backdropView = NSImageView(image: Self.backdropImage(frame.size))
-    backdropView.imageScaling = .scaleAxesIndependently
-    backdrop.contentView = backdropView
-    backdrop.setFrame(frame, display: true)
-    backdrop.orderFrontRegardless()
-    defer { backdrop.close() }
+    panel.level = NSWindow.Level(rawValue: desktop + 2)
+    panel.collectionBehavior = behavior
+    panel.ignoresMouseEvents = true
     panel.contentView = NSHostingView(rootView: view)
     panel.setFrame(frame, display: true)
-    panel.orderFrontRegardless()
+    panel.order(.above, relativeTo: backdrop.windowNumber)
     defer { panel.close() }
     try await Task.sleep(for: .seconds(1.5))
 
@@ -152,9 +159,28 @@ struct IslandMotionFilmTests {
     let width = min(frame.width, 1200)
     let height = min(frame.height, 320)
     let rect = CGRect(x: frame.midX - width / 2, y: primaryHeight - frame.maxY, width: width, height: height)
-    let backdropID = UInt32(backdrop.windowNumber)
+    // A CFArray of window IDs stored as pointer-sized values, front to back, as CGWindowListCreateImageFromArray takes them.
+    var windowIDs: [UnsafeRawPointer?] = [panel.windowNumber, backdrop.windowNumber].map { UnsafeRawPointer(bitPattern: $0) }
+    let windowArray = try #require(CFArrayCreate(nil, &windowIDs, windowIDs.count, nil))
 
+    // QS_MOTION_SCENES=open,close,... films only those scenes (the others still run, unfilmed), so a
+    // run's raw captures stay small.
+    let only = env["QS_MOTION_SCENES"].map { Set($0.split(separator: ",").map(String.init)) }
+    // QS_MOTION_PACING=1 captures nothing and logs the panel's display-link ticks per scene instead
+    // (pacing.txt), so the measured frame pacing is the app's, not the capture loop's.
+    let ticker = FilmTicker()
+    let link = panel.displayLink(target: ticker, selector: #selector(FilmTicker.tick(_:)))
+    link.add(to: .main, forMode: .common)
+    defer { link.invalidate() }
+    var pacing: [String] = []
     func film(_ name: String, seconds: Double = 0.9, _ trigger: () async -> Void) async throws {
+      guard only?.contains(name) ?? true, env["QS_MOTION_PACING"] == nil else {
+        ticker.stamps.removeAll()
+        await trigger()
+        try await Task.sleep(for: .seconds(seconds))
+        pacing.append("\(name) \(ticker.summary)")
+        return
+      }
       let folder = output.appendingPathComponent(name)
       try? FileManager.default.removeItem(at: folder)
       try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -162,7 +188,7 @@ struct IslandMotionFilmTests {
       // animation being filmed.
       var frames: [(Double, CGImage)] = []
       func grab(_ t: Double) {
-        guard let image = capture(rect, 1 << 1 | 1 << 3, backdropID, 0)?.takeRetainedValue() else { return }
+        guard let image = capture(rect, windowArray, 0)?.takeRetainedValue() else { return }
         frames.append((t, image))
       }
       grab(-0.001)
@@ -269,6 +295,26 @@ struct IslandMotionFilmTests {
     }
     setExpanded(false)
     try await Task.sleep(for: .seconds(1))
+    if !pacing.isEmpty {
+      try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+      try pacing.joined(separator: "\n").write(to: output.appendingPathComponent("pacing.txt"), atomically: true, encoding: .utf8)
+    }
+  }
+}
+
+/// Collects display-link timestamps for the pacing log.
+@MainActor
+private final class FilmTicker: NSObject {
+  var stamps: [CFTimeInterval] = []
+  @objc func tick(_ link: CADisplayLink) { stamps.append(link.timestamp) }
+
+  /// Tick count, median and worst interval, and intervals over 1.5 times the median (dropped frames).
+  var summary: String {
+    let gaps = zip(stamps, stamps.dropFirst()).map { ($1 - $0) * 1000 }.sorted()
+    guard let worst = gaps.last else { return "no ticks" }
+    let median = gaps[gaps.count / 2]
+    let late = gaps.filter { $0 > median * 1.5 }.count
+    return String(format: "ticks %d median %.1f ms worst %.1f ms late %d", stamps.count, median, worst, late)
   }
 }
 
