@@ -190,7 +190,7 @@ struct IslandOpenedWidget: View {
       .keyboardShortcut(.cancelAction)
       .help("Back to Widgets")
       .accessibilityLabel("Back to Widgets")
-      IslandWidgetIcon(tile: tile, size: 22)
+      IslandWidgetHeaderIcon(tile: tile, size: 22)
       VStack(alignment: .leading, spacing: 0) {
         Text(tile.title).font(IslandFont.title).foregroundStyle(IslandInk.primary)
         if let subtitle = tile.subtitle {
