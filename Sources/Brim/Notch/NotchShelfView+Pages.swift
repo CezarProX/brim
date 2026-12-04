@@ -14,6 +14,15 @@ extension NotchShelfView {
     return Self.showsShelf(homeTapped: presentation.homeTapped, editing: homeWidgets.isEditing, primary: selectedActivity)
   }
 
+  /// What the open island shows, as one identity for the morph handoff: the page, and on Home which
+  /// card `homePage` draws. Only a change of what is drawn swaps the content, so an activity starting
+  /// or ending never remounts Clipboard, Tray or the terminal under the user.
+  var morphContentKey: MorphContentKey {
+    guard page == .home, !isShelfHome else { return MorphContentKey(page: page, activity: nil) }
+    let card = MorphContentKey.homeCard(selectedActivity, timerRunning: timers.activeTimer != nil)
+    return MorphContentKey(page: .home, activity: card)
+  }
+
   /// - Returns: true for the widget shelf, false for the leading activity's card.
   nonisolated static func showsShelf(homeTapped: Bool, editing: Bool, primary: IslandActivity?) -> Bool {
     editing || homeTapped || primary == nil || primary == .music || primary?.isPassiveStatus == true
@@ -210,6 +219,7 @@ extension NotchShelfView {
     else { return }
     withAnimation(NotchMotion.layout(reduceMotion: reduceMotion)) {
       presentation.navigate(to: .showing(destination))
+      presentation.refreshBubbles()
     }
   }
 
@@ -241,6 +251,7 @@ extension NotchShelfView {
       presentation.navigate(to: .showing(.home))
       presentation.homeTapped = false
       presentation.selectedActivity = activity
+      presentation.refreshBubbles()
     }
   }
 }

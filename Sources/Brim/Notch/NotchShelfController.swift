@@ -97,6 +97,29 @@ final class NotchPresentation: ObservableObject {
         if geometry.hasSecondaryActivity != trailing { geometry.hasSecondaryActivity = trailing }
     }
 
+    /// The open card's content is showing; see `IslandContentReveal.swift`.
+    @Published var contentRevealed = false
+    /// The pending reveal of an open in flight.
+    var contentReveal: Task<Void, Never>?
+
+    /// Re-places the bubbles for the island as it now is. Call it inside the animation that changed
+    /// the island (open, close, a selection, a swap): a bubble that changes hands then merges and
+    /// splits on that same spring. Left to the view's onChange, the update arrived unanimated and the
+    /// bubbles cut over and jumped to their final places mid-morph.
+    func refreshBubbles() {
+        let owner = activities.islandOwner(expanded: isExpanded, selected: selectedActivity, showingMusic: isShowingMusic)
+        setBubbles(activities.companions(to: owner), route: geometry.route)
+        let companion = activities.companion(to: owner)
+        if geometry.secondaryActivity != companion { geometry.secondaryActivity = companion }
+    }
+
+    /// A closed-island flick: `next` takes the notch and the bubbles trade places on the caller's animation.
+    func lead(with next: IslandActivity) {
+        leader = next
+        activities.leader = next
+        refreshBubbles()
+    }
+
     /// The activity in the bubble on `side`, as it is laid out right now.
     func bubbleActivity(_ side: IslandBubbleSide) -> IslandActivity? { bubbles.activity(on: side) }
 
@@ -477,7 +500,12 @@ final class NotchShelfController: NSObject {
                 // A bubble opens its own activity, whatever the island's click setting does.
                 if let side = geometry.bubble(at: point, expanded: false),
                    let activity = surface.presentation.bubbleActivity(side) {
-                    surface.presentation.showBubble(activity)
+                    // On the open's spring (setExpanded re-places the bubbles in its animation), so the
+                    // clicked bubble merges into the opening island and the displaced one splits off.
+                    let reduce = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+                    withAnimation(NotchMotion.expansion(true, reduceMotion: reduce)) {
+                        surface.presentation.showBubble(activity)
+                    }
                     open(surface, pinned: false)
                     continue
                 }
@@ -549,7 +577,7 @@ final class NotchShelfController: NSObject {
         } else if presentation.geometry.hasBubble {
             if case .commit = surface.flick.feed(dx: dx, dy: dy, phase: phase), let next = presentation.activities.secondary {
                 ShellHaptics.tick()
-                withAnimation(NotchMotion.layout(reduceMotion: reduce)) { presentation.leader = next }
+                withAnimation(NotchMotion.layout(reduceMotion: reduce)) { presentation.lead(with: next) }
             }
         }
     }
@@ -940,8 +968,10 @@ final class NotchShelfController: NSObject {
             if !surface.pinnedOpen { surface.focusedWidget = p.navigation.openedWidget }
         }
         (surface.panel as? IslandPanel)?.keyAllowed = expanded
+        surface.presentation.followExpansion(expanded, animated: !reduceMotion)
         withAnimation(animation, completionCriteria: .removed) {
             surface.presentation.isExpanded = expanded
+            surface.presentation.refreshBubbles()
         } completion: {
             guard !expanded, !surface.presentation.isExpanded, surface.transitionID == transitionID else { return }
             surface.lastNavigation = surface.presentation.navigation

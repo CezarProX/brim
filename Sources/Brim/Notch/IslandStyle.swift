@@ -276,6 +276,27 @@ struct IslandRing: View {
 
 // MARK: - Transitions
 
+/// Content handing off during a morph. Animatable on `progress`, so the shell's own transaction
+/// drives it frame by frame; `window` maps that progress to opacity, blur and scale.
+struct IslandHandoff: ViewModifier, Animatable {
+  var progress: CGFloat
+  let window: ClosedRange<CGFloat>
+  var anchor: UnitPoint = .top
+
+  var animatableData: CGFloat {
+    get { progress }
+    set { progress = newValue }
+  }
+
+  func body(content: Content) -> some View {
+    let look = IslandMorphTiming.reveal(progress, window: window)
+    content
+      .opacity(look.opacity)
+      .blur(radius: look.blur)
+      .scaleEffect(look.scale, anchor: anchor)
+  }
+}
+
 /// Content arrives the way Dynamic Island content does: it sharpens and settles into place.
 private struct IslandReveal: ViewModifier {
   let progress: CGFloat
@@ -295,8 +316,7 @@ extension AnyTransition {
     NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
   }
 
-  /// Page and expanded-content changes: blur-in once the shell is about two-thirds open, quick fade out.
-  /// Content keeps its final layout size, so arriving earlier lets the growing shell crop the cover.
+  /// Content inside a feature (its own state changes): blurs in on its own short spring.
   static var islandContent: AnyTransition {
     if reducesMotion { return .identity }
     return .asymmetric(
@@ -305,7 +325,7 @@ extension AnyTransition {
       removal: .opacity.animation(.easeOut(duration: 0.1)))
   }
 
-  /// Compact content reappears only once the shell has nearly closed around it.
+  /// Feature compact content that changes on its own (not with the shell).
   static var islandCompact: AnyTransition {
     if reducesMotion { return .identity }
     return .asymmetric(
@@ -313,18 +333,39 @@ extension AnyTransition {
         active: IslandReveal(progress: 0, anchor: .center),
         identity: IslandReveal(progress: 1, anchor: .center)
       )
-      // The close spring is ~85% shut by 0.22 s; earlier, the small cover lands on top of the big one.
       .animation(.spring(duration: 0.3, bounce: 0.1).delay(0.22)),
       removal: .opacity.animation(.easeOut(duration: 0.08)))
   }
 
-  /// The blur halo around the open shell: it is inserted at the final size, so it waits until
-  /// the shell has nearly reached it instead of flashing a full-size outline.
+  /// The island's own content as the shell opens, closes or changes page. No animation of its own:
+  /// it rides the transaction that moves the shell, blurring out in that spring's first frames and
+  /// in over its last (`IslandMorphTiming`), so shape and content cannot drift. Content keeps its
+  /// final layout size, so arriving late also keeps the growing shell from cropping it.
+  static var islandMorphContent: AnyTransition { handoff(anchor: .top) }
+
+  /// The closed island's content: the same handoff, centred. On close it arrives once the shell has
+  /// nearly shut around it; on a swap the old activity blurs away before the new one blurs in.
+  static var islandMorphCompact: AnyTransition { handoff(anchor: .center) }
+
+  private static func handoff(anchor: UnitPoint) -> AnyTransition {
+    if reducesMotion { return .identity }
+    let arrival = IslandMorphTiming.arrival, departure = IslandMorphTiming.departure
+    return .asymmetric(
+      insertion: .modifier(active: IslandHandoff(progress: 0, window: arrival, anchor: anchor),
+                           identity: IslandHandoff(progress: 1, window: arrival, anchor: anchor)),
+      removal: .modifier(active: IslandHandoff(progress: 0, window: departure, anchor: anchor),
+                         identity: IslandHandoff(progress: 1, window: departure, anchor: anchor)))
+  }
+
+  /// The blur halo around the open shell: it is inserted at the final size, so it mounts with the
+  /// content, once the shell has nearly reached it, instead of flashing a full-size outline.
   static var islandHalo: AnyTransition {
     if reducesMotion { return .opacity }
     return .asymmetric(
-      insertion: .opacity.animation(.easeOut(duration: 0.2).delay(0.18)),
-      removal: .opacity.animation(.easeOut(duration: 0.06)))
+      insertion: .opacity.animation(.easeOut(duration: 0.2)),
+      // Gone at once with the content: the halo is an AppKit blur, which ignored the fade and showed
+      // as a dark slab under the closing shell for the whole close spring.
+      removal: .identity)
   }
 
   /// Rows and drawers that grow out of the control above them.
@@ -342,7 +383,9 @@ extension AnyTransition {
     return .asymmetric(
       insertion: .modifier(active: IslandReveal(progress: 0), identity: IslandReveal(progress: 1))
         .combined(with: .offset(y: -14))
-        .animation(.spring(duration: 0.46, bounce: 0.3).delay(0.12)),
-      removal: .opacity.combined(with: .offset(y: -8)).animation(.easeOut(duration: 0.12)))
+        .animation(.spring(duration: 0.46, bounce: 0.3)),
+      // Gone at once: its glass is AppKit, which ignored the fade and lingered as a square slab
+      // under the closing shell. It mounts and unmounts with the open card's content.
+      removal: .identity)
   }
 }
