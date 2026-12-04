@@ -184,6 +184,7 @@ private struct TourPermissionRow: View {
     case .calendar: .orange
     case .notifications: .pink
     case .automation: .gray
+    case .fullDiskAccess: .indigo
     }
   }
 

@@ -56,6 +56,7 @@ private final class FileTransport: ReplyTransport {
   @Test func aNewMessageInTheChatClearsTheSentLineAndThePhoto() async throws {
     let m = model(FileTransport())
     let photo = URL(fileURLWithPath: "/tmp/beach.jpg")
+    m.databaseAccess = { .readable }  // the lookup only runs when the database can be read
     m.attachmentLookup = { $0.body == "Beach day was perfect!" ? photo : nil }
     m.ingest(chat("Beach day was perfect!"))
     let card = try #require(m.current)
@@ -77,6 +78,7 @@ private final class FileTransport: ReplyTransport {
 
   @Test func aLateLookupForAReplacedMessageIsDropped() async throws {
     let m = model(FileTransport())
+    m.databaseAccess = { .readable }
     m.attachmentLookup = { item in
       guard item.body == "first" else { return nil }
       Thread.sleep(forTimeInterval: 0.3)
