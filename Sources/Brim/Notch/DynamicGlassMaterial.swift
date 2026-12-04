@@ -17,6 +17,10 @@ struct DynamicGlassShellBackdrop: View {
   /// False when the island draws the AppKit material itself, outside its clip (`IslandShellGlass`);
   /// this view then draws the veil, the melt and the black, and the black follows the shell spring.
   var drawsMaterial = true
+  /// The open island has settled (its content is showing): the frosted material is up. While the
+  /// shell moves the material is down and the veil alone tints the wallpaper, because the window
+  /// server's blur region lags a moving mask by several frames and showed as a panel of the wrong size.
+  var settled = true
   /// Keeps the blur mounted through the close, under the black, instead of only while open.
   @State private var blurHeld = false
   @State private var blurRelease: Task<Void, Never>?
@@ -59,7 +63,7 @@ struct DynamicGlassShellBackdrop: View {
             let clear = liquidShell && !light
             IslandBackdropBlur(liquid: liquidShell, tinted: tinted, clarity: clear ? Self.shellClarity(clarity) : clarity,
                                light: light, veilFloor: clear ? Self.referenceVeil : 0,
-                               part: drawsMaterial ? .all : .veil, bare: clear && !drawsMaterial)
+                               part: drawsMaterial ? .all : .veil, bare: clear && !drawsMaterial && !settled)
           }
           if let windowTint {
             windowTint.opacity(0.28).blendMode(.plusLighter).opacity(expanded ? 1 : 0)
@@ -279,6 +283,8 @@ struct IslandShellGlass: View {
   let expanded: Bool
   let canvas: CGSize
   let mask: ShellGlassMask
+  /// See `DynamicGlassShellBackdrop.settled`: the material shows only once the island has settled.
+  var settled = true
   @State private var held = false
   @State private var release: Task<Void, Never>?
 
@@ -286,15 +292,21 @@ struct IslandShellGlass: View {
 
   var body: some View {
     ZStack {
-      // Clear glass draws no material: the reference's glass barely blurs (its dots stay legible),
-      // and NSGlassEffectView under a moving mask frosted an inner panel inset from the edge, which
-      // read as a lighter rectangle inside the island. The veil inside the clip does the tint.
-      if style.usesGlass && !(liquid && !light) && (expanded || held) {
-        IslandBackdropBlur(liquid: liquid, tinted: tinted, clarity: clarity, light: light, part: .material)
+      // Liquid Glass, shown only once the island has settled (`settled`): at rest it blurs what is
+      // behind (filmed over a page of text, which no longer competes with the card) and keeps its
+      // colour. While the mask moves, its blur region lags by several frames and showed as a panel.
+      if style.usesGlass && (expanded || held) {
+        let clear = liquid && !light
+        IslandBackdropBlur(liquid: liquid, tinted: tinted,
+                           clarity: clear ? DynamicGlassShellBackdrop.shellClarity(clarity) : clarity,
+                           light: light, part: .material)
       }
     }
     .frame(width: canvas.width, height: canvas.height, alignment: .top)
     .modifier(ShellGlassMasking(mask: mask))
+    // Fades in with the content; goes at once when it does (that change carries no animation).
+    .opacity(settled ? 1 : 0)
+    .animation(settled ? .easeOut(duration: 0.15) : nil, value: settled)
     .allowsHitTesting(false)
     .accessibilityHidden(true)
     .onChange(of: expanded, initial: true) { _, open in

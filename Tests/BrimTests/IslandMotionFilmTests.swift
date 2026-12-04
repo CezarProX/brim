@@ -39,7 +39,8 @@ struct IslandMotionFilmTests {
   /// The reference films' backdrop: saturated blue with a pale dot pattern, so the glass's tint,
   /// blur and refraction all show.
   private static func backdropImage(_ size: CGSize) -> NSImage {
-    NSImage(size: size, flipped: true) { rect in
+    if ProcessInfo.processInfo.environment["QS_MOTION_BACKDROP"] == "text" { return textBackdrop(size) }
+    return NSImage(size: size, flipped: true) { rect in
       (ProcessInfo.processInfo.environment["QS_MOTION_BACKDROP"] == "white"
         ? NSColor.white : NSColor(red: 0.07, green: 0.04, blue: 0.82, alpha: 1)).setFill()
       rect.fill()
@@ -56,6 +57,23 @@ struct IslandMotionFilmTests {
           x += 5
         }
         y += 5
+      }
+      return true
+    }
+  }
+
+  /// A busy, high-contrast page of text, like a document or a web page behind the island.
+  private static func textBackdrop(_ size: CGSize) -> NSImage {
+    NSImage(size: size, flipped: true) { rect in
+      NSColor.white.setFill()
+      rect.fill()
+      let words = "The quick brown fox jumps over the lazy dog while Brim keeps the island readable. "
+      let attributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 15, weight: .medium),
+                                                       .foregroundColor: NSColor.black]
+      var y: CGFloat = 4
+      while y < rect.height {
+        (String(repeating: words, count: 8) as NSString).draw(at: CGPoint(x: -CGFloat(Int(y) % 40), y: y), withAttributes: attributes)
+        y += 19
       }
       return true
     }
@@ -221,6 +239,36 @@ struct IslandMotionFilmTests {
       timerLive.on = true
       await timers.refreshNow()
     }
+    try await Task.sleep(for: .seconds(0.6))
+    // Interrupted: the pointer leaves 120 ms into an open, and comes back mid-collapse.
+    try await film("interrupt-close-in-open", seconds: 1.4) {
+      setExpanded(true)
+      // Not awaited here: the grab loop keeps filming while the interruption waits.
+      Task { @MainActor in
+        try? await Task.sleep(for: .milliseconds(120))
+        setExpanded(false)
+      }
+    }
+    try await Task.sleep(for: .seconds(0.6))
+    setExpanded(true)
+    try await Task.sleep(for: .seconds(1.2))
+    try await film("interrupt-reopen-in-collapse", seconds: 1.2) {
+      setExpanded(false)
+      Task { @MainActor in
+        try? await Task.sleep(for: .milliseconds(140))
+        setExpanded(true)
+      }
+    }
+    try await Task.sleep(for: .seconds(0.4))
+    // A page with a scroll view: Home to Clipboard.
+    try await film("page-clipboard", seconds: 1) {
+      withAnimation(NotchMotion.layout(reduceMotion: false)) { presentation.navigate(to: .showing(.clipboard)) }
+    }
+    try await film("page-home", seconds: 1) {
+      withAnimation(NotchMotion.layout(reduceMotion: false)) { presentation.navigate(to: .showing(.home)) }
+    }
+    setExpanded(false)
+    try await Task.sleep(for: .seconds(1))
   }
 }
 

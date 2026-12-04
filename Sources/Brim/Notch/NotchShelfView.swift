@@ -282,7 +282,7 @@ struct NotchShelfView: View {
         level: theme.glassLevel, tinted: theme.tinted, expanded: expanded,
         solidHeight: geometry.isFloating ? 0 : (max(geometry.notchHeight, 12) + 6) * scale,
         clarity: theme.clarity, light: theme.usesLightGlass, windowTint: theme.windowTint,
-        drawsMaterial: !materialOutside)
+        drawsMaterial: !materialOutside, settled: presentation.contentRevealed)
       .modifier(ShellGlassMasking(mask: glassMask))
       if expanded && presentation.contentMounted {
         // Mounted with the open, shown once its spring reaches the arrival window (IslandContentReveal).
@@ -311,7 +311,8 @@ struct NotchShelfView: View {
       if materialOutside {
         IslandShellGlass(
           style: theme.effectiveSurface, tinted: theme.tinted, clarity: theme.clarity, light: theme.usesLightGlass,
-          expanded: expanded, canvas: geometry.hostingFrame.size, mask: glassMask)
+          expanded: expanded, canvas: geometry.hostingFrame.size, mask: glassMask,
+          settled: presentation.contentRevealed)
       }
     }
     .overlay {

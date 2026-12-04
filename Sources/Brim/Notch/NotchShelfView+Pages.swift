@@ -18,6 +18,7 @@ extension NotchShelfView {
   /// card `homePage` draws. Only a change of what is drawn swaps the content, so an activity starting
   /// or ending never remounts Clipboard, Tray or the terminal under the user.
   var morphContentKey: MorphContentKey {
+    if page == .widgets { return MorphContentKey(page: page, activity: nil, widget: openedWidget) }
     guard page == .home, !isShelfHome else { return MorphContentKey(page: page, activity: nil) }
     let card = MorphContentKey.homeCard(selectedActivity, timerRunning: timers.activeTimer != nil)
     return MorphContentKey(page: .home, activity: card)

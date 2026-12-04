@@ -118,6 +118,8 @@ struct MorphContentKey: Hashable {
   let page: IslandPage
   /// The activity card Home draws instead of the widget shelf; nil for the shelf and other pages.
   let activity: IslandActivity?
+  /// The widget open on the Widgets page (nil for its grid and other pages).
+  var widget: IslandWidgetTile? = nil
 
   /// The card Home draws for `selected` when it is not showing the shelf (mirrors `homePage`):
   /// the song has no card there, and a timer only while one runs.
