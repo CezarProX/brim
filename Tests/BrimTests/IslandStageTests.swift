@@ -234,6 +234,30 @@ struct IslandStageModelTests {
   }
 }
 
+/// The engine object: with no display link to tick it (an offscreen render, a test), every change
+/// lands at once, so what is drawn is the settled state, never a transition frozen at its start.
+@MainActor
+struct IslandStageEngineTests {
+  @Test func withoutADisplayLinkEveryChangeLandsAtOnce() {
+    let stage = IslandStage()
+    let closed = IslandStageTarget(open: false, slot: .compact,
+                                   outline: IslandOutline(size: CGSize(width: 180, height: 37), expansion: 0))
+    let home = IslandStageTarget(
+      open: true, slot: .page(MorphContentKey(page: .home, activity: nil)),
+      outline: IslandOutline(size: CGSize(width: 560, height: 200), expansion: 1),
+      layout: IslandSlotLayout(natural: CGSize(width: 560, height: 200), scale: 1,
+                               size: CGSize(width: 560, height: 200), insets: EdgeInsets()))
+    stage.transition(to: closed, animated: true)
+    stage.transition(to: home, animated: true)
+    #expect(stage.clock.frame == .resting(home))
+    #expect(stage.slots == [home.slot])
+    stage.transition(to: closed, animated: true)
+    #expect(stage.clock.frame == .resting(closed))
+    stage.settle()
+    #expect(stage.clock.frame == .resting(closed))
+  }
+}
+
 /// The pages and the stage carry no animation of their own for these changes: the engine alone
 /// fades, blurs and moves them.
 struct IslandStageSourceTests {
