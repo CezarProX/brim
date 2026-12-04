@@ -16,6 +16,9 @@ enum IslandMorphTiming {
   static let maxBlur: CGFloat = 8
   /// The open card's content blurring in once mounted: the reference takes about three frames.
   static let arrivalFade: Double = 0.08
+  /// Compact content as a close regrows from the bare pill: the reference shows it soft at ~60% of
+  /// the regrow and sharp by ~97%.
+  static let regrowArrival: ClosedRange<CGFloat> = 0.6...0.97
   static let hiddenScale: CGFloat = 0.96
 
   /// A merging bubble (its transition running 1 -> 0) is under the island once progress drops to here.

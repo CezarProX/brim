@@ -108,10 +108,18 @@ struct IslandBubbleRenderTests {
       for expanded in [false, true] {
         let (bitmap, presentation, size) = try await renderScene(surface, expanded: expanded)
         let geometry = presentation.geometry
-        #expect(presentation.bubbleActivity(.leading) == .agent, "\(surface): agent on the left")
-        #expect(presentation.bubbleActivity(.trailing) == .timer, "\(surface): timer on the right")
-        #expect(geometry.hasLeadingBubble && geometry.hasSecondaryActivity, "\(surface) expanded \(expanded)")
-        checkBubbles(bitmap, geometry: geometry, size: size, expanded: expanded, label: surface.rawValue)
+        if expanded {
+          // The open card swallows its bubbles, as the reference's growing shell does; they pinch
+          // back off when it closes.
+          #expect(presentation.bubbles.isEmpty, "\(surface): no bubbles beside the open card")
+          #expect(!geometry.hasLeadingBubble && !geometry.hasSecondaryActivity, "\(surface) open")
+          checkNoBubbles(bitmap, geometry: geometry, size: size, label: surface.rawValue)
+        } else {
+          #expect(presentation.bubbleActivity(.leading) == .agent, "\(surface): agent on the left")
+          #expect(presentation.bubbleActivity(.trailing) == .timer, "\(surface): timer on the right")
+          #expect(geometry.hasLeadingBubble && geometry.hasSecondaryActivity, "\(surface) closed")
+          checkBubbles(bitmap, geometry: geometry, size: size, expanded: false, label: surface.rawValue)
+        }
         let image = NSImage(size: size)
         image.addRepresentation(bitmap)
         rows.append(("\(surface.rawValue)\(expanded ? " · open" : "")", image))
@@ -120,16 +128,38 @@ struct IslandBubbleRenderTests {
     try writeSheet(rows, name: "bubbles-island")
   }
 
+  /// The wide (enlarged) Home card fits the native canvas and, like every open card, has swallowed
+  /// its bubbles: nothing is drawn where they would hang beside it.
   @Test func wideHomeBubblesRenderInsideTheNativeCanvas() async throws {
     var rows: [(String, NSImage)] = []
     for surface in Surface.allCases {
       let (bitmap, presentation, size) = try await renderScene(surface, expanded: true, wideHome: true)
-      checkBubbles(bitmap, geometry: presentation.geometry, size: size, expanded: true, label: surface.rawValue)
+      #expect(presentation.bubbles.isEmpty, "\(surface): no bubbles beside the open card")
+      checkNoBubbles(bitmap, geometry: presentation.geometry, size: size, label: surface.rawValue)
       let image = NSImage(size: size)
       image.addRepresentation(bitmap)
       rows.append((surface.rawValue, image))
     }
     try writeSheet(rows, name: "bubbles-wide-home-native")
+  }
+
+  /// Where each bubble would hang beside the open card, and around that spot: only the background.
+  private func checkNoBubbles(_ bitmap: NSBitmapImageRep, geometry: NotchGeometry, size: CGSize, label: String) {
+    let scale = CGFloat(bitmap.pixelsWide) / size.width
+    func pixel(_ x: CGFloat, _ y: CGFloat) -> NSColor? {
+      bitmap.colorAt(x: Int(x * scale), y: Int(y * scale))?.usingColorSpace(.deviceRGB)
+    }
+    let grey = pixel(2, size.height - 2)?.brightnessComponent ?? 0.34
+    for side in IslandBubbleSide.allCases {
+      let frame = geometry.bubbleFrame(side, expanded: true)
+      let x = frame.minX - geometry.screenFrame.midX + size.width / 2
+      let y = geometry.screenFrame.maxY - frame.maxY
+      let r = frame.width / 2
+      for dx in [r * 0.5, r, r * 1.5] {
+        let spot = pixel(x + dx, y + r)
+        #expect(abs((spot?.brightnessComponent ?? 0) - grey) < 0.04, "\(label) \(side): a bubble beside the open card")
+      }
+    }
   }
 
   /// Each bubble black and round where the geometry says, a clear gap to the island, and nothing

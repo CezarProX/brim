@@ -81,8 +81,8 @@ final class NotchPresentation: ObservableObject {
         geometry.hasLiveActivity = next.primary != nil
         geometry.compactActivity = next.primary
         let beside = next.islandOwner(expanded: isExpanded, selected: selectedActivity, showingMusic: isShowingMusic)
-        setBubbles(next.companions(to: beside), route: route)
-        geometry.secondaryActivity = next.companion(to: beside)
+        setBubbles(bubblesShowing ? next.companions(to: beside) : [], route: route)
+        geometry.secondaryActivity = bubblesShowing ? next.companion(to: beside) : nil
     }
 
     /// The bubbles beside the island. A bubble already showing keeps its side; see
@@ -101,6 +101,14 @@ final class NotchPresentation: ObservableObject {
     @Published var contentRevealed = false
     /// The pending reveal of an open in flight.
     var contentReveal: Task<Void, Never>?
+    /// The second phase of a close, pending; see IslandCloseSequence.swift.
+    var regrow: Task<Void, Never>?
+
+    /// Bubbles show beside the closed island only. The opening card swallows them and they pinch
+    /// back off once a close has regrown to the compact size, as in the reference.
+    var bubblesShowing: Bool { !isExpanded && !bubblesHeld }
+    /// Set while a close plays out: the bubbles wait until the compact island has regrown.
+    @Published var bubblesHeld = false
 
     /// Re-places the bubbles for the island as it now is. Call it inside the animation that changed
     /// the island (open, close, a selection, a swap): a bubble that changes hands then merges and
@@ -108,8 +116,8 @@ final class NotchPresentation: ObservableObject {
     /// bubbles cut over and jumped to their final places mid-morph.
     func refreshBubbles() {
         let owner = activities.islandOwner(expanded: isExpanded, selected: selectedActivity, showingMusic: isShowingMusic)
-        setBubbles(activities.companions(to: owner), route: geometry.route)
-        let companion = activities.companion(to: owner)
+        setBubbles(bubblesShowing ? activities.companions(to: owner) : [], route: geometry.route)
+        let companion = bubblesShowing ? activities.companion(to: owner) : nil
         if geometry.secondaryActivity != companion { geometry.secondaryActivity = companion }
     }
 
@@ -971,6 +979,7 @@ final class NotchShelfController: NSObject {
         surface.presentation.followExpansion(expanded, animated: !reduceMotion)
         withAnimation(animation, completionCriteria: .removed) {
             surface.presentation.isExpanded = expanded
+            surface.presentation.beginExpansionPhase(expanded, animated: !reduceMotion)
             surface.presentation.refreshBubbles()
         } completion: {
             guard !expanded, !surface.presentation.isExpanded, surface.transitionID == transitionID else { return }

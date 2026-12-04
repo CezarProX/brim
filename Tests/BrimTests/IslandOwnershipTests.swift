@@ -23,19 +23,77 @@ struct IslandOwnershipTests {
     #expect(presentation.bubbles == IslandBubblePair(leading: .agent, trailing: .timer))
   }
 
-  /// A bubble clicked: its activity is selected, the island opens, and the song moves to the slot
-  /// the clicked bubble leaves (the agent keeps its side).
-  @Test func refreshAfterOpeningOnABubblePutsTheSongInItsSlot() {
+  /// A bubble clicked: its activity is selected and the island opens; the open card swallows the
+  /// bubbles (the reference's growing shell overtakes them). Closed again, the song has the island
+  /// and the agent and timer are back on their sides.
+  @Test func openingSwallowsTheBubblesAndClosingBringsThemBack() {
     let presentation = presentation()
     presentation.showBubble(.timer)
     presentation.isExpanded = true
     presentation.refreshBubbles()
-    #expect(presentation.bubbles == IslandBubblePair(leading: .agent, trailing: .music))
-    #expect(presentation.geometry.secondaryActivity == .music)
-    // Closing hands the island back to the song; the timer returns to its bubble.
+    #expect(presentation.bubbles.isEmpty)
+    #expect(presentation.geometry.secondaryActivity == nil)
+    #expect(!presentation.geometry.hasBubble)
     presentation.isExpanded = false
     presentation.refreshBubbles()
     #expect(presentation.bubbles == IslandBubblePair(leading: .agent, trailing: .timer))
+  }
+
+  /// The close in two phases: collapse to the bare pill with the bubbles held back, regrow to the
+  /// compact size, then the bubbles pinch back off; an open meanwhile cancels the rest.
+  @Test func closeCollapsesBareThenRegrowsThenReleasesTheBubbles() async throws {
+    let presentation = presentation()
+    presentation.isExpanded = true
+    presentation.beginExpansionPhase(true, animated: true, speedScale: 1)
+    presentation.refreshBubbles()
+    presentation.isExpanded = false
+    presentation.beginExpansionPhase(false, animated: true, speedScale: 1)
+    presentation.refreshBubbles()
+    #expect(presentation.geometry.bareClose)
+    #expect(presentation.bubbles.isEmpty, "held while the island collapses")
+    let regrow = NotchPresentation.regrowDelay(speedScale: 1)
+    try await Task.sleep(for: .seconds(regrow + 0.05))
+    #expect(!presentation.geometry.bareClose, "regrowing to the compact size")
+    #expect(presentation.bubbles.isEmpty, "bubbles wait for the regrow")
+    try await Task.sleep(for: .seconds(NotchPresentation.bubbleReturnDelay(speedScale: 1) + 0.05))
+    #expect(presentation.bubbles == IslandBubblePair(leading: .agent, trailing: .timer))
+  }
+
+  @Test func reopeningMidCloseCancelsTheRegrow() async throws {
+    let presentation = presentation()
+    presentation.isExpanded = false
+    presentation.beginExpansionPhase(false, animated: true, speedScale: 1)
+    presentation.isExpanded = true
+    presentation.beginExpansionPhase(true, animated: true, speedScale: 1)
+    #expect(!presentation.geometry.bareClose)
+    try await Task.sleep(for: .seconds(NotchPresentation.regrowDelay(speedScale: 1)
+                                       + NotchPresentation.bubbleReturnDelay(speedScale: 1) + 0.1))
+    presentation.refreshBubbles()
+    #expect(presentation.bubbles.isEmpty, "open: still swallowed")
+  }
+
+  @Test func reduceMotionClosesStraightToCompact() {
+    let presentation = presentation()
+    presentation.isExpanded = false
+    presentation.beginExpansionPhase(false, animated: false, speedScale: 1)
+    presentation.refreshBubbles()
+    #expect(!presentation.geometry.bareClose)
+    #expect(presentation.bubbles == IslandBubblePair(leading: .agent, trailing: .timer))
+  }
+
+  /// The bare pill between the phases: about twice as wide as tall on the pill (the reference's
+  /// 64 × 33 px), the camera housing on a notch; never wider than the compact island.
+  @Test func bareSizeIsTheSmallPillOrTheHousing() {
+    let pill = NotchGeometry.dynamicIsland(screenFrame: CGRect(x: 0, y: 0, width: 1920, height: 1080))
+    #expect(pill.bareSize.height == pill.collapsedSize.height)
+    #expect(abs(pill.bareSize.width / pill.bareSize.height - 1.94) < 0.05)
+    #expect(pill.bareSize.width <= pill.collapsedSize.width)
+    let notch = NotchGeometry(screenFrame: CGRect(x: 0, y: 0, width: 1512, height: 982), notchWidth: 185, notchHeight: 32)
+    #expect(notch.bareSize.width == 185)
+    var bare = pill
+    bare.bareClose = true
+    #expect(bare.shellSize(expanded: false) == pill.bareSize)
+    #expect(bare.shellSize(expanded: true) == pill.expandedSize)
   }
 
   @Test func flickHandsTheNotchToTheBubblesActivity() {

@@ -121,10 +121,13 @@ struct NotchShelfView: View {
     activities.islandOwner(expanded: presentation.isExpanded, selected: presentation.selectedActivity,
                            showingMusic: presentation.isShowingMusic)
   }
-  private var visibleCompanion: IslandActivity? { activities.companion(to: islandOwner) }
-  /// The activities riding in bubbles beside the island (or beside the open card), best first.
+  private var visibleCompanion: IslandActivity? {
+    presentation.bubblesShowing ? activities.companion(to: islandOwner) : nil
+  }
+  /// The activities riding in bubbles beside the closed island, best first. The open card swallows
+  /// them (see `NotchPresentation.bubblesShowing`).
   private var visibleCompanions: [IslandActivity] {
-    activities.companions(to: islandOwner)
+    presentation.bubblesShowing ? activities.companions(to: islandOwner) : []
   }
 
   /// Compute the visible size from this render's selected content. Published hover
@@ -256,8 +259,9 @@ struct NotchShelfView: View {
   }
 
   private func shell(geometry: NotchGeometry, expanded: Bool) -> some View {
-    let surfaceWidth = expanded ? geometry.expandedSize.width : geometry.collapsedSize.width
-    let surfaceHeight = expanded ? geometry.expandedSize.height : geometry.collapsedSize.height
+    // Open, the bare pill mid-close (IslandCloseSequence.swift), or the compact island.
+    let surfaceWidth = geometry.shellSize(expanded: expanded).width
+    let surfaceHeight = geometry.shellSize(expanded: expanded).height
     // One surface morphs throughout the transition. Content keeps its final
     // layout size, so text and controls never squeeze into the collapsed width.
     let scale = geometry.effectiveOpenScale
@@ -286,10 +290,11 @@ struct NotchShelfView: View {
           .opacity(revealed ? 1 : 0)
           .allowsHitTesting(revealed)
           .transition(.identity)
-      } else {
+      } else if !geometry.bareClose {
+        // Arrives as the shell regrows from the bare pill, blurring in over the regrow's second half.
         compactContent
           .frame(width: geometry.collapsedSize.width, height: geometry.collapsedSize.height)
-          .transition(.islandMorphCompact)
+          .transition(.islandRegrowCompact)
       }
     }
     .frame(width: surfaceWidth, height: surfaceHeight, alignment: .top)
@@ -327,6 +332,9 @@ struct NotchShelfView: View {
     }
     .overlay(alignment: .top) { if !expanded { pillGlances(geometry) } }
     .offset(x: expanded ? 0 : geometry.collapsedMainOffset)
+    // Bubbles come and go from model updates that carry no animation: the pill resizes and re-centres
+    // for them on the shell's spring instead of jumping, so a leaving bubble is seen merging into it.
+    .animation(NotchMotion.expansion(true, reduceMotion: reduceMotion), value: presentation.bubbles)
     .animation(NotchMotion.layout(reduceMotion: reduceMotion), value: activities)
     .animation(NotchMotion.layout(reduceMotion: reduceMotion), value: route)
     .animation(NotchMotion.layout(reduceMotion: reduceMotion), value: glances.reservedWidth(.left) + glances.reservedWidth(.right))
@@ -674,36 +682,35 @@ struct NotchShelfView: View {
 
   /// One detached bubble: a black circle as tall as the island, `bubbleGap` off its `side`. A click
   /// opens that activity (on the closed island the controller's hit test does it).
-  @ViewBuilder
   private func bubble(_ side: IslandBubbleSide, geometry: NotchGeometry) -> some View {
-    if let activity = presentation.bubbles.activity(on: side), !route.isHUD, route != .notification {
-      let size = geometry.secondarySize
-      let travel = size.width + NotchGeometry.bubbleGap
-      let bridge = presentation.isExpanded ? nil : IslandBubbleBridge(
-        restGap: NotchGeometry.bubbleGap, islandCap: geometry.isFloating ? size.height / 2 : 0)
-      // A different activity in this slot merges the old bubble into the island and pinches the new
-      // one off it, on the layout spring, instead of the glyph cutting over in place.
-      IslandBubbleSlot(activity: activity, side: side, travel: travel, bridge: bridge,
-                       animation: NotchMotion.layout(reduceMotion: reduceMotion)) { shown in
-        Button {
-          selectActivity(shown)
-        } label: {
-          minimalGlyph(shown, diameter: size.height)
-            .frame(width: size.width, height: size.height)
-            .background(.black, in: Circle())
-            .overlay {
-              // External displays draw the island with a hairline edge; the bubble matches it.
-              if geometry.isSimulatedNotch { Circle().strokeBorder(.white.opacity(0.14), lineWidth: 0.75) }
-            }
-            .contentShape(Circle())
-        }
-        .buttonStyle(IslandPressStyle(pressedScale: 0.9))
-        .accessibilityLabel("Show \(L10n.tr(shown.title))")
-        .help(shown.title)
+    let shown = route.isHUD || route == .notification ? nil : presentation.bubbles.activity(on: side)
+    let size = geometry.secondarySize
+    let travel = size.width + NotchGeometry.bubbleGap
+    // No neck against the open card: its glass would show a black bar across it.
+    let bridge = presentation.isExpanded ? nil : IslandBubbleBridge(
+      restGap: NotchGeometry.bubbleGap, islandCap: geometry.isFloating ? size.height / 2 : 0)
+    // Always mounted: a bubble arriving pinches off the island, one leaving (or swallowed by the
+    // opening card) merges back under it, one changing hands does both, on the shell's open spring.
+    return IslandBubbleSlot(activity: shown, side: side, travel: travel, bridge: bridge,
+                     spring: reduceMotion ? nil : NotchMotion.Spring.open) { activity in
+      Button {
+        selectActivity(activity)
+      } label: {
+        minimalGlyph(activity, diameter: size.height)
+          .frame(width: size.width, height: size.height)
+          .background(.black, in: Circle())
+          .overlay {
+            // External displays draw the island with a hairline edge; the bubble matches it.
+            if geometry.isSimulatedNotch { Circle().strokeBorder(.white.opacity(0.14), lineWidth: 0.75) }
+          }
+          .contentShape(Circle())
       }
-      .transition(.islandBubble(side, travel: travel, reduceMotion: reduceMotion, bridge: bridge))
-      .offset(x: side == .trailing ? travel : -travel)
+      .buttonStyle(IslandPressStyle(pressedScale: 0.9))
+      .accessibilityLabel("Show \(L10n.tr(activity.title))")
+      .help(activity.title)
     }
+    .frame(width: size.width, height: size.height)
+    .offset(x: side == .trailing ? travel : -travel)
   }
 
   /// What a bubble shows: see `IslandBubbleContent`.

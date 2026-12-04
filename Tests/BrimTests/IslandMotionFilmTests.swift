@@ -88,7 +88,9 @@ struct IslandMotionFilmTests {
     await music.refreshNow()
     let timer = NativeTimerActivity(id: "fixture", title: "Focus", duration: 30 * 60,
                                     endDate: Date().addingTimeInterval(24 * 60 + 10), pausedRemaining: nil)
-    let timers = NativeTimerModel(probe: { timer })
+    // The timer can end and start again, for the bubble leaving and arriving outright.
+    let timerLive = TimerSwitch()
+    let timers = NativeTimerModel(probe: { timerLive.on ? timer : nil })
     await timers.refreshNow()
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }
@@ -133,7 +135,7 @@ struct IslandMotionFilmTests {
     let rect = CGRect(x: frame.midX - width / 2, y: primaryHeight - frame.maxY, width: width, height: height)
     let backdropID = UInt32(backdrop.windowNumber)
 
-    func film(_ name: String, seconds: Double = 0.9, _ trigger: () -> Void) async throws {
+    func film(_ name: String, seconds: Double = 0.9, _ trigger: () async -> Void) async throws {
       let folder = output.appendingPathComponent(name)
       try? FileManager.default.removeItem(at: folder)
       try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -146,7 +148,7 @@ struct IslandMotionFilmTests {
       }
       grab(-0.001)
       let start = Date()
-      trigger()
+      await trigger()
       while Date().timeIntervalSince(start) < seconds {
         try await Task.sleep(for: .milliseconds(2))
         grab(Date().timeIntervalSince(start))
@@ -163,6 +165,7 @@ struct IslandMotionFilmTests {
       presentation.followExpansion(expanded, animated: true)
       withAnimation(NotchMotion.expansion(expanded, reduceMotion: false)) {
         presentation.isExpanded = expanded
+        presentation.beginExpansionPhase(expanded, animated: true)
         presentation.refreshBubbles()
       }
     }
@@ -203,5 +206,29 @@ struct IslandMotionFilmTests {
     try await film("closed-swap", seconds: 1.1) {
       withAnimation(NotchMotion.layout(reduceMotion: false)) { presentation.lead(with: .timer) }
     }
+    try await Task.sleep(for: .seconds(0.6))
+    withAnimation(NotchMotion.layout(reduceMotion: false)) { presentation.lead(with: .music) }
+    try await Task.sleep(for: .seconds(1))
+    // A bubble leaving outright (its timer ends), then arriving outright (a timer starts), as the
+    // model publishes them: no animation of the caller's.
+    try await film("bubble-leave", seconds: 1) {
+      timerLive.on = false
+      await timers.refreshNow()
+    }
+    try await Task.sleep(for: .seconds(0.5))
+    try await film("bubble-arrive", seconds: 1) {
+      timerLive.on = true
+      await timers.refreshNow()
+    }
+  }
+}
+
+/// A flag the timer fixture's probe reads from any thread.
+private final class TimerSwitch: @unchecked Sendable {
+  private let lock = NSLock()
+  private var value = true
+  var on: Bool {
+    get { lock.withLock { value } }
+    set { lock.withLock { value = newValue } }
   }
 }
