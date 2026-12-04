@@ -101,7 +101,8 @@ struct IslandMotionFilmTests {
       notifications: NotificationHUDModel(settings: settings()),
       glances: IslandGlanceModel(settings: settings()),
       // Glass as set on the development Mac (level 1, untinted, clarity 0.59).
-      theme: IslandTheme(surface: style, glassLevel: 1, tinted: false, clarity: 0.59),
+      theme: IslandTheme(surface: style, glassLevel: 1, tinted: false,
+                         clarity: Double(env["QS_MOTION_CLARITY"] ?? "") ?? 0.59),
       playingNext: PlayingNextModel(read: { _ in "" }, perform: { _ in "" }, fetchArtwork: { _ in nil }))
 
     let frame = geometry.hostingFrame

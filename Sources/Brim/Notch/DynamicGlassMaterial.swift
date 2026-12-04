@@ -14,6 +14,9 @@ struct DynamicGlassShellBackdrop: View {
   /// Pale frosted glass for macOS Light mode.
   var light = false
   var windowTint: Color?
+  /// False when the island draws the AppKit material itself, outside its clip (`IslandShellGlass`);
+  /// this view then draws the veil, the melt and the black, and the black follows the shell spring.
+  var drawsMaterial = true
   /// Keeps the blur mounted through the close, under the black, instead of only while open.
   @State private var blurHeld = false
   @State private var blurRelease: Task<Void, Never>?
@@ -55,7 +58,8 @@ struct DynamicGlassShellBackdrop: View {
             // HUD material turned every wallpaper grey. Light mode keeps its pale frost.
             let clear = liquidShell && !light
             IslandBackdropBlur(liquid: liquidShell, tinted: tinted, clarity: clear ? Self.shellClarity(clarity) : clarity,
-                               light: light, veilFloor: clear ? Self.referenceVeil : 0)
+                               light: light, veilFloor: clear ? Self.referenceVeil : 0,
+                               part: drawsMaterial ? .all : .veil, bare: clear && !drawsMaterial)
           }
           if let windowTint {
             windowTint.opacity(0.28).blendMode(.plusLighter).opacity(expanded ? 1 : 0)
@@ -72,10 +76,17 @@ struct DynamicGlassShellBackdrop: View {
           // The fade is scoped to opacity: on the whole view it also drove the frame, so the black
           // snapped to the pill's size as a square-cornered slab inside the closing shell. Closing
           // has no fade: any see-through frame shows the blur already shrunk to the closed size.
-          Color.black
-            .animation(expanded ? .easeInOut(duration: 0.3) : nil) {
-              $0.opacity(expanded ? 0 : 1)
-            }
+          if drawsMaterial {
+            Color.black
+              .animation(expanded ? .easeInOut(duration: 0.3) : nil) {
+                $0.opacity(expanded ? 0 : 1)
+              }
+          } else {
+            // The material outside the clip covers the shell's in-flight outline on every frame, so
+            // the glass can stay glass while the island shrinks: the black only closes over it at
+            // the end of the close (and leaves at the start of the open), on the shell's own spring.
+            Color.black.modifier(ShellGlassVeil(progress: expanded ? 1 : 0))
+          }
         } else {
           Color.black
         }
@@ -129,25 +140,36 @@ struct IslandBackdropBlur: View {
   var light = false
   /// The darkest the wallpaper may show through: the island's clear glass keeps the reference's depth.
   var veilFloor = 0.0
+  /// The material and the veil can be drawn apart: the island keeps its AppKit material outside its
+  /// clip (masked to the shell's in-flight outline) and the veil inside it.
+  var part: Part = .all
+  enum Part { case all, material, veil }
+  /// No material under the veil: the wallpaper shows through unblurred, only darkened (the island's
+  /// clear glass). The readability floor is then computed for an unfiltered backdrop.
+  var bare = false
   @Environment(\.islandBackdropSnapshot) private var snapshot
   @Environment(\.colorSchemeContrast) private var contrast
 
   var body: some View {
     let density = GlassClarity(clarity)
     ZStack {
-      if let snapshot {
-        SnapshotBlur(snapshot: snapshot, radius: density.blurRadius(base: liquid ? 14 : 26))
-      } else if liquid {
-        LiquidGlassMaterial(clarity: clarity)
-      } else {
-        IslandGlassMaterial(light: light)
+      if part != .veil {
+        if let snapshot {
+          SnapshotBlur(snapshot: snapshot, radius: density.blurRadius(base: liquid ? 14 : 26))
+        } else if liquid {
+          LiquidGlassMaterial(clarity: clarity)
+        } else {
+          IslandGlassMaterial(light: light)
+        }
       }
       // Tinted glass darkens what shows through; clear glass lets the wallpaper colour lead.
       // Light glass swaps the black veil for a pale one, keeping white text legible.
-      if light {
-        Color(white: 0.34).opacity(density.veilOpacity(tinted: tinted) + 0.14)
-      } else {
-        Color.black.opacity(darkVeil)
+      if part != .material {
+        if light {
+          Color(white: 0.34).opacity(density.veilOpacity(tinted: tinted) + 0.14)
+        } else {
+          Color.black.opacity(darkVeil)
+        }
       }
     }
   }
@@ -155,7 +177,7 @@ struct IslandBackdropBlur: View {
   /// The clarity-scaled tint, never lighter than `GlassStyle`'s readability floor for this glass.
   private var darkVeil: Double {
     let prefs = GlassPreferences(tinted: tinted, clarity: clarity, increaseContrast: contrast == .increased)
-    let gray = prefs.materialGray(for: .shell, liquid: liquid && snapshot == nil && GlassSupport.hasLiquidGlass)
+    let gray = bare ? 1 : prefs.materialGray(for: .shell, liquid: liquid && snapshot == nil && GlassSupport.hasLiquidGlass)
     return max(veilFloor, prefs.veil(for: .shell, materialGray: gray))
   }
 }
@@ -229,4 +251,63 @@ private final class LiquidShellHost: ShellMaskedHost {
   }
 
   required init?(coder: NSCoder) { nil }
+}
+
+/// The black over the island's glass, on the shell's own transaction: see `IslandMorphTiming.glassShows`.
+struct ShellGlassVeil: ViewModifier, Animatable {
+  var progress: CGFloat
+
+  var animatableData: CGFloat {
+    get { progress }
+    set { progress = newValue }
+  }
+
+  func body(content: Content) -> some View {
+    content.opacity(1 - IslandMorphTiming.ramp(progress, IslandMorphTiming.glassShows))
+  }
+}
+
+/// The island's AppKit glass material, drawn outside the shell's clip at a fixed canvas size and
+/// masked to the shell's in-flight outline on every frame (`ShellGlassMasking`). Inside the clip,
+/// AppKit views snap to their final frame and are clipped with the final shape, so on close the glass
+/// shrank to the closed size at once and had to be hidden under black for the whole close.
+struct IslandShellGlass: View {
+  let style: IslandSurfaceStyle
+  let tinted: Bool
+  let clarity: Double
+  let light: Bool
+  let expanded: Bool
+  let canvas: CGSize
+  let mask: ShellGlassMask
+  @State private var held = false
+  @State private var release: Task<Void, Never>?
+
+  private var liquid: Bool { style == .liquidGlass || (!light && GlassSupport.hasLiquidGlass) }
+
+  var body: some View {
+    ZStack {
+      // Clear glass draws no material: the reference's glass barely blurs (its dots stay legible),
+      // and NSGlassEffectView under a moving mask frosted an inner panel inset from the edge, which
+      // read as a lighter rectangle inside the island. The veil inside the clip does the tint.
+      if style.usesGlass && !(liquid && !light) && (expanded || held) {
+        IslandBackdropBlur(liquid: liquid, tinted: tinted, clarity: clarity, light: light, part: .material)
+      }
+    }
+    .frame(width: canvas.width, height: canvas.height, alignment: .top)
+    .modifier(ShellGlassMasking(mask: mask))
+    .allowsHitTesting(false)
+    .accessibilityHidden(true)
+    .onChange(of: expanded, initial: true) { _, open in
+      release?.cancel()
+      guard !open else {
+        held = true
+        return
+      }
+      release = Task { @MainActor in
+        try? await Task.sleep(for: DynamicGlassShellBackdrop.blurHoldAfterClose)
+        guard !Task.isCancelled else { return }
+        held = false
+      }
+    }
+  }
 }

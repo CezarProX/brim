@@ -19,6 +19,10 @@ enum IslandMorphTiming {
   /// Compact content as a close regrows from the bare pill: the reference shows it soft at ~60% of
   /// the regrow and sharp by ~97%.
   static let regrowArrival: ClosedRange<CGFloat> = 0.6...0.97
+  /// How much of the shell spring the black over the glass takes: it leaves in the open's first
+  /// quarter and closes over the glass in the close's last quarter, so the island stays glass while
+  /// it shrinks, as in the reference.
+  static let glassShows: ClosedRange<CGFloat> = 0...0.25
   static let hiddenScale: CGFloat = 0.96
 
   /// A merging bubble (its transition running 1 -> 0) is under the island once progress drops to here.

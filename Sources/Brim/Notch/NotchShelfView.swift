@@ -80,6 +80,7 @@ struct NotchShelfView: View {
   @State var agentsHubHeight: CGFloat?
   @Namespace var activityNamespace
   @Environment(\.accessibilityReduceMotion) var reduceMotion
+  @Environment(\.islandBackdropSnapshot) private var backdropSnapshot
 
   var activities: IslandActivities {
     IslandActivities(
@@ -266,17 +267,22 @@ struct NotchShelfView: View {
     // layout size, so text and controls never squeeze into the collapsed width.
     let scale = geometry.effectiveOpenScale
     let natural = geometry.naturalExpandedSize
+    let glassMask = ShellGlassMask(
+      size: CGSize(width: surfaceWidth, height: surfaceHeight), expansion: shapeExpansion(expanded, geometry),
+      floating: geometry.isFloating, closedHeight: geometry.notchHeight)
+    // Live, the AppKit glass is drawn outside the clip (IslandShellGlass); render tests blur a
+    // wallpaper snapshot in SwiftUI, which the clip handles.
+    let materialOutside = backdropSnapshot == nil
     return ZStack(alignment: .top) {
       DynamicGlassShellBackdrop(
         // One backdrop for both states: it turns itself solid black when closed.
         style: theme.effectiveSurface,
         level: theme.glassLevel, tinted: theme.tinted, expanded: expanded,
         solidHeight: geometry.isFloating ? 0 : (max(geometry.notchHeight, 12) + 6) * scale,
-        clarity: theme.clarity, light: theme.usesLightGlass, windowTint: theme.windowTint)
-      .modifier(ShellGlassMasking(mask: ShellGlassMask(
-        size: CGSize(width: surfaceWidth, height: surfaceHeight), expansion: shapeExpansion(expanded, geometry),
-        floating: geometry.isFloating, closedHeight: geometry.notchHeight)))
-      if expanded {
+        clarity: theme.clarity, light: theme.usesLightGlass, windowTint: theme.windowTint,
+        drawsMaterial: !materialOutside)
+      .modifier(ShellGlassMasking(mask: glassMask))
+      if expanded && presentation.contentMounted {
         // Mounted with the open, shown once its spring reaches the arrival window (IslandContentReveal).
         let revealed = presentation.contentRevealed
         expandedContent
@@ -299,6 +305,13 @@ struct NotchShelfView: View {
     }
     .frame(width: surfaceWidth, height: surfaceHeight, alignment: .top)
     .clipShape(NotchSurfaceShape(expansion: shapeExpansion(expanded, geometry), floating: geometry.isFloating, closedHeight: geometry.notchHeight))
+    .background(alignment: .top) {
+      if materialOutside {
+        IslandShellGlass(
+          style: theme.effectiveSurface, tinted: theme.tinted, clarity: theme.clarity, light: theme.usesLightGlass,
+          expanded: expanded, canvas: geometry.hostingFrame.size, mask: glassMask)
+      }
+    }
     .overlay {
       if glass {
         // A faint rim where the glass meets the wallpaper. It stays mounted and fades, so it morphs
