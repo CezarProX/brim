@@ -171,7 +171,13 @@ extension VoiceNoteFailure: Error {}
 enum VoiceNoteFormat: CaseIterable, Equatable {
   case opusCAF, aacM4A
 
-  static let preferred: [VoiceNoteFormat] = [.opusCAF, .aacM4A]
+  /// Until the recipient side of both formats is confirmed, `defaults write <bundle id> messagesVoiceFormat m4a`
+  /// records AAC first instead.
+  static var preferred: [VoiceNoteFormat] { order(override: UserDefaults.standard.string(forKey: "messagesVoiceFormat")) }
+
+  static func order(override: String?) -> [VoiceNoteFormat] {
+    override?.lowercased() == "m4a" ? [.aacM4A, .opusCAF] : [.opusCAF, .aacM4A]
+  }
 
   var fileExtension: String { self == .opusCAF ? "caf" : "m4a" }
 
