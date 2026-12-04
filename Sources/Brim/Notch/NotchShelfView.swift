@@ -123,12 +123,12 @@ struct NotchShelfView: View {
                            showingMusic: presentation.isShowingMusic)
   }
   private var visibleCompanion: IslandActivity? {
-    presentation.bubblesShowing ? activities.companion(to: islandOwner) : nil
+    presentation.isExpanded ? nil : activities.companion(to: islandOwner)
   }
   /// The activities riding in bubbles beside the closed island, best first. The open card swallows
   /// them (see `NotchPresentation.bubblesShowing`).
   private var visibleCompanions: [IslandActivity] {
-    presentation.bubblesShowing ? activities.companions(to: islandOwner) : []
+    presentation.isExpanded ? [] : activities.companions(to: islandOwner)
   }
 
   /// Compute the visible size from this render's selected content. Published hover

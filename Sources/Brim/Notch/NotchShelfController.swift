@@ -83,15 +83,19 @@ final class NotchPresentation: ObservableObject {
         geometry.hasLiveActivity = next.primary != nil
         geometry.compactActivity = next.primary
         let beside = next.islandOwner(expanded: isExpanded, selected: selectedActivity, showingMusic: isShowingMusic)
-        setBubbles(bubblesShowing ? next.companions(to: beside) : [], route: route)
-        geometry.secondaryActivity = bubblesShowing ? next.companion(to: beside) : nil
+        setBubbles(isExpanded ? [] : next.companions(to: beside), route: route)
+        geometry.secondaryActivity = isExpanded ? nil : next.companion(to: beside)
     }
 
     /// The bubbles beside the island. A bubble already showing keeps its side; see
     /// `IslandBubblePair.placing`. HUDs and notifications own the closed island; the bubbles wait.
     func setBubbles(_ companions: [IslandActivity], route: CompactRoute) {
-        let pair = IslandBubblePair.placing(companions, after: bubbles)
-        if bubbles != pair { bubbles = pair }
+        let pair = IslandBubblePair.placing(companions, after: placedBubbles)
+        placedBubbles = pair
+        // Held back while a close regrows: not drawn yet, but the compact island is already sized
+        // for them (the geometry flags below), so it does not regrow wide and then narrow again.
+        let shown = bubblesHeld ? .none : pair
+        if bubbles != shown { bubbles = shown }
         let allowed = !route.isHUD && route != .notification
         let leading = allowed && pair.leading != nil
         let trailing = allowed && pair.trailing != nil
@@ -115,6 +119,8 @@ final class NotchPresentation: ObservableObject {
     /// Bubbles show beside the closed island only. The opening card swallows them and they pinch
     /// back off once a close has regrown to the compact size, as in the reference.
     var bubblesShowing: Bool { !isExpanded && !bubblesHeld }
+    /// Where the bubbles go, drawn or held back; keeps each bubble on its side across a hold.
+    private(set) var placedBubbles = IslandBubblePair.none
     /// Set while a close plays out: the bubbles wait until the compact island has regrown.
     @Published var bubblesHeld = false
 
@@ -124,8 +130,8 @@ final class NotchPresentation: ObservableObject {
     /// bubbles cut over and jumped to their final places mid-morph.
     func refreshBubbles() {
         let owner = activities.islandOwner(expanded: isExpanded, selected: selectedActivity, showingMusic: isShowingMusic)
-        setBubbles(bubblesShowing ? activities.companions(to: owner) : [], route: geometry.route)
-        let companion = bubblesShowing ? activities.companion(to: owner) : nil
+        setBubbles(isExpanded ? [] : activities.companions(to: owner), route: geometry.route)
+        let companion = isExpanded ? nil : activities.companion(to: owner)
         if geometry.secondaryActivity != companion { geometry.secondaryActivity = companion }
     }
 
