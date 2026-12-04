@@ -815,6 +815,8 @@
 "Couldn't Save Screenshot" = "Nu s-a putut salva captura";
 "Couldn't encode the screenshot to the requested format." = "Nu s-a putut codifica captura în formatul cerut.";
 "Couldn't find that conversation" = "Nu s-a găsit conversația";
+"Messages couldn't send it. Try again." = "Mesaje nu l-a putut trimite. Încearcă din nou.";
+"Messages didn't answer. Check the chat before retrying." = "Mesaje nu a răspuns. Verifică discuția înainte să reîncerci.";
 "Couldn't match a display to an on-screen NSScreen." = "Nu s-a putut potrivi un ecran cu un NSScreen de pe ecran.";
 "Couldn't read the screenshot's pixel data." = "Nu s-au putut citi datele pixelilor capturii.";
 "Couldn't send the reply" = "Nu s-a putut trimite răspunsul";

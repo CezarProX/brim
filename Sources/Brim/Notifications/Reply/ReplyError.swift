@@ -18,6 +18,10 @@ enum ReplyError: Error, Equatable, Sendable {
   case timeout
   case messagesAutomationDenied
   case messagesConversationMissing
+  /// Messages reported the attachment's transfer as failed.
+  case messagesFileNotSent
+  /// Messages did not answer in time; the send may still go out, so the line says to check first.
+  case messagesTimedOut
   case failed
 
   var message: String {
@@ -35,6 +39,8 @@ enum ReplyError: Error, Equatable, Sendable {
     case .timeout: return L10n.tr("Timed out. Try again.")
     case .messagesAutomationDenied: return L10n.tr("Allow Brim to control Messages in System Settings")
     case .messagesConversationMissing: return L10n.tr("Couldn't find that conversation")
+    case .messagesFileNotSent: return L10n.tr("Messages couldn't send it. Try again.")
+    case .messagesTimedOut: return L10n.tr("Messages didn't answer. Check the chat before retrying.")
     case .failed: return L10n.tr("Couldn't send the reply")
     }
   }
@@ -43,10 +49,11 @@ enum ReplyError: Error, Equatable, Sendable {
   static func fromMessages(_ failure: MessagesReply.Failure) -> ReplyError {
     switch failure {
     case .empty: return .empty
-    case .timedOut: return .timeout
+    case .timedOut: return .messagesTimedOut
     case .scriptFailed(let detail):
       if detail.contains("-1743") { return .messagesAutomationDenied }
       if detail.contains("No conversation") { return .messagesConversationMissing }
+      if detail.contains("couldn't send the file") { return .messagesFileNotSent }
       return .failed
     }
   }
