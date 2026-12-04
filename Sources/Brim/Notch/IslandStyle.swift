@@ -297,6 +297,17 @@ struct IslandHandoff: ViewModifier, Animatable {
   }
 }
 
+/// A page in a page change's crossfade: blurred and transparent at 0, sharp at 1.
+private struct IslandPageFade: ViewModifier {
+  let shown: CGFloat
+
+  func body(content: Content) -> some View {
+    content
+      .opacity(shown)
+      .blur(radius: (1 - shown) * IslandMorphTiming.maxBlur)
+  }
+}
+
 /// Content arrives the way Dynamic Island content does: it sharpens and settles into place.
 private struct IslandReveal: ViewModifier {
   let progress: CGFloat
@@ -337,11 +348,18 @@ extension AnyTransition {
       removal: .opacity.animation(.easeOut(duration: 0.08)))
   }
 
-  /// The island's own content as the shell opens, closes or changes page. No animation of its own:
-  /// it rides the transaction that moves the shell, blurring out in that spring's first frames and
-  /// in over its last (`IslandMorphTiming`), so shape and content cannot drift. Content keeps its
-  /// final layout size, so arriving late also keeps the growing shell from cropping it.
-  static var islandMorphContent: AnyTransition { handoff(anchor: .top) }
+  /// A page change in the open island: old and new crossfade on their own eases, started with the
+  /// switch (`IslandPageCrossfade`). Each carries its animation, which content hosted in AppKit (the
+  /// Clipboard and Home scroll views) follows, where it ignored a window on the resize spring.
+  static var islandPage: AnyTransition {
+    if reducesMotion { return .identity }
+    let speed = AppSettings.shared.shellAnimationSpeed.durationScale
+    let fade = AnyTransition.modifier(active: IslandPageFade(shown: 0), identity: IslandPageFade(shown: 1))
+    return .asymmetric(
+      insertion: fade.animation(.easeOut(duration: IslandPageCrossfade.incoming * speed)
+        .delay(IslandPageCrossfade.incomingDelay * speed)),
+      removal: fade.animation(.easeIn(duration: IslandPageCrossfade.outgoing * speed)))
+  }
 
   /// The closed island's content: the same handoff, centred. On close it arrives once the shell has
   /// nearly shut around it; on a swap the old activity blurs away before the new one blurs in.

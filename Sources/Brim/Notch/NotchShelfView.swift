@@ -234,8 +234,6 @@ struct NotchShelfView: View {
     .onChange(of: presentation.isExpanded, initial: true) { was, open in
       presentation.followExpansion(open, animated: open && !was && !reduceMotion)
     }
-    // Another page, widget or card in the open island: hidden, then revealed on the layout spring.
-    .onChange(of: morphContentKey) { _, _ in presentation.followPageChange(reduceMotion: reduceMotion) }
     // Once open, the pages' thumbnails load off the main thread, so a page change does not stall on them.
     .onChange(of: presentation.contentRevealed) { _, shown in
       guard shown else { return }
@@ -302,7 +300,7 @@ struct NotchShelfView: View {
       if presentation.contentMounted {
         // Mounted with the open, shown once its spring reaches the arrival window; on close it blurs
         // out with the shrinking shell, then unmounts (IslandContentReveal).
-        let revealed = presentation.contentRevealed && !presentation.pageHidden
+        let revealed = presentation.contentRevealed
         expandedContent
           .padding(contentInsets(geometry))
           .frame(width: natural.width, height: natural.height, alignment: .top)
@@ -394,7 +392,8 @@ struct NotchShelfView: View {
     } else {
       pageContent
         .id(morphContentKey)
-        .transition(.islandMorphContent)
+        // Old and new crossfade with the switch while the shell resizes (IslandPageCrossfade).
+        .transition(.islandPage)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
   }

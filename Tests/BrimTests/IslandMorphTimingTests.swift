@@ -86,6 +86,25 @@ struct IslandMorphTimingTests {
     #expect(settled >= 36 && settled <= 60, "within 1% of compact between 0.3 and 0.5 s")
   }
 
+  /// A page change is one crossfade: the windows overlap, the card is never empty (old + new opacity
+  /// never below 0.5), the new page starts by 0.06 s and is sharp by ~0.22 s, the old is gone by 0.12 s.
+  @Test func pageCrossfadeNeverLeavesTheCardEmpty() {
+    typealias Plan = IslandPageCrossfade
+    #expect(Plan.incomingDelay < Plan.outgoing, "the windows overlap")
+    #expect(Plan.incomingDelay <= 0.06)
+    #expect(Plan.incomingDelay + Plan.incoming <= 0.22)
+    #expect(Plan.outgoing >= 0.1 && Plan.outgoing <= 0.13)
+    for ms in 0...300 {
+      let t = Double(ms) / 1000
+      #expect(Plan.outgoingOpacity(t) + Plan.incomingOpacity(t) >= 0.5, "card nearly empty at \(ms) ms")
+    }
+    #expect(Plan.outgoingOpacity(0) == 1 && Plan.incomingOpacity(0) == 0)
+    #expect(Plan.outgoingOpacity(Plan.outgoing) < 0.001)
+    #expect(Plan.incomingOpacity(Plan.incomingDelay + Plan.incoming) > 0.999)
+    // The curves are SwiftUI's: easeOut is ahead of linear, easeIn behind.
+    #expect(Plan.easeOut(0.5) > 0.65 && Plan.easeIn(0.5) < 0.35)
+  }
+
   /// `defaults write … debugCloseResponse/Damping` override the built-in springs, within range only.
   @Test func debugDefaultsTuneTheSprings() throws {
     let defaults = try #require(UserDefaults(suiteName: "IslandMorphTimingTests.\(UUID().uuidString)"))
