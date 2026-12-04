@@ -323,6 +323,8 @@ struct CleanerIslandHost: View {
       .onAppear {
         CleanerEnabledState.shared.refresh()
         if let mode = CleanerController.shared.consumePendingMode() { model.openList(mode) }
+        // An app dropped on the island's Uninstall tile: straight to its leftovers review.
+        if let app = CleanerController.shared.consumePendingApp() { _ = model.drop(app) }
       }
   }
 }

@@ -41,6 +41,8 @@ final class NotchPresentation: ObservableObject {
     @Published var openedFromClipboard = false
     /// Files are being dragged near the notch: show Keep, AirDrop and Convert.
     @Published var isShowingDropTargets = false
+    /// The drag carries an app: the drop tiles add Uninstall (see IslandDragRouting).
+    @Published var dropOffersUninstall = false
     /// Files dropped on Convert, waiting for a format choice.
     @Published var convertURLs: [URL] = []
     /// Files on their way to a nearby device with LocalSend (the tray's quick action).
@@ -816,13 +818,21 @@ final class NotchShelfController: NSObject {
             close(surface)
             return
         }
-        // Dragging files toward the notch opens it as a drop zone.
+        // Dragging files toward the notch opens it as a drop zone: on a widget that takes drops (the
+        // Cleaner, Remove Background) when it is open or was the last one open, else on the tiles.
         let dragging = FileDragWatcher.shared.isDraggingFiles
+        let route = dragging ? IslandDragRouting.route(
+            open: presentation.isExpanded, openWidget: presentation.navigation.openedWidget,
+            remembered: surface.lastNavigation?.openedWidget, dragged: IslandDragRouting.draggedURLs()) : nil
         let dropHold = dragging && (geometry.dropZone.contains(pointer)
-            || (presentation.isShowingDropTargets && geometry.containsPointer(pointer, expanded: true)))
-        if dropHold != presentation.isShowingDropTargets && presentation.convertURLs.isEmpty {
+            || ((presentation.isShowingDropTargets || route == .widget) && geometry.containsPointer(pointer, expanded: true)))
+        let showTiles = dropHold && route != .widget
+        let uninstall = showTiles && route == .tiles(uninstall: true)
+        if (showTiles != presentation.isShowingDropTargets || uninstall != presentation.dropOffersUninstall)
+            && presentation.convertURLs.isEmpty {
             withAnimation(NotchMotion.layout(reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)) {
-                presentation.isShowingDropTargets = dropHold
+                presentation.isShowingDropTargets = showTiles
+                presentation.dropOffersUninstall = uninstall
             }
         }
         let expanded = announcing || hovering || dropHold || !presentation.convertURLs.isEmpty

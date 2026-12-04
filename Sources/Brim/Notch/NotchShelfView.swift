@@ -379,7 +379,7 @@ struct NotchShelfView: View {
           presentation.isShowingDropTargets = false
           presentation.convertURLs = urls
         }
-      })
+      }, uninstall: presentation.dropOffersUninstall)
       .transition(.islandContent)
     } else {
       pageContent
