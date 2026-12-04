@@ -2669,7 +2669,7 @@
 "A glance is a small readout beside the closed island; each side holds two. The timer glance appears only while a timer runs, and Next event shows your next meeting once Calendar is connected." = "A glance is a small readout beside the closed island; each side holds two. The timer glance appears only while a timer runs, and Next event shows your next meeting once Calendar is connected.";
 "Active now: the island is solid black with no blur until the battery is charged or Low Power Mode is off." = "Active now: the island is solid black with no blur until the battery is charged or Low Power Mode is off.";
 "All shortcuts" = "All shortcuts";
-"Apple Music's animated covers and Spotify Canvas have no public source, so Brim slowly zooms and pans the still cover instead. Off when Reduce Motion is on." = "Apple Music's animated covers and Spotify Canvas have no public source, so Brim slowly zooms and pans the still cover instead. Off when Reduce Motion is on.";
+"Brim slowly zooms and pans the still cover on the island. Apple Music's animated covers play only on the Lock Screen player, when Motion art is on there. Off when Reduce Motion is on." = "Brim slowly zooms and pans the still cover on the island. Apple Music's animated covers play only on the Lock Screen player, when Motion art is on there. Off when Reduce Motion is on.";
 "Bring music, calls and app activity to the notch." = "Bring music, calls and app activity to the notch.";
 "Calendar, reminders, Pomodoro and notes." = "Calendar, reminders, Pomodoro and notes.";
 "Click and reveal" = "Click and reveal";

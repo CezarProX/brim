@@ -82,7 +82,7 @@ struct MediaSettingsSection: View {
       }
       SettingsSection(
         "Artwork",
-        footer: "Apple Music's animated covers and Spotify Canvas have no public source, so Brim slowly zooms and pans the still cover instead. Off when Reduce Motion is on."
+        footer: "Brim slowly zooms and pans the still cover on the island. Apple Music's animated covers play only on the Lock Screen player, when Motion art is on there. Off when Reduce Motion is on."
       ) {
         Toggle("Gentle cover motion while playing", isOn: $motionArt)
           .onChange(of: motionArt) { _, value in AppSettings.shared.mediaMotionArtwork = value }
