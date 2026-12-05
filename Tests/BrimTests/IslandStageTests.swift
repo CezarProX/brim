@@ -40,24 +40,25 @@ struct IslandSpringMotionTests {
 }
 
 struct IslandTimelineTests {
-  /// The page change's crossfade: the windows overlap and old + new never leave the card emptier
-  /// than half, across the whole progress range (overshoot included).
-  @Test func pageCrossfadeIsNeverEmpty() {
-    let windows = IslandTimeline.windows(.page)
-    #expect(windows.incoming.lowerBound < windows.outgoing.upperBound, "the windows overlap")
-    for k in 0...1200 {
-      let p = Double(k) / 1000
-      let sum = IslandTimeline.leaving(p, .page) + IslandTimeline.arriving(p, .page)
-      #expect(sum >= 0.5, "card nearly empty at progress \(p)")
+  /// The page change's crossfade: the fades overlap and old + new never leave the card emptier than
+  /// half, at every millisecond, at every speed preset.
+  @Test(arguments: [0.6, 1.0, 1.5])
+  func pageCrossfadeIsNeverEmpty(scale: Double) {
+    let c = IslandTimeline.choreography(.page)
+    #expect(c.incoming.delay < c.outgoing.end, "the fades overlap")
+    for ms in 0...600 {
+      let t = Double(ms) / 1000
+      let sum = IslandTimeline.leaving(t, .page, scale: scale) + IslandTimeline.arriving(t, .page, scale: scale)
+      #expect(sum >= 0.5, "card nearly empty at \(ms) ms")
     }
   }
 
   @Test(arguments: [IslandTransitionKind.open, .close, .page])
   func curvesAreMonotonicAndEndAtRest(kind: IslandTransitionKind) {
     var lastOut = 1.0, lastIn = 0.0
-    for k in 0...1000 {
-      let p = Double(k) / 1000
-      let out = IslandTimeline.leaving(p, kind), arriving = IslandTimeline.arriving(p, kind)
+    for ms in 0...800 {
+      let t = Double(ms) / 1000
+      let out = IslandTimeline.leaving(t, kind), arriving = IslandTimeline.arriving(t, kind)
       #expect(out <= lastOut + 1e-12 && arriving >= lastIn - 1e-12)
       lastOut = out
       lastIn = arriving
@@ -66,23 +67,26 @@ struct IslandTimelineTests {
     #expect(IslandTimeline.leaving(1, kind) == 0 && IslandTimeline.arriving(1, kind) == 1)
   }
 
-  /// On the page spring the new page starts within ~50 ms of the switch and is sharp by ~0.22 s.
-  @Test func pageTimingOnThePageSpring() throws {
-    let spring = NotchMotion.Spring.pageResize
-    let windows = IslandTimeline.windows(.page)
-    let start = try #require(IslandMorphTiming.time(toReach: CGFloat(windows.incoming.lowerBound),
-                                                    response: spring.response, damping: spring.damping))
-    let sharp = try #require(IslandMorphTiming.time(toReach: CGFloat(windows.incoming.upperBound),
-                                                    response: spring.response, damping: spring.damping))
-    #expect(start <= 0.05)
-    #expect(sharp <= 0.22)
+  /// The content never pops: at 120 Hz no frame changes an arriving slot's opacity by more than a
+  /// fifth (on the spring-tied timeline the open's content went 0 → 100% in two frames).
+  @Test(arguments: [IslandTransitionKind.open, .close, .page])
+  func contentFadesOverManyFrames(kind: IslandTransitionKind) {
+    var last = 0.0
+    for frame in 0...120 {
+      let value = IslandTimeline.arriving(Double(frame) / 120, kind)
+      #expect(value - last <= 0.2, "\(kind) jumps at frame \(frame)")
+      last = value
+    }
   }
 
-  @Test func blackOverGlassAndChromeFollowOpenness() {
+  @Test func blackOverGlassFollowsOpenness() {
     #expect(IslandTimeline.blackOverGlass(openness: 0) == 1)
     #expect(IslandTimeline.blackOverGlass(openness: 0.45) == 0)
-    #expect(IslandTimeline.openChrome(openness: 0.8) == 0)
-    #expect(IslandTimeline.openChrome(openness: 1) == 1)
+  }
+
+  @Test func aSharpSlotHasNoBlurFilter() {
+    #expect(IslandTimeline.look(opacity: 1, arriving: true, arrivingScale: 0.94, maxBlur: 10).blur == 0)
+    #expect(IslandTimeline.look(opacity: 0, arriving: true, arrivingScale: 0.94, maxBlur: 10).scale == 0.94)
   }
 }
 
@@ -110,7 +114,7 @@ struct IslandStageModelTests {
 
   /// Every ordered pair of pages, both directions alike: from the first frame the old page and the
   /// new one are both mounted, the card is never empty, the old page stays mounted (live) until it has
-  /// faded, the new one starts within ~50 ms and is sharp by ~0.22 s, and the outline travels on the
+  /// faded, the new one starts within ~80 ms and is sharp by ~0.32 s, and the outline travels on the
   /// page spring from the old size to the new without a jump.
   @Test func everyPagePairCrossfadesTheSameWayInBothDirections() {
     for (a, aw, ah) in pages {
@@ -136,9 +140,9 @@ struct IslandStageModelTests {
           #expect(abs(width - lastWidth) < abs(Double(bw - aw)) * 0.12 + 0.5, "no jump in width at \(ms) ms")
           lastWidth = width
         }
-        #expect((newStarted ?? 999) <= 50, "\(a) → \(b): new page late")
-        #expect((newSharp ?? 999) <= 230, "\(a) → \(b): new page sharp late")
-        #expect((oldGone ?? 999) <= 150, "\(a) → \(b): old page lingers")
+        #expect((newStarted ?? 999) <= 80, "\(a) → \(b): new page late")
+        #expect((newSharp ?? 999) <= 320, "\(a) → \(b): new page sharp late")
+        #expect((oldGone ?? 999) <= 180, "\(a) → \(b): old page lingers")
         #expect(model.isSettled(at: 11))
       }
     }
@@ -203,23 +207,40 @@ struct IslandStageModelTests {
     #expect(model.isSettled(at: 2.5))
   }
 
-  /// The approved open and close: open lands on the open spring, the close is the single retract,
-  /// content arrives at the end of the open and leaves at the start of the close.
-  @Test func openAndCloseKeepTheApprovedFeel() {
+  /// The open is visibly a motion, not a jump: the shell takes over a fifth of a second to get 90% of
+  /// the way, no 120 Hz frame moves it more than 6% of its travel, and the content grows in with it
+  /// (there from ~0.1 s, sharp as it lands) instead of popping into an empty slab at the end. The close
+  /// is one retract with the content gone early and never a dip below the compact island.
+  @Test func openAndCloseAreVisibleMotions() {
     var model = IslandStageModel()
     let home = page(.home)
     let closedTarget = IslandStageTarget(open: false, slot: .compact, outline: closed)
     model.retarget(closedTarget, at: 0, animated: false)
     model.retarget(openTarget(home, 560, 200), at: 1, animated: true)
     #expect(model.transition?.motion.response == NotchMotion.Spring.open.response)
-    #expect((model.frame(at: 1.1)!.opacity[home] ?? 0) == 0, "the shell grows empty")
-    #expect((model.frame(at: 1.3)!.opacity[home] ?? 0) > 0.95)
+    var reached90: Double?, lastHeight = Double(closed.size.height), largestStep = 0.0
+    let travel = 200 - Double(closed.size.height)
+    for frame in 1...72 {
+      let t = 1 + Double(frame) / 120
+      let height = Double(model.frame(at: t)!.outline.size.height)
+      largestStep = max(largestStep, abs(height - lastHeight) / travel)
+      lastHeight = height
+      if reached90 == nil, (height - Double(closed.size.height)) / travel >= 0.9 { reached90 = Double(frame) / 120 }
+    }
+    #expect((reached90 ?? 0) >= 0.2, "open reaches 90% too soon: \(reached90 ?? 0) s")
+    #expect(largestStep <= 0.06, "a frame moves \(largestStep) of the travel")
+    #expect((model.frame(at: 1.1)!.opacity[home] ?? 0) > 0.05, "content grows in with the shell")
+    #expect((model.frame(at: 1.1)!.opacity[home] ?? 0) < 0.7)
+    #expect((model.frame(at: 1.36)!.opacity[home] ?? 0) > 0.99, "sharp as the shell lands")
+    #expect((model.frame(at: 1.12)!.chrome) < 0.01, "the tab bar waits for the shell")
+    #expect((model.frame(at: 1.4)!.chrome) > 0.99)
     model.settle(at: 3)
     model.retarget(closedTarget, at: 3, animated: true)
     #expect(model.transition?.motion.response == NotchMotion.Spring.close.response)
     #expect(model.transition?.motion.damping == NotchMotion.Spring.close.damping)
-    #expect((model.frame(at: 3.05)!.opacity[home] ?? 0) < 0.6, "content leaving in the first frames")
-    #expect((model.frame(at: 3.05)!.opacity[home] ?? 0) > 0, "not cut on frame 1")
+    #expect((model.frame(at: 3.008)!.opacity[home] ?? 0) > 0.9, "not cut on frame 1")
+    #expect((model.frame(at: 3.1)!.opacity[home] ?? 0) < 0.5, "content leaving early")
+    #expect((model.frame(at: 3.14)!.opacity[home] ?? 0) == 0)
     var minWidth = CGFloat.infinity
     for ms in 0...600 { minWidth = min(minWidth, model.frame(at: 3 + Double(ms) / 1000)!.outline.size.width) }
     #expect(minWidth > closed.size.width * 0.98, "no dip below the compact island")

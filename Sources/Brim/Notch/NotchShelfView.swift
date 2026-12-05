@@ -178,12 +178,14 @@ struct NotchShelfView: View {
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     .foregroundStyle(.white)
+    // Plain state changes: the new height reaches the stage's target and the engine alone moves the
+    // shell. Under a SwiftUI animation the page's own frames animated on a second clock against it.
     .onPreferenceChange(TransformPanelHeightKey.self) { height in
-      withAnimation(NotchMotion.layout(reduceMotion: reduceMotion)) { transformPanelHeight = height }
+      withoutAnimation { transformPanelHeight = height }
     }
     .onPreferenceChange(AgentsHubHeightKey.self) { height in
       guard abs((height ?? 0) - (agentsHubHeight ?? 0)) > 3 else { return }
-      withAnimation(NotchMotion.layout(reduceMotion: reduceMotion)) { agentsHubHeight = height }
+      withoutAnimation { agentsHubHeight = height }
     }
     .onDrop(of: FileDropLoader.types, isTargeted: $dropTargeted) { providers in
       let placement = AppSettings.shared.trayPlacement
@@ -268,6 +270,14 @@ struct NotchShelfView: View {
     } message: {
       Text("This removes Brim’s cached copies. Files you saved elsewhere are kept.")
     }
+  }
+
+  /// A state change no surrounding SwiftUI animation may pick up (the toggle that changed the
+  /// content was animated): the engine moves the shell, nothing else may move the page's frames.
+  private func withoutAnimation(_ change: () -> Void) {
+    var transaction = Transaction()
+    transaction.disablesAnimations = true
+    withTransaction(transaction, change)
   }
 
   /// Where the stage is going, from the island's state now. `IslandStage` gets it from one place,
@@ -357,16 +367,21 @@ struct NotchShelfView: View {
     .animation(NotchMotion.expansion(presentation.geometry.hudHovered, reduceMotion: reduceMotion), value: presentation.geometry.hudHovered)
   }
 
-  /// Once the open has settled, builds the main pages hidden, one every few frames, so a page change
-  /// never pays a page's build cost mid-animation. They go when the island has closed.
+  /// Once the open has landed, builds the main pages hidden, one at a time, so a page change never
+  /// pays a page's build cost mid-animation. A build stalls the main thread for a few frames, so none
+  /// starts while the island is moving. They go when the island has closed.
   private func warmPagesAfterOpen() {
     let presentation = presentation
     Task { @MainActor in
-      try? await Task.sleep(for: .seconds(0.4 * AppSettings.shared.shellAnimationSpeed.durationScale))
+      try? await Task.sleep(for: .seconds(0.45 * AppSettings.shared.shellAnimationSpeed.durationScale))
       for (slot, layout) in warmPages {
+        while presentation.stage.isMoving {
+          guard presentation.isExpanded else { return }
+          try? await Task.sleep(for: .milliseconds(50))
+        }
         guard presentation.isExpanded else { return }
         presentation.stage.warm(slot, layout: layout)
-        try? await Task.sleep(for: .milliseconds(60))
+        try? await Task.sleep(for: .milliseconds(90))
       }
     }
   }

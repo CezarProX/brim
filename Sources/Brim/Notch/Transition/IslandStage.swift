@@ -26,6 +26,12 @@ final class IslandStage: ObservableObject {
   /// The layout an open slot is shown with (the last it was shown at, else its ahead-of-time one).
   func layout(for slot: IslandSlot) -> IslandSlotLayout? { model.layout(for: slot) }
   var target: IslandStageTarget? { model.target }
+  /// A transition is playing.
+  var isMoving: Bool { model.transition != nil }
+
+  /// `defaults write io.github.cezarprox.brim debugIslandFrames 1`: logs each transition's frame
+  /// count and its longest gap between display frames, to tell a stalled main thread from the motion.
+  private let frameLog = IslandFrameLog()
 
   /// Builds `slot` ahead of time, hidden, at `layout` (nil drops it). Call once the island has
   /// opened, a page at a time.
@@ -77,6 +83,7 @@ final class IslandStage: ObservableObject {
 
   /// One display frame: `time` is when it will be on screen.
   func tick(_ time: Double) {
+    frameLog.frame(at: time, kind: model.transition?.kind)
     if awaitingFirstFrame {
       awaitingFirstFrame = false
       // The first frame shows one frame of motion, however long the update that started it took.
@@ -84,7 +91,10 @@ final class IslandStage: ObservableObject {
     }
     model.settle(at: time)
     publish(at: time)
-    if model.transition == nil { driver?.stop() }
+    if model.transition == nil {
+      frameLog.finish()
+      driver?.stop()
+    }
   }
 
   /// The view whose display link ticks the stage (the island's window).
@@ -147,5 +157,37 @@ final class IslandDisplayLinkDriver: NSObject {
 
   @objc private func fire(_ link: CADisplayLink) {
     step(link.targetTimestamp)
+  }
+}
+
+/// Per-transition frame timing, on demand (`debugIslandFrames`), for checking smoothness on a real screen.
+@MainActor
+final class IslandFrameLog {
+  private var kind: IslandTransitionKind?
+  private var first: Double = 0
+  private var last: Double = 0
+  private var frames = 0
+  private var longest: Double = 0
+  private let enabled = UserDefaults.standard.bool(forKey: "debugIslandFrames")
+
+  func frame(at time: Double, kind: IslandTransitionKind?) {
+    guard enabled, let kind else { return }
+    if frames == 0 || self.kind != kind {
+      finish()
+      self.kind = kind
+      first = time
+    } else {
+      longest = max(longest, time - last)
+    }
+    last = time
+    frames += 1
+  }
+
+  func finish() {
+    guard enabled, frames > 1, let kind else { frames = 0; return }
+    let span = (last - first) * 1000
+    NSLog("BrimIslandFrames %@ frames=%d span=%.0fms longestGap=%.1fms", "\(kind)", frames, span, longest * 1000)
+    frames = 0
+    longest = 0
   }
 }

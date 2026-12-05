@@ -33,20 +33,6 @@ struct IslandMorphTimingTests {
     #expect(shown.opacity == 1 && shown.blur == 0 && shown.scale == 1)
   }
 
-  /// Opening: the reference's content shows at ~40% on its frame 10, ~80% on 11, solid by 12, with
-  /// the shell past 90% of its travel. Its shell starts a frame after the spring's t = 0, so on
-  /// Brim's open spring that is frames 11 to 13.
-  @Test func incomingContentArrivesAtTheEndOfTheOpen() {
-    let open = NotchMotion.Spring.open
-    func opacity(_ frame: Int) -> CGFloat {
-      IslandMorphTiming.reveal(spring(Double(frame) / 60, response: open.response, damping: open.damping),
-                               window: IslandMorphTiming.arrival).opacity
-    }
-    #expect(opacity(9) < 0.05, "nothing while the shell is still small")
-    #expect(opacity(11) > 0.2 && opacity(11) < 0.75)
-    #expect(opacity(13) > 0.9)
-  }
-
   /// The retract is one spring from open to compact: velocity continuous from the first frame to
   /// rest, no frame moving more than a quarter of the travel at 120 Hz (40% at 60 Hz, the owner's
   /// bound for "visible as motion"), an undershoot past compact of under 1%, settled in 0.3–0.5 s.
@@ -83,11 +69,12 @@ struct IslandMorphTimingTests {
             "out of range is ignored")
   }
 
-  /// Open is the reference's fit; the close was slowed from the fitted 0.34 / 0.80, which read as
-  /// instant on a real 120 Hz screen.
+  /// Set on the real screen: the reference's fits (open 0.38 / 0.77, close 0.34 / 0.80) read as
+  /// instant there.
   @Test func builtInSprings() {
-    #expect(NotchMotion.Spring.measuredOpen == NotchMotion.Spring(response: 0.38, damping: 0.77))
-    #expect(NotchMotion.Spring.retract == NotchMotion.Spring(response: 0.44, damping: 0.86))
+    #expect(NotchMotion.Spring.measuredOpen == NotchMotion.Spring(response: 0.55, damping: 0.82))
+    #expect(NotchMotion.Spring.retract == NotchMotion.Spring(response: 0.48, damping: 0.92))
+    #expect(NotchMotion.Spring.pageResize == NotchMotion.Spring(response: 0.5, damping: 0.88))
   }
 
   /// A merging bubble loses its glyph at once and is under the island by mid-spring; a splitting one

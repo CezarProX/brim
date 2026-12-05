@@ -95,7 +95,7 @@ struct DynamicGlassShellBackdrop: View {
 
   private static func restingFrame(_ open: Bool) -> IslandStageFrame {
     IslandStageFrame(outline: IslandOutline(size: .zero, expansion: open ? 1 : 0), openness: open ? 1 : 0,
-                     opacity: [:], arriving: .compact, progress: 1)
+                     opacity: [:], arriving: .compact, progress: 1, chrome: open ? 1 : 0)
   }
 
   private func holdBlur(_ open: Bool) {

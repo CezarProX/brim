@@ -57,20 +57,27 @@ struct IslandStageFrame: Equatable {
   var openness: Double
   /// Each mounted slot's share, 0...1.
   var opacity: [IslandSlot: Double]
-  /// The slot arriving (it grows from `IslandTimeline.arrivingScale`).
+  /// The slot arriving (it grows from `arrivingScale`).
   var arriving: IslandSlot
   /// The transition's spring progress (1 at rest).
   var progress: Double
+  /// The open chrome's share (tab bar, halo): 1 open, 0 closed, on its own clock.
+  var chrome: Double
+  /// How the arriving slot starts: its scale and its blur at zero opacity.
+  var arrivingScale: CGFloat = 1
+  var maxBlur: CGFloat = 8
 
   static func resting(_ target: IslandStageTarget) -> IslandStageFrame {
     IslandStageFrame(outline: target.outline, openness: target.open ? 1 : 0, opacity: [target.slot: 1],
-                     arriving: target.slot, progress: 1)
+                     arriving: target.slot, progress: 1, chrome: target.open ? 1 : 0)
   }
 }
 
 /// The transition engine's state, pure: one transition at a time, from whatever is on screen to a
-/// target, on one spring. A new target mid-flight starts from the current outline, openness and
-/// opacities, with the outline's current velocity, so every change is continuous.
+/// target. The outline and openness ride one spring; each slot's opacity and the chrome follow the
+/// kind's choreography on their own clock (`IslandTimeline`), in seconds since the change. A new
+/// target mid-flight starts from the current outline, openness, opacities and chrome, with the
+/// outline's current velocity, so every change is continuous.
 struct IslandStageModel {
   struct Transition: Equatable {
     var kind: IslandTransitionKind
@@ -83,6 +90,10 @@ struct IslandStageModel {
     var target: IslandSlot
     /// Opacities when the transition started; the target rises from its own, the rest fade.
     var startOpacity: [IslandSlot: Double]
+    var fromChrome: Double
+    var toChrome: Double
+    /// The speed preset the choreography's seconds are scaled by.
+    var timeScale: Double
   }
 
   private(set) var target: IslandStageTarget?
@@ -98,19 +109,26 @@ struct IslandStageModel {
   func frame(at t: Double) -> IslandStageFrame? {
     guard let target else { return nil }
     guard let transition else { return .resting(target) }
-    let p = transition.motion.value(t - transition.start)
+    let elapsed = max(0, t - transition.start)
+    let p = transition.motion.value(elapsed)
     let settledP = min(1, max(0, p))
+    let kind = transition.kind, scale = transition.timeScale
     var opacity: [IslandSlot: Double] = [:]
     for (slot, start) in transition.startOpacity where slot != transition.target {
-      let value = start * IslandTimeline.leaving(p, transition.kind)
+      let value = start * IslandTimeline.leaving(elapsed, kind, scale: scale)
       if value > 0.0005 { opacity[slot] = value }
     }
     let start = transition.startOpacity[transition.target] ?? 0
-    opacity[transition.target] = start + (1 - start) * IslandTimeline.arriving(p, transition.kind)
+    opacity[transition.target] = start + (1 - start) * IslandTimeline.arriving(elapsed, kind, scale: scale)
+    let choreography = IslandTimeline.choreography(kind)
+    let c = choreography.chrome.phase(elapsed, scale: scale)
+    let chromeEase = c * c * (3 - 2 * c)
     return IslandStageFrame(
       outline: .lerp(transition.from, transition.to, p),
       openness: transition.fromOpenness + (transition.toOpenness - transition.fromOpenness) * settledP,
-      opacity: opacity, arriving: transition.target, progress: p)
+      opacity: opacity, arriving: transition.target, progress: p,
+      chrome: transition.fromChrome + (transition.toChrome - transition.fromChrome) * chromeEase,
+      arrivingScale: choreography.arrivingScale, maxBlur: choreography.maxBlur)
   }
 
   /// Pages built ahead of time and kept mounted, hidden, while the island is open (or moving), with
@@ -147,9 +165,9 @@ struct IslandStageModel {
 
   func isSettled(at t: Double) -> Bool {
     guard let transition else { return true }
-    return transition.motion.isSettled(t - transition.start)
-      && IslandTimeline.phase(transition.motion.value(t - transition.start),
-                              IslandTimeline.windows(transition.kind).incoming) >= 1
+    let elapsed = t - transition.start
+    return transition.motion.isSettled(elapsed)
+      && elapsed >= IslandTimeline.choreographyEnd(transition.kind, scale: transition.timeScale)
   }
 
   /// Drops a finished transition, so the frame is the target's resting one.
@@ -191,7 +209,8 @@ struct IslandStageModel {
       motion: IslandSpringMotion(response: spring.response * speedScale, damping: spring.damping,
                                  initialVelocity: reduceMotion ? 0 : velocity),
       from: current.outline, to: new.outline, fromOpenness: current.openness, toOpenness: new.open ? 1 : 0,
-      target: new.slot, startOpacity: startOpacity)
+      target: new.slot, startOpacity: startOpacity,
+      fromChrome: current.chrome, toChrome: new.open ? 1 : 0, timeScale: reduceMotion ? 0.8 : speedScale)
     pruneLayouts(keeping: Set(startOpacity.keys))
   }
 

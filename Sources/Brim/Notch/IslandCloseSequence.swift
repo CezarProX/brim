@@ -27,9 +27,7 @@ extension NotchPresentation {
   /// When the bubbles split back off after a close begins: the close spring where the compact
   /// content starts to arrive, so they come out of the landing pill with it.
   static func bubbleReturnDelay(speedScale: Double) -> Double {
-    let close = NotchMotion.Spring.close
-    return (IslandMorphTiming.time(toReach: IslandTimeline.windows(.close).incoming.lowerBound,
-                                   response: close.response, damping: close.damping) ?? 0) * speedScale
+    IslandTimeline.choreography(.close).incoming.delay * speedScale
   }
 
   /// Call inside the animation that sets `isExpanded`. A close holds the bubbles back until the

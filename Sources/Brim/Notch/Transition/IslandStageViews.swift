@@ -67,7 +67,8 @@ struct IslandSlotPresence: ViewModifier {
 
   func body(content: Content) -> some View {
     let frame = clock.frame ?? fallback
-    let look = IslandTimeline.look(opacity: frame.opacity[slot] ?? 0, arriving: frame.arriving == slot)
+    let look = IslandTimeline.look(opacity: frame.opacity[slot] ?? 0, arriving: frame.arriving == slot,
+                                   arrivingScale: frame.arrivingScale, maxBlur: frame.maxBlur)
     content
       .blur(radius: look.blur)
       .scaleEffect(look.scale, anchor: .top)
@@ -95,7 +96,7 @@ struct IslandOpenChromeGate<Inner: View>: View {
 
   var body: some View {
     let frame = clock.frame ?? fallback
-    if IslandTimeline.openChrome(openness: frame.openness) >= 1 {
+    if frame.chrome >= 0.999 {
       content(frame.outline)
     }
   }
@@ -133,7 +134,7 @@ struct IslandChromePresence<Inner: View>: View {
   @ViewBuilder let content: () -> Inner
 
   var body: some View {
-    let shown = IslandTimeline.openChrome(openness: (clock.frame ?? fallback).openness)
+    let shown = (clock.frame ?? fallback).chrome
     if enabled && shown > 0 {
       content()
         .opacity(shown)

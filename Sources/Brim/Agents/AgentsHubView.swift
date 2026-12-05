@@ -101,19 +101,23 @@ struct AgentsHubView: View {
   }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 10) {
-      header
-      switch mode.wrappedValue {
-      case .progress: progress
-      case .usage:
-        // Countdowns and "resets" times move on while the hub stays open.
-        TimelineView(.periodic(from: .now, by: 30)) { context in
-          AgentUsageView(usage: usage, selected: $selectedAgent, now: context.date)
-        }
+    let current = mode.wrappedValue
+    VStack(alignment: .leading, spacing: Self.spacing) {
+      header.measured(.header)
+      // The two views overlap while they crossfade (in a VStack both would stack and the hub would
+      // balloon to their sum for a moment), and the island is sized for the arriving one only.
+      ZStack(alignment: .topLeading) {
+        modeContent(current)
+          .measured(.content(current))
+          .id(current)
+          .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.22).delay(0.06)),
+                                  removal: .opacity.animation(.easeIn(duration: 0.12))))
       }
     }
     .frame(maxWidth: .infinity, alignment: .topLeading)
-    .background { GeometryReader { Color.clear.preference(key: AgentsHubHeightKey.self, value: $0.size.height) } }
+    .backgroundPreferenceValue(AgentsHubPartHeightKey.self) { parts in
+      Color.clear.preference(key: AgentsHubHeightKey.self, value: Self.height(parts, mode: current))
+    }
     .contentShape(Rectangle())
     .contextMenu {
       Button(answerMenuTitle) {
@@ -122,6 +126,25 @@ struct AgentsHubView: View {
       Button("Agents Settings…") { AgentsHubLinks.openSettings() }
     }
     .onAppear { usage.refresh() }
+  }
+
+  private static let spacing: CGFloat = 10
+
+  /// The hub's height for `mode`: the header and that mode's content, whatever is still fading out.
+  static func height(_ parts: [AgentsHubPart: CGFloat], mode: AgentHubMode) -> CGFloat? {
+    guard let header = parts[.header], let content = parts[.content(mode)] else { return nil }
+    return header + spacing + content
+  }
+
+  @ViewBuilder private func modeContent(_ mode: AgentHubMode) -> some View {
+    switch mode {
+    case .progress: VStack(alignment: .leading, spacing: Self.spacing) { progress }
+    case .usage:
+      // Countdowns and "resets" times move on while the hub stays open.
+      TimelineView(.periodic(from: .now, by: 30)) { context in
+        AgentUsageView(usage: usage, selected: $selectedAgent, now: context.date)
+      }
+    }
   }
 
   private var header: some View {
@@ -236,6 +259,25 @@ struct AnswerIconButton: View {
 }
 
 /// The hub's natural height, so the island can hug it instead of leaving an empty band under it.
+/// A measured part of the hub.
+enum AgentsHubPart: Hashable {
+  case header
+  case content(AgentHubMode)
+}
+
+struct AgentsHubPartHeightKey: PreferenceKey {
+  static let defaultValue: [AgentsHubPart: CGFloat] = [:]
+  static func reduce(value: inout [AgentsHubPart: CGFloat], nextValue: () -> [AgentsHubPart: CGFloat]) {
+    value.merge(nextValue()) { $1 }
+  }
+}
+
+private extension View {
+  func measured(_ part: AgentsHubPart) -> some View {
+    background { GeometryReader { Color.clear.preference(key: AgentsHubPartHeightKey.self, value: [part: $0.size.height]) } }
+  }
+}
+
 struct AgentsHubHeightKey: PreferenceKey {
   static let defaultValue: CGFloat? = nil
   static func reduce(value: inout CGFloat?, nextValue: () -> CGFloat?) { value = nextValue() ?? value }

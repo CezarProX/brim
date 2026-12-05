@@ -1,22 +1,22 @@
 import SwiftUI
 
-/// Interruptible springs for the island. The open spring is fitted to the reference films frame by
-/// frame (docs/ISLAND-MOTION-REFERENCE.md); the close is set by eye on a real 120 Hz screen, where the
-/// fitted close read as instant; the rest are Brim tuning.
+/// Interruptible springs for the island's outline. Set on the real screen: the reference-fitted open
+/// and close (docs/ISLAND-MOTION-REFERENCE.md) read as instant there. The content does not ride these;
+/// it fades on its own clock (`IslandTimeline`).
 enum NotchMotion {
     /// A spring in `response` / `dampingFraction` terms.
     struct Spring: Equatable {
         var response: Double
         var damping: Double
 
-        /// Open: reaches 90% in ~11 frames at 60 Hz, overshoots ~2%, settles by ~23 frames.
-        static let measuredOpen = Spring(response: 0.38, damping: 0.77)
-        /// Close: one retract straight to the compact island, travel spread so that no 120 Hz frame
-        /// moves more than ~10% of it, with a spring-natural undershoot of under 1%.
-        static let retract = Spring(response: 0.44, damping: 0.86)
+        /// Open: 90% of the way in ~0.28 s, a ~1% overshoot, landed by ~0.4 s. The reference's own
+        /// fit (0.38 / 0.77, 90% in 0.17 s) read as instant on the real screen with Brim's content.
+        static let measuredOpen = Spring(response: 0.55, damping: 0.82)
+        /// Close: one retract straight to the compact island, 90% in ~0.27 s, no visible undershoot.
+        static let retract = Spring(response: 0.48, damping: 0.92)
 
         /// Layout changes inside the open island, page changes included: no visible bounce in size.
-        static let pageResize = Spring(response: 0.42, damping: 0.85)
+        static let pageResize = Spring(response: 0.5, damping: 0.88)
 
         static var open: Spring { tuned(measuredOpen, key: "Open") }
         static var close: Spring { tuned(retract, key: "Close") }
