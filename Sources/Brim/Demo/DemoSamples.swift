@@ -10,9 +10,38 @@ enum DemoSamples {
     let album: String
     let duration: TimeInterval
     let coverSeed: Int
+    var coverFile: URL? = nil
   }
 
-  static let songs = [
+  /// Optional folder with the filmer's own material: `songs.json` (title, artist, album, duration, cover file)
+  /// and `photos/` for the Clipboard page. Nothing in it ships with the app; without it the made-up samples are used.
+  static let kit = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    .appendingPathComponent("Brim/DemoKit", isDirectory: true)
+
+  private struct KitSong: Decodable { let title: String; let artist: String; let album: String; let duration: Double; let cover: String }
+
+  static let songs: [Song] = {
+    guard let data = try? Data(contentsOf: kit.appendingPathComponent("songs.json")),
+      let listed = try? JSONDecoder().decode([KitSong].self, from: data), !listed.isEmpty
+    else { return builtInSongs }
+    return listed.enumerated().map { index, song in
+      Song(title: song.title, artist: song.artist, album: song.album, duration: song.duration, coverSeed: 100 + index,
+           coverFile: kit.appendingPathComponent(song.cover))
+    }
+  }()
+
+  static func cover(for song: Song, size: Int) -> Data? {
+    if let file = song.coverFile, let data = try? Data(contentsOf: file) { return data }
+    return OnboardingSamples.coverData(seed: song.coverSeed, size: size)
+  }
+
+  static var kitPhotos: [URL] {
+    let folder = kit.appendingPathComponent("photos", isDirectory: true)
+    let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+    return files.filter { ["jpg", "jpeg", "png", "heic"].contains($0.pathExtension.lowercased()) }.sorted { $0.lastPathComponent < $1.lastPathComponent }
+  }
+
+  static let builtInSongs = [
     Song(title: "Night Drive", artist: "Lumen Static", album: "Low Light", duration: 214, coverSeed: 1),
     Song(title: "Glass Garden", artist: "Oma Vale", album: "Glass Garden", duration: 187, coverSeed: 4),
     Song(title: "Slow Signals", artist: "Kite & Key", album: "Signals", duration: 205, coverSeed: 3),
@@ -36,7 +65,7 @@ enum DemoSamples {
 
     func snapshot(_ source: NowPlayingSource) async throws -> NowPlayingSnapshot? {
       let song = DemoSamples.songs[index]
-      let cover = covers[song.coverSeed] ?? OnboardingSamples.coverData(seed: song.coverSeed, size: 512)
+      let cover = covers[song.coverSeed] ?? DemoSamples.cover(for: song, size: 512)
       covers[song.coverSeed] = cover
       return NowPlayingSnapshot(
         source: .music, title: song.title, artist: song.artist, album: song.album, duration: song.duration,
@@ -76,17 +105,22 @@ enum DemoSamples {
 
   /// "Playing Next" rows in the format Apple Music's script returns.
   static func queueBackend() -> QueueBackend {
-    let rows: [(String, String, Int)] = [
-      ("Glass Garden", "Oma Vale", 187), ("Slow Signals", "Kite & Key", 205), ("Low Tide", "Harbor Lights", 198),
-      ("Paper Planes", "The Quiet Hours", 231),
-    ]
+    let upNext = Array(songs.dropFirst())
+    let rows: [(String, String, Int)] = songs.first?.coverFile != nil
+      ? upNext.map { ($0.title, $0.artist, Int($0.duration)) }
+      : [("Glass Garden", "Oma Vale", 187), ("Slow Signals", "Kite & Key", 205), ("Low Tide", "Harbor Lights", 198),
+         ("Paper Planes", "The Quiet Hours", 231)]
     let separator = String(QueueParsing.fieldSeparator)
     let output = rows.enumerated().map { offset, row in
       ["\(offset + 2)", "demo-\(offset)", row.0, row.1, "\(row.2)"].joined(separator: separator)
     }.joined(separator: "\n")
     return .script(
       read: { _ in output }, perform: { _ in "" },
-      fetchArtwork: { index in OnboardingSamples.coverData(seed: index + 1, size: 96) })
+      fetchArtwork: { index in
+        // Queue rows are numbered from 2 (the row after the playing song).
+        if let song = upNext.dropFirst(max(0, index - 2)).first, song.coverFile != nil { return cover(for: song, size: 96) }
+        return OnboardingSamples.coverData(seed: index + 1, size: 96)
+      })
   }
 
   /// A clipboard history in a temp folder, on a private pasteboard: clicking an item never touches
@@ -108,17 +142,41 @@ enum DemoSamples {
       text(.text, "Ship the launch video on Friday. Keep the notch calm.", minutesAgo: 2, app: "com.apple.Notes"),
       text(.link, "https://brim.app", minutesAgo: 9, copies: 2, app: "com.apple.Safari"),
       text(.color, "#18A6FC", minutesAgo: 16),
-      text(.text, "Night Drive — Lumen Static", minutesAgo: 41),
+      text(.text, "Free and open source on GitHub", minutesAgo: 41),
     ]
-    let imageID = UUID()
-    if let png = OnboardingSamples.coverData(seed: 1, size: 900), let thumb = OnboardingSamples.coverData(seed: 1, size: 240) {
-      try? png.write(to: directory.appendingPathComponent("\(imageID.uuidString).png"))
-      try? thumb.write(to: directory.appendingPathComponent("\(imageID.uuidString)-thumb.png"))
+    func addImage(_ png: Data, thumb: Data, size: String, minutesAgo: Double, at index: Int, app: String) {
+      let id = UUID()
+      try? png.write(to: directory.appendingPathComponent("\(id.uuidString).png"))
+      try? thumb.write(to: directory.appendingPathComponent("\(id.uuidString)-thumb.png"))
       entries.insert(
         ClipboardEntry(
-          id: imageID, date: now.addingTimeInterval(-5 * 60), kind: .image, text: nil, fingerprint: "demo-image",
-          byteCount: png.count, pixelSize: "900 × 900", sourceApp: "com.apple.Preview"),
-        at: 1)
+          id: id, date: now.addingTimeInterval(-minutesAgo * 60), kind: .image, text: nil, fingerprint: "demo-image-\(index)",
+          byteCount: png.count, pixelSize: size, sourceApp: app),
+        at: min(index, entries.count))
+    }
+    func png(_ image: NSImage, side: CGFloat) -> Data? {
+      let scale = min(1, side / max(image.size.width, image.size.height))
+      let size = NSSize(width: (image.size.width * scale).rounded(), height: (image.size.height * scale).rounded())
+      guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width), pixelsHigh: Int(size.height), bitsPerSample: 8,
+        samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return nil }
+      NSGraphicsContext.saveGraphicsState()
+      NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+      image.draw(in: NSRect(origin: .zero, size: size))
+      NSGraphicsContext.restoreGraphicsState()
+      return rep.representation(using: .png, properties: [:])
+    }
+    let photos = kitPhotos.prefix(3)
+    if photos.isEmpty {
+      if let full = OnboardingSamples.coverData(seed: 1, size: 900), let thumb = OnboardingSamples.coverData(seed: 1, size: 240) {
+        addImage(full, thumb: thumb, size: "900 × 900", minutesAgo: 5, at: 1, app: "com.apple.Preview")
+      }
+    } else {
+      for (offset, url) in photos.enumerated() {
+        guard let image = NSImage(contentsOf: url), let rep = image.representations.first,
+          let full = png(image, side: 1600), let thumb = png(image, side: 480) else { continue }
+        addImage(full, thumb: thumb, size: "\(rep.pixelsWide) × \(rep.pixelsHigh)", minutesAgo: [1, 4, 7][offset],
+                 at: [0, 2, 3][offset], app: ["com.apple.Photos", "com.apple.Safari", "com.apple.Preview"][offset])
+      }
     }
     if let data = try? JSONEncoder().encode(entries) {
       try? data.write(to: directory.appendingPathComponent("entries.json"))

@@ -29,7 +29,7 @@ final class DemoScreenFilm: NSObject, SCStreamOutput {
         config.width = Int(region.width * scale)
         config.height = Int(region.height * scale)
         config.minimumFrameInterval = CMTime(value: 1, timescale: 120)
-        config.showsCursor = true
+        config.showsCursor = false
         config.queueDepth = 8
         try? FileManager.default.removeItem(at: url)
         let writer = try AVAssetWriter(outputURL: url, fileType: .mov)

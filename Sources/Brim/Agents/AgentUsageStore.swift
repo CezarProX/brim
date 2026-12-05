@@ -32,6 +32,9 @@ final class AgentUsageStore: ObservableObject {
 
   @Published private(set) var states: [CodingAgentSession.Tool: AgentUsageState] = [:]
   @Published private(set) var refreshing = false
+  /// Made-up figures for the filmed demo; while set, nothing real is shown.
+  @Published private var preview: [CodingAgentSession.Tool: AgentUsageState]?
+  func setPreview(_ states: [CodingAgentSession.Tool: AgentUsageState]?) { preview = states }
   /// The last Connect did not get the sign-in out of the Keychain.
   @Published private(set) var claudeConnectFailed = false
   let settings: AppSettings
@@ -68,6 +71,7 @@ final class AgentUsageStore: ObservableObject {
 
   func state(for tool: CodingAgentSession.Tool) -> AgentUsageState {
     guard settings.agentLiveUsageEnabled else { return .off }
+    if let preview { return preview[tool] ?? .off }
     return states[tool] ?? .loading
   }
 

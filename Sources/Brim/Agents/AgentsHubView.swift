@@ -122,6 +122,10 @@ struct AgentsHubView: View {
       Button("Agents Settings…") { AgentsHubLinks.openSettings() }
     }
     .onAppear { usage.refresh() }
+    .onReceive(NotificationCenter.default.publisher(for: DemoController.usageRequest)) { note in
+      guard DemoController.isRequested, let on = note.object as? Bool else { return }
+      withAnimation(.easeInOut(duration: 0.25)) { picked = on ? .usage : .progress; selectedAgent = on ? .claude : nil }
+    }
   }
 
   private var header: some View {
