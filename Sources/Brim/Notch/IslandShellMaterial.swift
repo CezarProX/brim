@@ -99,6 +99,9 @@ struct ShellRimView<S: Shape>: View {
       shape.stroke(ShellRim.gradient(ShellRim.line), lineWidth: 1)
     }
     .clipShape(shape)
+    // Rendered on the GPU: the shape changes size on every frame of a transition, and a gradient
+    // stroke drawn by Core Graphics was repainted on the main thread's CPU each time.
+    .drawingGroup()
     .allowsHitTesting(false)
     .accessibilityHidden(true)
   }

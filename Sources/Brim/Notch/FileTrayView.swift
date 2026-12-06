@@ -64,6 +64,7 @@ struct FileTrayView: View {
   @State private var renaming: FileTrayItem?
   @State private var newName = ""
   @State private var working = false
+  @Environment(\.islandPageActive) private var pageActive
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   init(store: FileTrayStore, selection: Set<UUID> = []) {
@@ -98,6 +99,8 @@ struct FileTrayView: View {
       selection.formIntersection(Set(items.map(\.id)))
     }
     .onAppear { store.refreshLocations() }
+    // Kept mounted while hidden: refresh when the page is actually shown.
+    .onChange(of: pageActive) { _, active in if active { store.refreshLocations() } }
     .shelfKeyboardShortcuts(shortcutHandlers)
   }
 

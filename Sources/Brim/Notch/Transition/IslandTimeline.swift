@@ -115,8 +115,9 @@ enum IslandTimeline {
   static func look(opacity o: Double, arriving: Bool, arrivingScale: CGFloat = 1, maxBlur: CGFloat = 8) -> Look {
     let shown = min(1, max(0, o))
     let scale = arriving ? arrivingScale + (1 - arrivingScale) * CGFloat(shown) : 1
-    // Nothing to blur once (nearly) sharp: a zero radius keeps the filter off the render path.
-    let blur = shown > 0.995 ? 0 : CGFloat(1 - shown) * maxBlur
+    // Nothing to blur once (nearly) sharp, and nothing to blur while hidden (the pages kept ready
+    // sit at opacity 0 and would otherwise be re-blurred whenever their content ticks).
+    let blur = shown > 0.995 || shown < 0.001 ? 0 : CGFloat(1 - shown) * maxBlur
     return Look(opacity: shown, blur: blur, scale: scale)
   }
 }

@@ -86,6 +86,8 @@ struct IslandTimelineTests {
 
   @Test func aSharpSlotHasNoBlurFilter() {
     #expect(IslandTimeline.look(opacity: 1, arriving: true, arrivingScale: 0.94, maxBlur: 10).blur == 0)
+    #expect(IslandTimeline.look(opacity: 0, arriving: false, maxBlur: 10).blur == 0, "hidden pages are not blurred")
+    #expect(IslandTimeline.look(opacity: 0.5, arriving: false, maxBlur: 10).blur == 5)
     #expect(IslandTimeline.look(opacity: 0, arriving: true, arrivingScale: 0.94, maxBlur: 10).scale == 0.94)
   }
 }
@@ -244,6 +246,61 @@ struct IslandStageModelTests {
     var minWidth = CGFloat.infinity
     for ms in 0...600 { minWidth = min(minWidth, model.frame(at: 3 + Double(ms) / 1000)!.outline.size.width) }
     #expect(minWidth > closed.size.width * 0.98, "no dip below the compact island")
+  }
+
+  /// The shell is laid out at one size for the whole of a transition (the largest outline it passes
+  /// through) and the outline never leaves that box, so a frame of motion is a clip change and no
+  /// layout pass. At rest the box is the outline.
+  @Test func theLayoutBoxIsConstantThroughATransition() {
+    var model = IslandStageModel()
+    let home = page(.home), clipboard = page(.clipboard)
+    let closedTarget = IslandStageTarget(open: false, slot: .compact, outline: closed)
+    model.retarget(closedTarget, at: 0, animated: false)
+    #expect(model.frame(at: 0)!.layoutSize == closed.size)
+    for (target, start, box) in [
+      (openTarget(home, 560, 200), 1.0, CGSize(width: 560, height: 200)),
+      (openTarget(clipboard, 620, 300), 3.0, CGSize(width: 620, height: 300)),
+      (openTarget(home, 560, 200), 5.0, CGSize(width: 620, height: 300)),
+      (closedTarget, 7.0, CGSize(width: 560, height: 200)),
+    ] {
+      model.retarget(target, at: start, animated: true)
+      for ms in 0...900 {
+        let frame = model.frame(at: start + Double(ms) / 1000)!
+        #expect(frame.layoutSize == box, "box changed at \(ms) ms")
+        #expect(frame.outline.size.width <= box.width + 0.001 && frame.outline.size.height <= box.height + 0.001)
+      }
+      model.settle(at: start + 1.5)
+      #expect(model.frame(at: start + 1.5)!.layoutSize == target.outline.size, "at rest the box is the outline")
+    }
+    // A retarget mid-flight keeps the interrupted transition's box: the outline is still coasting.
+    model.retarget(openTarget(clipboard, 620, 300), at: 10, animated: true)
+    model.retarget(closedTarget, at: 10.1, animated: true)
+    #expect(model.frame(at: 10.1)!.layoutSize == CGSize(width: 620, height: 300))
+  }
+
+  /// Pages built ahead: every open builds only its own page. The still ones stay mounted while the
+  /// island is closed; the ones that animate are dropped when the close lands and must not come back
+  /// all at once in the next open's first frame (they did: a stalled first frame on every reopen).
+  @Test func pagesBuiltAheadDoNotAllMountOnReopen() {
+    var model = IslandStageModel()
+    let home = page(.home), clipboard = page(.clipboard), music = page(.music)
+    let closedTarget = IslandStageTarget(open: false, slot: .compact, outline: closed)
+    model.retarget(closedTarget, at: 0, animated: false)
+    model.retarget(openTarget(home, 560, 200), at: 1, animated: true)
+    model.settle(at: 3)
+    model.setWarm(clipboard, layout: layout(620, 300), keepWhileClosed: true)
+    model.setWarm(music, layout: layout(420, 180))
+    #expect(Set(model.mountedSlots(at: 3)) == [home, clipboard, music])
+    model.retarget(closedTarget, at: 4, animated: true)
+    #expect(Set(model.mountedSlots(at: 4.05)).isSuperset(of: [home, clipboard, music]), "nothing torn down mid-close")
+    model.settle(at: 6)
+    #expect(Set(model.mountedSlots(at: 6)) == [.compact, clipboard], "closed: only the still page stays")
+    model.retarget(openTarget(home, 560, 200), at: 7, animated: true)
+    #expect(Set(model.mountedSlots(at: 7)) == [.compact, home, clipboard], "the reopen builds its own page only")
+    // Switching to the kept page builds nothing new.
+    model.settle(at: 9)
+    model.retarget(openTarget(clipboard, 620, 300), at: 9, animated: true)
+    #expect(Set(model.mountedSlots(at: 9)) == [home, clipboard])
   }
 
   @Test func reduceMotionHasNoOvershoot() {

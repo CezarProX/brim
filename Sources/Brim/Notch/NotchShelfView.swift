@@ -159,7 +159,7 @@ struct NotchShelfView: View {
     VStack(spacing: IslandNavigationLayout.gap) {
       shell(geometry: geometry, target: target)
       IslandChromePresence(
-        clock: presentation.stage.clock, fallback: .resting(target), drop: 14,
+        stage: presentation.stage, fallback: .resting(target), drop: 14,
         enabled: !isDropMode && !isNotificationOpen && geometry.showsNavigation
       ) {
         IslandNavigationCapsule(
@@ -214,22 +214,22 @@ struct NotchShelfView: View {
       presentation.updateActivities(activities, route: next)
     }
     .onChange(of: glances.reservedWidth(.left), initial: true) { _, width in
-      presentation.geometry.glanceLeft = width
+      if presentation.geometry.glanceLeft != width { presentation.geometry.glanceLeft = width }
     }
     .onChange(of: glances.reservedWidth(.right), initial: true) { _, width in
-      presentation.geometry.glanceRight = width
+      if presentation.geometry.glanceRight != width { presentation.geometry.glanceRight = width }
     }
     .onChange(of: layoutGeometry.compactTitleWidth, initial: true) { _, width in
-      presentation.geometry.compactTitleWidth = width
+      if presentation.geometry.compactTitleWidth != width { presentation.geometry.compactTitleWidth = width }
     }
     .onChange(of: notificationLabelWidth, initial: true) { _, width in
-      presentation.geometry.compactLabelWidth = width
+      if presentation.geometry.compactLabelWidth != width { presentation.geometry.compactLabelWidth = width }
     }
     .onChange(of: layoutGeometry.notificationBodyHeight, initial: true) { _, height in
-      presentation.geometry.notificationBodyHeight = height
+      if presentation.geometry.notificationBodyHeight != height { presentation.geometry.notificationBodyHeight = height }
     }
     .onChange(of: visibleCompanion, initial: true) { _, companion in
-      presentation.geometry.secondaryActivity = companion
+      if presentation.geometry.secondaryActivity != companion { presentation.geometry.secondaryActivity = companion }
     }
     .onChange(of: visibleCompanions, initial: true) { _, companions in
       presentation.setBubbles(companions, route: route)
@@ -244,24 +244,31 @@ struct NotchShelfView: View {
       guard open else { return }
       store.prewarmThumbnails()
       (clipboard ?? DemoController.clipboardOverride ?? .shared).prewarmThumbnails()
-      warmPagesAfterOpen()
+      buildWarmPages(after: 0.6 * AppSettings.shared.shellAnimationSpeed.durationScale, spacing: 0.25, stillOnly: false)
+    }
+    // The still pages are built once, a few seconds after launch while the island sits closed, and
+    // stay mounted: an open finds them ready.
+    .task {
+      store.prewarmThumbnails()
+      (clipboard ?? DemoController.clipboardOverride ?? .shared).prewarmThumbnails()
+      buildWarmPages(after: 4, spacing: 0.5, stillOnly: true)
     }
     .onChange(of: isMusicHome, initial: true) { _, _ in
-      presentation.geometry.compactMusicLayout = false
+      if presentation.geometry.compactMusicLayout { presentation.geometry.compactMusicLayout = false }
     }
 
     .onChange(of: isStatusHome, initial: true) { _, statusHome in
-      presentation.geometry.compactStatusLayout = statusHome
+      if presentation.geometry.compactStatusLayout != statusHome { presentation.geometry.compactStatusLayout = statusHome }
     }
     .onChange(of: presentation.isPresentingAudioOutputs) { _, visible in
-      presentation.geometry.audioDrawerExpanded = visible
+      if presentation.geometry.audioDrawerExpanded != visible { presentation.geometry.audioDrawerExpanded = visible }
     }
     .onChange(of: preferredWidth, initial: true) { _, width in
-      presentation.geometry.preferredWidth = width
+      if presentation.geometry.preferredWidth != width { presentation.geometry.preferredWidth = width }
     }
     .onChange(of: utilityContentHeight, initial: true) { _, height in
-      presentation.geometry.utilityContentHeight = height
-      presentation.geometry.musicSummaryHeight = 0
+      if presentation.geometry.utilityContentHeight != height { presentation.geometry.utilityContentHeight = height }
+      if presentation.geometry.musicSummaryHeight != 0 { presentation.geometry.musicSummaryHeight = 0 }
     }
     .confirmationDialog(
       "Clear recent screenshots?", isPresented: $presentation.isPresentingConfirmation
@@ -314,7 +321,9 @@ struct NotchShelfView: View {
         solidHeight: floating ? 0 : (max(geometry.notchHeight, 12) + 6) * geometry.effectiveOpenScale,
         clarity: theme.clarity, light: theme.usesLightGlass, windowTint: theme.windowTint,
         drawsMaterial: !materialOutside, settled: materialUp, stageClock: clock, stageFallback: fallback)
-      .modifier(IslandStageGlassMask(clock: clock, fallback: fallback, floating: floating, closedHeight: closedHeight))
+      // Only the in-clip material reads the mask (render tests); live it is drawn outside the clip.
+      .modifier(IslandStageGlassMask(clock: clock, fallback: fallback, floating: floating,
+                                     closedHeight: closedHeight, enabled: !materialOutside))
       // Every slot showing, each at its own final layout, faded and blurred by the engine.
       IslandStageSlots(stage: stage, fallback: fallback) { slot in
         AnyView(slotView(slot, geometry: geometry, target: target))
@@ -340,13 +349,20 @@ struct NotchShelfView: View {
         // External displays have no physical cutout and often use a
         // black menu bar. A hairline edge keeps the attached notch
         // visible without turning it back into a floating capsule.
-        NotchSurfaceShape(expansion: expanded ? 1 : 0, floating: false)
-          .stroke(.white.opacity(expanded ? 0.08 : 0.14), lineWidth: 0.75)
+        IslandStageEdgeBox(clock: clock, fallback: fallback) { outline in
+          NotchSurfaceShape(expansion: outline.expansion, floating: false)
+            .stroke(.white.opacity(expanded ? 0.08 : 0.14), lineWidth: 0.75)
+        }
       }
     }
     // Behind the shell, so a bubble splits out from under the island's edge and merges back under it.
-    .background(alignment: .topLeading) { bubble(.leading, geometry: geometry) }
-    .background(alignment: .topTrailing) { bubble(.trailing, geometry: geometry) }
+    // On the in-flight outline's corners, not the layout box's.
+    .background {
+      Color.clear
+        .background(alignment: .topLeading) { bubble(.leading, geometry: geometry) }
+        .background(alignment: .topTrailing) { bubble(.trailing, geometry: geometry) }
+        .modifier(IslandStageEdgeFrame(clock: clock, fallback: fallback))
+    }
     // Furthest back, so the bubbles beside the open card are not under its blur. An AppKit blur that
     // cannot fade: it mounts once the card has opened and goes as a close starts.
     .background(alignment: .top) {
@@ -367,21 +383,21 @@ struct NotchShelfView: View {
     .animation(NotchMotion.expansion(presentation.geometry.hudHovered, reduceMotion: reduceMotion), value: presentation.geometry.hudHovered)
   }
 
-  /// Once the open has landed, builds the main pages hidden, one at a time, so a page change never
-  /// pays a page's build cost mid-animation. A build stalls the main thread for a few frames, so none
-  /// starts while the island is moving. They go when the island has closed.
-  private func warmPagesAfterOpen() {
+  /// Builds the main pages hidden, one at a time, so neither an open nor a page change pays a
+  /// page's build cost. A build stalls the main thread for a few frames, so none starts while the
+  /// island is moving. A page already built at the same layout is left alone, so calling this on
+  /// every open costs nothing; it only rebuilds what a geometry change invalidated.
+  private func buildWarmPages(after delay: Double, spacing: Double, stillOnly: Bool) {
     let presentation = presentation
     Task { @MainActor in
-      try? await Task.sleep(for: .seconds(0.45 * AppSettings.shared.shellAnimationSpeed.durationScale))
-      for (slot, layout) in warmPages {
-        while presentation.stage.isMoving {
-          guard presentation.isExpanded else { return }
-          try? await Task.sleep(for: .milliseconds(50))
+      try? await Task.sleep(for: .seconds(delay))
+      for page in warmPages where page.still || !stillOnly {
+        while presentation.stage.isMoving { try? await Task.sleep(for: .milliseconds(50)) }
+        // A page that animates is only built while the island is open.
+        guard page.still || presentation.isExpanded else { continue }
+        if presentation.stage.warm(page.slot, layout: page.layout, keepWhileClosed: page.still) {
+          try? await Task.sleep(for: .seconds(spacing))
         }
-        guard presentation.isExpanded else { return }
-        presentation.stage.warm(slot, layout: layout)
-        try? await Task.sleep(for: .milliseconds(90))
       }
     }
   }
@@ -392,7 +408,9 @@ struct NotchShelfView: View {
   private func slotView(_ slot: IslandSlot, geometry: NotchGeometry, target: IslandStageTarget) -> some View {
     switch slot {
     case .compact:
-      compactContent
+      // The compact row rides the island's real edges (its glyphs sit at the pill's ends), so it is
+      // laid out at the in-flight outline; it is small, unlike the pages.
+      compactContent.modifier(IslandStageEdgeFrame(clock: presentation.stage.clock, fallback: .resting(target)))
     case .page, .card:
       let layout = (slot == target.slot ? target.layout : nil) ?? presentation.stage.layout(for: slot)
         ?? IslandSlotLayout(natural: geometry.naturalExpandedSize, scale: geometry.effectiveOpenScale,

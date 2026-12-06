@@ -137,11 +137,18 @@ extension NotchShelfView {
 
   /// The pages the stage builds ahead of time once the island has opened, in their default view
   /// (Home's shelf, the Widgets grid), each at the layout it has when shown that way.
-  var warmPages: [(IslandSlot, IslandSlotLayout)] {
-    var pages: [IslandPage] = [.home, .clipboard, .widgets, .music]
-    if tray.items.count > 0 { pages.append(.tray) }
-    return pages.map { (.page(MorphContentKey(page: $0, activity: nil)), warmLayout(for: $0)) }
+  var warmPages: [(slot: IslandSlot, layout: IslandSlotLayout, still: Bool)] {
+    var pages: [IslandPage] = [.clipboard, .widgets, .home, .music]
+    if tray.items.count > 0 { pages.insert(.tray, at: 2) }
+    return pages.map {
+      (.page(MorphContentKey(page: $0, activity: nil)), warmLayout(for: $0), Self.stillPages.contains($0))
+    }
   }
+
+  /// Pages with nothing moving while hidden: they stay built when the island is closed. Home and
+  /// Music carry a scrolling title, a waveform and a progress bar, and the Widgets grid its live
+  /// tiles, which kept running hidden (measured at rest: all pages 55% of a core, these two ~5%).
+  static let stillPages: Set<IslandPage> = [.clipboard, .tray]
 
   /// A page's layout in its default view, outside any drop or card mode: what `preferredWidth`,
   /// `utilityContentHeight` and `contentInsets` give while it is the page showing that way.

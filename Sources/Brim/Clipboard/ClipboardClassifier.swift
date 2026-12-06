@@ -79,7 +79,23 @@ enum ClipboardClassifier {
 
     /// Heuristic: shebang, or enough structural signals (braces, semicolons, indentation, keywords,
     /// call/assignment syntax). Plain prose, links and emails never count.
+    /// Whether `text` reads as code. Cached: Clipboard cards ask on every render (each open builds
+    /// the page), and the check runs several regular expressions, ~10 ms per long entry.
     static func isCode(_ text: String) -> Bool {
+        let key = text as NSString
+        if let known = codeCache.object(forKey: key) { return known.boolValue }
+        let result = computeIsCode(text)
+        codeCache.setObject(NSNumber(value: result), forKey: key)
+        return result
+    }
+
+    private static let codeCache: NSCache<NSString, NSNumber> = {
+        let cache = NSCache<NSString, NSNumber>()
+        cache.countLimit = 512
+        return cache
+    }()
+
+    private static func computeIsCode(_ text: String) -> Bool {
         let value = text.trimmingCharacters(in: .newlines)
         guard value.count >= 6, value.utf8.count <= 100_000 else { return false }
         if value.hasPrefix("#!") && value.contains("/") { return true }

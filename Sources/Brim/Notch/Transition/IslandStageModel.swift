@@ -66,10 +66,16 @@ struct IslandStageFrame: Equatable {
   /// How the arriving slot starts: its scale and its blur at zero opacity.
   var arrivingScale: CGFloat = 1
   var maxBlur: CGFloat = 8
+  /// The size the shell is LAID OUT at: constant through a transition (the largest outline it
+  /// passes through), the outline's own at rest. Only the clip follows the moving outline, so a
+  /// frame of motion costs no layout pass (laid out at the moving size, SwiftUI re-measured the
+  /// whole island on every frame: ~60% of the main thread's time during an open).
+  var layoutSize: CGSize = .zero
 
   static func resting(_ target: IslandStageTarget) -> IslandStageFrame {
     IslandStageFrame(outline: target.outline, openness: target.open ? 1 : 0, opacity: [target.slot: 1],
-                     arriving: target.slot, progress: 1, chrome: target.open ? 1 : 0)
+                     arriving: target.slot, progress: 1, chrome: target.open ? 1 : 0,
+                     layoutSize: target.outline.size)
   }
 }
 
@@ -94,6 +100,8 @@ struct IslandStageModel {
     var toChrome: Double
     /// The speed preset the choreography's seconds are scaled by.
     var timeScale: Double
+    /// The box the shell is laid out in for the whole transition (see `IslandStageFrame.layoutSize`).
+    var layoutSize: CGSize
   }
 
   private(set) var target: IslandStageTarget?
@@ -123,20 +131,29 @@ struct IslandStageModel {
     let choreography = IslandTimeline.choreography(kind)
     let c = choreography.chrome.phase(elapsed, scale: scale)
     let chromeEase = c * c * (3 - 2 * c)
+    // The outline never leaves the layout box: a spring's ~1% overshoot past the largest size is
+    // flattened rather than drawn outside what was laid out.
+    var outline = IslandOutline.lerp(transition.from, transition.to, p)
+    outline.size = CGSize(width: min(outline.size.width, transition.layoutSize.width),
+                          height: min(outline.size.height, transition.layoutSize.height))
     return IslandStageFrame(
-      outline: .lerp(transition.from, transition.to, p),
+      outline: outline,
       openness: transition.fromOpenness + (transition.toOpenness - transition.fromOpenness) * settledP,
       opacity: opacity, arriving: transition.target, progress: p,
       chrome: transition.fromChrome + (transition.toChrome - transition.fromChrome) * chromeEase,
-      arrivingScale: choreography.arrivingScale, maxBlur: choreography.maxBlur)
+      arrivingScale: choreography.arrivingScale, maxBlur: choreography.maxBlur,
+      layoutSize: transition.layoutSize)
   }
 
-  /// Pages built ahead of time and kept mounted, hidden, while the island is open (or moving), with
-  /// the layout each has when it is shown: switching to one costs no build mid-animation.
+  /// Pages built ahead of time and kept mounted, hidden, with the layout each has when it is
+  /// shown: switching to one builds nothing. Those in `keptWhileClosed` (pages that do not animate
+  /// while hidden) stay mounted when the island is closed too, so an open builds only its own page.
   private(set) var warm: [IslandSlot: IslandSlotLayout] = [:]
+  private(set) var keptWhileClosed: Set<IslandSlot> = []
 
-  mutating func setWarm(_ slot: IslandSlot, layout: IslandSlotLayout?) {
+  mutating func setWarm(_ slot: IslandSlot, layout: IslandSlotLayout?, keepWhileClosed: Bool = false) {
     warm[slot] = layout
+    if layout != nil, keepWhileClosed { keptWhileClosed.insert(slot) } else { keptWhileClosed.remove(slot) }
   }
 
   /// The layout a slot is shown with: the last it was shown at, else its ahead-of-time one.
@@ -149,7 +166,14 @@ struct IslandStageModel {
   func mountedSlots(at t: Double) -> [IslandSlot] {
     guard let target else { return [] }
     var others = Set(frame(at: t)?.opacity.filter { $0.value > 0.0005 }.map(\.key) ?? [])
-    if target.open || transition != nil { others.formUnion(warm.keys) }
+    // The still pages built ahead stay mounted while the island is closed too. Dropped on close,
+    // each was rebuilt on every open (60-225 ms of stalled main thread per page, filmed: all of
+    // them in the open's first frame, or one after another just after it).
+    if target.open || transition != nil {
+      others.formUnion(warm.keys)
+    } else {
+      others.formUnion(warm.keys.filter { keptWhileClosed.contains($0) })
+    }
     others.remove(target.slot)
     return others.sorted { String(describing: $0) < String(describing: $1) } + [target.slot]
   }
@@ -172,7 +196,17 @@ struct IslandStageModel {
 
   /// Drops a finished transition, so the frame is the target's resting one.
   mutating func settle(at t: Double) {
-    if isSettled(at: t) { transition = nil }
+    guard transition != nil, isSettled(at: t) else { return }
+    transition = nil
+    dropWarmIfClosed()
+  }
+
+  /// Once the island has closed, the hidden pages that animate on their own go (kept mounted they
+  /// cost ~50% of a core at rest). They must also leave `warm`: every page still registered there
+  /// is mounted in the first frame of the next open, all at once.
+  private mutating func dropWarmIfClosed() {
+    guard target?.open == false else { return }
+    warm = warm.filter { keptWhileClosed.contains($0.key) }
   }
 
   /// The kind of change from `old` to `new`.
@@ -190,6 +224,7 @@ struct IslandStageModel {
     guard let old = target, animated else {
       target = new
       transition = nil
+      dropWarmIfClosed()
       return
     }
     guard let kind = Self.kind(from: old, to: new) else {
@@ -203,6 +238,12 @@ struct IslandStageModel {
       ? NotchMotion.Spring(response: 0.3, damping: 1)
       : Self.spring(kind, open: new.open, from: current.outline, to: new.outline)
     let velocity = Self.carriedVelocity(transition, at: t, into: current.outline, new.outline)
+    // A retarget keeps the box of the transition it interrupts: the outline may still be coasting
+    // toward the old target for a few frames.
+    let box = transition?.layoutSize ?? .zero
+    let layoutSize = CGSize(
+      width: max(current.outline.size.width, new.outline.size.width, box.width),
+      height: max(current.outline.size.height, new.outline.size.height, box.height))
     target = new
     transition = Transition(
       kind: kind, start: t,
@@ -210,7 +251,8 @@ struct IslandStageModel {
                                  initialVelocity: reduceMotion ? 0 : velocity),
       from: current.outline, to: new.outline, fromOpenness: current.openness, toOpenness: new.open ? 1 : 0,
       target: new.slot, startOpacity: startOpacity,
-      fromChrome: current.chrome, toChrome: new.open ? 1 : 0, timeScale: reduceMotion ? 0.8 : speedScale)
+      fromChrome: current.chrome, toChrome: new.open ? 1 : 0, timeScale: reduceMotion ? 0.8 : speedScale,
+      layoutSize: layoutSize)
     pruneLayouts(keeping: Set(startOpacity.keys))
   }
 

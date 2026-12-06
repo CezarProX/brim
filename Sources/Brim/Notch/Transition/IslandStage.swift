@@ -14,6 +14,9 @@ import SwiftUI
 final class IslandStage: ObservableObject {
   /// The slots in the view tree; changes only when one is mounted or dropped.
   @Published private(set) var slots: [IslandSlot] = []
+  /// The open chrome (tab bar) is in the view tree: true from the moment it starts to show until it
+  /// has gone. Changes twice per open/close, unlike the clock.
+  @Published private(set) var chromeMounted = false
   /// The per-frame values, observed only by the stage's small modifiers.
   let clock = IslandStageClock()
   private(set) var model = IslandStageModel()
@@ -33,12 +36,15 @@ final class IslandStage: ObservableObject {
   /// count and its longest gap between display frames, to tell a stalled main thread from the motion.
   private let frameLog = IslandFrameLog()
 
-  /// Builds `slot` ahead of time, hidden, at `layout` (nil drops it). Call once the island has
-  /// opened, a page at a time.
-  func warm(_ slot: IslandSlot, layout: IslandSlotLayout?, now: Double = CACurrentMediaTime()) {
-    guard model.warm[slot] != layout else { return }
-    model.setWarm(slot, layout: layout)
+  /// Builds `slot` ahead of time, hidden, at `layout` (nil drops it), a page at a time. False if it
+  /// was already built at that layout.
+  @discardableResult
+  func warm(_ slot: IslandSlot, layout: IslandSlotLayout?, keepWhileClosed: Bool = false,
+            now: Double = CACurrentMediaTime()) -> Bool {
+    guard model.warm[slot] != layout || model.keptWhileClosed.contains(slot) != keepWhileClosed else { return false }
+    model.setWarm(slot, layout: layout, keepWhileClosed: keepWhileClosed)
     publish(at: now)
+    return true
   }
 
   /// Moves the island toward `target` from whatever is on screen now. Unanimated before the first
@@ -113,6 +119,8 @@ final class IslandStage: ObservableObject {
       if clock.frame != frame { clock.frame = frame }
       let mounted = model.mountedSlots(at: time)
       if Set(mounted) != Set(slots) { slots = mounted }
+      let chrome = (frame?.chrome ?? 0) > 0
+      if chrome != chromeMounted { chromeMounted = chrome }
     }
   }
 }

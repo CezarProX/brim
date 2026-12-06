@@ -6,7 +6,24 @@ import SwiftUI
 // outline, the glass, every slot and the chrome are on one clock. `fallback` is the resting frame
 // of the view's own target, used before the engine has one (first render, render tests).
 
-/// The shell's frame and clip: the in-flight outline.
+/// The island's outline drawn top-centre inside a larger box: the shape the shell is clipped to
+/// while it is laid out at its transition's constant size.
+struct IslandOutlineShape: Shape {
+  var size: CGSize
+  var expansion: CGFloat
+  var floating: Bool
+  var closedHeight: CGFloat
+
+  func path(in rect: CGRect) -> Path {
+    let box = CGRect(x: rect.midX - size.width / 2, y: rect.minY, width: size.width, height: size.height)
+    return NotchSurfaceShape(expansion: expansion, floating: floating, closedHeight: closedHeight).path(in: box)
+  }
+}
+
+/// The shell's frame and clip. The frame is the transition's layout box, the same on every frame of
+/// it; only the clip is the in-flight outline. So a frame of motion changes a clip path and nothing
+/// is measured or placed again (framed at the moving outline, the whole island was laid out again
+/// 120 times a second).
 struct IslandStageOutline: ViewModifier {
   @ObservedObject var clock: IslandStageClock
   let fallback: IslandStageFrame
@@ -14,10 +31,28 @@ struct IslandStageOutline: ViewModifier {
   let closedHeight: CGFloat
 
   func body(content: Content) -> some View {
-    let outline = (clock.frame ?? fallback).outline
+    let frame = clock.frame ?? fallback
+    let outline = frame.outline
     content
+      .frame(width: frame.layoutSize.width, height: frame.layoutSize.height, alignment: .top)
+      .clipShape(IslandOutlineShape(size: outline.size, expansion: outline.expansion, floating: floating,
+                                    closedHeight: closedHeight))
+  }
+}
+
+/// A clear box the size of the in-flight outline, top-centre over the shell's layout box: what rides
+/// the island's real edges (the bubbles, the rim, the hairline) is attached to it, so only these
+/// small pieces are laid out as the outline moves.
+struct IslandStageEdgeBox<Inner: View>: View {
+  @ObservedObject var clock: IslandStageClock
+  let fallback: IslandStageFrame
+  @ViewBuilder let content: (IslandOutline) -> Inner
+
+  var body: some View {
+    let outline = (clock.frame ?? fallback).outline
+    content(outline)
       .frame(width: outline.size.width, height: outline.size.height, alignment: .top)
-      .clipShape(NotchSurfaceShape(expansion: outline.expansion, floating: floating, closedHeight: closedHeight))
+      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
   }
 }
 
@@ -27,11 +62,17 @@ struct IslandStageGlassMask: ViewModifier {
   let fallback: IslandStageFrame
   let floating: Bool
   let closedHeight: CGFloat
+  /// False where nothing below reads the mask: no environment write per frame.
+  var enabled = true
 
   func body(content: Content) -> some View {
-    let outline = (clock.frame ?? fallback).outline
-    content.environment(\.shellGlassMask, ShellGlassMask(
-      size: outline.size, expansion: outline.expansion, floating: floating, closedHeight: closedHeight))
+    if enabled {
+      let outline = (clock.frame ?? fallback).outline
+      content.environment(\.shellGlassMask, ShellGlassMask(
+        size: outline.size, expansion: outline.expansion, floating: floating, closedHeight: closedHeight))
+    } else {
+      content
+    }
   }
 }
 
@@ -102,6 +143,22 @@ struct IslandOpenChromeGate<Inner: View>: View {
   }
 }
 
+/// One slot's content. A page that is not the one showing (built ahead, or leaving) is frozen: the
+/// island's own re-renders (its timer, hover, activities) do not rebuild it, only its own models
+/// do. Unfrozen, every re-render of the island rebuilt each hidden page from its root.
+struct IslandSlotHost: View, Equatable {
+  let slot: IslandSlot
+  let frozen: Bool
+  let layout: IslandSlotLayout?
+  let view: AnyView
+
+  static func == (a: IslandSlotHost, b: IslandSlotHost) -> Bool {
+    a.frozen && b.frozen && a.slot == b.slot && a.layout == b.layout
+  }
+
+  var body: some View { view }
+}
+
 /// The two-slot (or more, mid-retarget) content stage: every mounted slot at once, each at its own
 /// layout, its share of the transition applied by `IslandSlotPresence`. A slot is mounted and dropped
 /// without a transition; it fades only through the engine.
@@ -115,7 +172,9 @@ struct IslandStageSlots: View {
     let target = stage.target?.slot ?? fallback.arriving
     ZStack(alignment: .top) {
       ForEach(slots, id: \.self) { slot in
-        content(slot)
+        EquatableView(content: IslandSlotHost(
+          slot: slot, frozen: slot != target && slot != .compact, layout: stage.layout(for: slot),
+          view: content(slot)))
           .environment(\.islandPageActive, slot == target)
           .modifier(IslandSlotPresence(clock: stage.clock, slot: slot, fallback: fallback, isTarget: slot == target))
           .transition(.identity)
@@ -127,20 +186,49 @@ struct IslandStageSlots: View {
 /// Chrome mounted only while the open card shows it (the navigation capsule): it fades and drops in
 /// over the end of the open and goes at the start of the close, on the engine's clock.
 struct IslandChromePresence<Inner: View>: View {
-  @ObservedObject var clock: IslandStageClock
+  /// Observed for `chromeMounted` only, which changes twice per open/close. The per-frame fade is
+  /// `IslandChromeLook`, a modifier: observing the clock here rebuilt the whole chrome (the tab bar,
+  /// every button in it) on each of a transition's frames.
+  @ObservedObject var stage: IslandStage
   let fallback: IslandStageFrame
   var drop: CGFloat = 0
   let enabled: Bool
   @ViewBuilder let content: () -> Inner
 
   var body: some View {
-    let shown = (clock.frame ?? fallback).chrome
-    if enabled && shown > 0 {
-      content()
-        .opacity(shown)
-        .offset(y: -drop * CGFloat(1 - shown))
-        .allowsHitTesting(shown > 0.5)
+    let mounted = stage.target == nil ? fallback.chrome > 0 : stage.chromeMounted
+    if enabled && mounted {
+      content().modifier(IslandChromeLook(clock: stage.clock, fallback: fallback, drop: drop))
     }
+  }
+}
+
+/// The open chrome's share of the transition, applied to already-built chrome.
+struct IslandChromeLook: ViewModifier {
+  @ObservedObject var clock: IslandStageClock
+  let fallback: IslandStageFrame
+  let drop: CGFloat
+
+  func body(content: Content) -> some View {
+    let shown = (clock.frame ?? fallback).chrome
+    content
+      .opacity(shown)
+      .offset(y: -drop * CGFloat(1 - shown))
+      .allowsHitTesting(shown > 0.5)
+  }
+}
+
+/// Frames already-built content at the in-flight outline, top-centre over the shell's layout box
+/// (the compact row, the bubbles): the content is laid out as the outline moves, not rebuilt.
+struct IslandStageEdgeFrame: ViewModifier {
+  @ObservedObject var clock: IslandStageClock
+  let fallback: IslandStageFrame
+
+  func body(content: Content) -> some View {
+    let outline = (clock.frame ?? fallback).outline
+    content
+      .frame(width: outline.size.width, height: outline.size.height, alignment: .top)
+      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
   }
 }
 
@@ -155,6 +243,8 @@ struct IslandStageRim: View {
     let frame = clock.frame ?? fallback
     ShellRimView(shape: NotchSurfaceShape(expansion: frame.outline.expansion, floating: floating,
                                           closedHeight: closedHeight))
+      .frame(width: frame.outline.size.width, height: frame.outline.size.height)
+      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
       .opacity(min(1, max(0, frame.openness * 4)))
   }
 }
