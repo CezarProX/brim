@@ -14,6 +14,10 @@ import SwiftUI
 final class IslandStage: ObservableObject {
   /// The slots in the view tree; changes only when one is mounted or dropped.
   @Published private(set) var slots: [IslandSlot] = []
+  /// The slot the island is going to. Published: a switch between two pages that are both already
+  /// mounted changes no other published value, and the stage's views must still learn the new
+  /// target at once (which page takes clicks and the keyboard, which is frozen).
+  @Published private(set) var targetSlot: IslandSlot?
   /// The open chrome (tab bar) is in the view tree: true from the moment it starts to show until it
   /// has gone. Changes twice per open/close, unlike the clock.
   @Published private(set) var chromeMounted = false
@@ -119,6 +123,7 @@ final class IslandStage: ObservableObject {
       if clock.frame != frame { clock.frame = frame }
       let mounted = model.mountedSlots(at: time)
       if Set(mounted) != Set(slots) { slots = mounted }
+      if targetSlot != model.target?.slot { targetSlot = model.target?.slot }
       let chrome = (frame?.chrome ?? 0) > 0
       if chrome != chromeMounted { chromeMounted = chrome }
     }

@@ -169,7 +169,7 @@ struct IslandStageSlots: View {
 
   var body: some View {
     let slots = stage.slots.isEmpty ? [fallback.arriving] : stage.slots
-    let target = stage.target?.slot ?? fallback.arriving
+    let target = stage.targetSlot ?? fallback.arriving
     ZStack(alignment: .top) {
       ForEach(slots, id: \.self) { slot in
         EquatableView(content: IslandSlotHost(

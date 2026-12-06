@@ -141,7 +141,19 @@ struct ClipboardLibraryView: View {
         // Mounted ahead of time (hidden) by the island's stage: it takes focus only once it is the
         // page showing, never while it waits.
         .onAppear { if pageActive { focusOnOpen() } }
-        .onChange(of: pageActive) { _, active in if active { focusOnOpen() } }
+        .onChange(of: pageActive) { _, active in
+            if active {
+                focusOnOpen()
+            } else {
+                // Kept mounted while hidden (and while the island is closed): it gives up the
+                // keyboard and comes back as a fresh page, as when it was rebuilt on every open.
+                searchFocused = false
+                listFocused = false
+                searching = false
+                query = ""
+                selection = ClipboardSelection()
+            }
+        }
         .onChange(of: items.map(\.id)) { _, ids in selection.prune(keeping: ids) }
         .popover(isPresented: $taggingTargets, arrowEdge: .bottom) { tagPicker }
         .onChange(of: confirmClear) { _, value in onConfirmationChange(value) }
@@ -537,6 +549,7 @@ extension ClipboardLibraryView {
     }
 
     func handleKey(_ press: KeyPress) -> KeyPress.Result {
+        guard pageActive else { return .ignored }
         let command = press.modifiers.contains(.command)
         let key: ClipboardKey
         switch press.key {
@@ -733,6 +746,7 @@ extension ClipboardLibraryView {
     private func shortcut(_ key: KeyEquivalent, _ modifiers: EventModifiers, _ command: ClipboardShortcut) -> some View {
         Button("") { perform(command) }
             .keyboardShortcut(key, modifiers: modifiers)
-            .disabled(searchFocused && command != .focusSearch)
+            // A hidden page's shortcuts are off: Cmd+D or Cmd+Return must not reach it.
+            .disabled(!pageActive || (searchFocused && command != .focusSearch))
     }
 }

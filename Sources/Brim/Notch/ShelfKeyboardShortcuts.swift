@@ -74,13 +74,14 @@ struct ShelfShortcutHandlers {
 
 extension View {
   /// Adds the shelf shortcuts as invisible buttons behind the view.
-  func shelfKeyboardShortcuts(_ handlers: ShelfShortcutHandlers) -> some View {
+  /// `active` is false while the page is mounted but hidden: its shortcuts are then off.
+  func shelfKeyboardShortcuts(_ handlers: ShelfShortcutHandlers, active: Bool = true) -> some View {
     background {
       ZStack {
         ForEach(ShelfShortcut.allCases, id: \.self) { action in
           Button("") { handlers.perform(action) }
             .keyboardShortcut(action.key, modifiers: action.modifiers)
-            .disabled(!handlers.isEnabled(action))
+            .disabled(!active || !handlers.isEnabled(action))
         }
       }
       .opacity(0).allowsHitTesting(false).accessibilityHidden(true)

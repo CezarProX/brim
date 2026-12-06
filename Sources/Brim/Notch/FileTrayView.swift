@@ -101,7 +101,7 @@ struct FileTrayView: View {
     .onAppear { store.refreshLocations() }
     // Kept mounted while hidden: refresh when the page is actually shown.
     .onChange(of: pageActive) { _, active in if active { store.refreshLocations() } }
-    .shelfKeyboardShortcuts(shortcutHandlers)
+    .shelfKeyboardShortcuts(shortcutHandlers, active: pageActive)
   }
 
   /// Cmd+A, Esc, Delete, Cmd+C and Return on the files the user picked (see ShelfKeyboardShortcuts).

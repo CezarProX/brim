@@ -1,3 +1,4 @@
+import Combine
 import CoreGraphics
 import Foundation
 import SwiftUI
@@ -333,6 +334,33 @@ struct IslandStageEngineTests {
     #expect(stage.clock.frame == .resting(closed))
     stage.settle()
     #expect(stage.clock.frame == .resting(closed))
+  }
+
+  /// Switching between two pages that are both already mounted changes the published target, so
+  /// the views learn at once which page is live (the mounted set itself does not change).
+  @Test func aSwitchBetweenMountedPagesPublishesTheNewTarget() {
+    let stage = IslandStage()
+    func open(_ page: IslandPage, _ width: CGFloat, _ height: CGFloat) -> IslandStageTarget {
+      IslandStageTarget(
+        open: true, slot: .page(MorphContentKey(page: page, activity: nil)),
+        outline: IslandOutline(size: CGSize(width: width, height: height), expansion: 1),
+        layout: IslandSlotLayout(natural: CGSize(width: width, height: height), scale: 1,
+                                 size: CGSize(width: width, height: height), insets: EdgeInsets()))
+    }
+    let home = open(.home, 560, 200), clipboard = open(.clipboard, 620, 300)
+    stage.transition(to: home, animated: true)
+    // Both pages are built ahead, as they are a moment after an open.
+    stage.warm(home.slot, layout: home.layout)
+    stage.warm(clipboard.slot, layout: clipboard.layout, keepWhileClosed: true)
+    #expect(Set(stage.slots) == [home.slot, clipboard.slot])
+    #expect(stage.targetSlot == home.slot)
+    var changes = 0
+    let watch = stage.objectWillChange.sink { changes += 1 }
+    stage.transition(to: clipboard, animated: true)
+    #expect(Set(stage.slots) == [home.slot, clipboard.slot], "nothing mounted or dropped")
+    #expect(stage.targetSlot == clipboard.slot)
+    #expect(changes >= 1, "the views were told")
+    watch.cancel()
   }
 }
 
