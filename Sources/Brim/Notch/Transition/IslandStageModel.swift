@@ -72,6 +72,10 @@ struct IslandStageFrame: Equatable {
   /// whole island on every frame: ~60% of the main thread's time during an open).
   var layoutSize: CGSize = .zero
 
+  /// How far the outline's bottom edge is above the layout box's (zero or negative): what is laid
+  /// out below the box moves by this to stay on the island's real edge.
+  var edgeLift: CGFloat { min(0, outline.size.height - layoutSize.height) }
+
   static func resting(_ target: IslandStageTarget) -> IslandStageFrame {
     IslandStageFrame(outline: target.outline, openness: target.open ? 1 : 0, opacity: [target.slot: 1],
                      arriving: target.slot, progress: 1, chrome: target.open ? 1 : 0,

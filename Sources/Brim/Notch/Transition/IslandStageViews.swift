@@ -210,10 +210,14 @@ struct IslandChromeLook: ViewModifier {
   let drop: CGFloat
 
   func body(content: Content) -> some View {
-    let shown = (clock.frame ?? fallback).chrome
+    let frame = clock.frame ?? fallback
+    let shown = frame.chrome
     content
       .opacity(shown)
-      .offset(y: -drop * CGFloat(1 - shown))
+      // The chrome is laid out under the shell's layout box, which is constant through a transition
+      // and snaps to the new size when it ends; `edgeLift` keeps it on the island's real bottom edge
+      // meanwhile (without it the tab bar sat under the old, larger size and jumped up at the end).
+      .offset(y: frame.edgeLift - drop * CGFloat(1 - shown))
       .allowsHitTesting(shown > 0.5)
   }
 }

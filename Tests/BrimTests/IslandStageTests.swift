@@ -279,6 +279,27 @@ struct IslandStageModelTests {
     #expect(model.frame(at: 10.1)!.layoutSize == CGSize(width: 620, height: 300))
   }
 
+  /// What sits under the shell (the tab bar) stays on the island's real bottom edge: the layout
+  /// box's bottom plus `edgeLift` is the outline's bottom on every frame, with no jump when a
+  /// transition ends and the box snaps to the new size (a shrink left the tab bar low, then it jumped).
+  @Test func theBottomEdgeIsContinuousWhenTheLayoutBoxSnaps() {
+    var model = IslandStageModel()
+    let home = page(.home), clipboard = page(.clipboard)
+    model.retarget(openTarget(clipboard, 620, 300), at: 0, animated: false)
+    model.retarget(openTarget(home, 560, 200), at: 1, animated: true)
+    var last = 300.0
+    for ms in 0...1500 {
+      let t = 1 + Double(ms) / 1000
+      model.settle(at: t)
+      let frame = model.frame(at: t)!
+      let bottom = Double(frame.layoutSize.height + frame.edgeLift)
+      #expect(abs(bottom - Double(frame.outline.size.height)) < 0.001)
+      #expect(abs(bottom - last) < 3, "bottom edge jumps \(bottom - last) pt at \(ms) ms")
+      last = bottom
+    }
+    #expect(model.transition == nil && abs(last - 200) < 0.5)
+  }
+
   /// Pages built ahead: every open builds only its own page. The still ones stay mounted while the
   /// island is closed; the ones that animate are dropped when the close lands and must not come back
   /// all at once in the next open's first frame (they did: a stalled first frame on every reopen).
