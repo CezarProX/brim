@@ -268,6 +268,10 @@ extension NotchShelfView {
         showsLyrics: $musicLyricsOpen,
         showsOutputs: $presentation.isPresentingAudioOutputs
       )
+      .onReceive(NotificationCenter.default.publisher(for: DemoController.lyricsRequest)) { note in
+        guard DemoController.isRequested, let on = note.object as? Bool else { return }
+        withAnimation(NotchMotion.layout(reduceMotion: reduceMotion)) { musicLyricsOpen = on }
+      }
       .transition(.opacity)
     } else {
       HomeIdlePlayerCard(model: nowPlaying)

@@ -10,6 +10,9 @@ import os
 final class DemoController {
   static let shared = DemoController()
   static let notification = Notification.Name("io.github.cezarprox.brim.demo")
+  /// Posted with a Bool: the Music page opens or closes its lyrics panel.
+  static let usageRequest = Notification.Name("io.github.cezarprox.brim.demo.usage")
+  static let lyricsRequest = Notification.Name("io.github.cezarprox.brim.demo.lyrics")
   static var isRequested: Bool { CommandLine.arguments.contains("--demo") || isFilmOnly }
   /// `--film`: listens for commands but keeps the real data and settings, to film the island as the user has it.
   static var isFilmOnly: Bool { CommandLine.arguments.contains("--film") }
@@ -76,6 +79,10 @@ final class DemoController {
     switch command {
     case .prepare: prepare()
     case .snap(let folder): DemoSnapshot.save(to: folder)
+    case .lyrics(let on): NotificationCenter.default.post(name: Self.lyricsRequest, object: on)
+    case .seek(let seconds):
+      if let expected = NowPlayingModel.shared.track?.snapshot { NowPlayingModel.shared.seek(to: seconds, expected: expected) }
+    case .usage(let on): NotificationCenter.default.post(name: Self.usageRequest, object: on)
     case .film(let seconds, let url): DemoScreenFilm.shared.record(seconds: seconds, to: url)
     case .finish: finish()
     case .open(let page): show(.showing(page))
@@ -193,6 +200,15 @@ final class DemoController {
     AgentQuestionBridge.shared.shutdown()
     CodingAgentModel.shared.stop()
     CodingAgentModel.shared.setSessionsForPreview(DemoSamples.agentSessions())
+    let now = Date()
+    AgentUsageStore.shared.setPreview([
+      .claude: .ready(AgentPlanUsage(windows: [
+        AgentUsageWindow(kind: .fiveHour, usedFraction: 0.31, resetsAt: now.addingTimeInterval(2.4 * 3600)),
+        AgentUsageWindow(kind: .weekly, usedFraction: 0.42, resetsAt: now.addingTimeInterval(3.2 * 86400))])),
+      .codex: .ready(AgentPlanUsage(windows: [
+        AgentUsageWindow(kind: .fiveHour, usedFraction: 0.07, resetsAt: now.addingTimeInterval(4.1 * 3600)),
+        AgentUsageWindow(kind: .weekly, usedFraction: 0.30, resetsAt: now.addingTimeInterval(5.5 * 86400))], resetCredits: 1)),
+    ])
 
     let notifications = NotificationHUDModel.shared
     // Real banners (Claude Code, Slack…) would show on camera; only demo messages may appear.
@@ -224,6 +240,7 @@ final class DemoController {
     guard let saved = savedMediaSettings else { return }
     savedMediaSettings = nil
     NowPlayingModel.shared.exitDemo()
+    AgentUsageStore.shared.setPreview(nil)
     PlayingNextModel.shared.setDemoBackend(nil)
     AppSettings.shared.discordPresenceEnabled = saved.discord
     AppSettings.shared.liveVisualizerEnabled = saved.visualizer

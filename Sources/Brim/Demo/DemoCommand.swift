@@ -52,6 +52,12 @@ enum DemoCommand: Equatable {
   case mark(Mark)
   /// Saves a PNG of every window the app is showing into a folder, to check the demo without filming.
   case snap(URL)
+  /// Opens or closes the lyrics panel on the Music page (`lyrics on`).
+  case lyrics(Bool)
+  /// Moves the pretend player to a position in seconds (`seek 46`).
+  case seek(Double)
+  /// Switches the Agents hub to its usage rings or back to the step list (`usage on`).
+  case usage(Bool)
   /// Films the real screen around the island for some seconds into a movie file (`film 4 /path/out.mov`).
   case film(Double, URL)
   /// A REAL Messages send through `MessagesReply` (no UI, no demo transport), for testing the
@@ -107,6 +113,9 @@ enum DemoCommand: Equatable {
       return .ring(point)
     case "thumb": return thumbnail(args, rest: rest(of: text, after: 2))
     case "editor": return editor(args, rest: rest(of: text, after: 2))
+    case "usage": return toggle(args).map(DemoCommand.usage)
+    case "lyrics": return toggle(args).map(DemoCommand.lyrics)
+    case "seek": return args.count == 1 ? Double(args[0]).map(DemoCommand.seek) : nil
     case "snap": return fileURL(rest(of: text, after: 1)).map(DemoCommand.snap)
     case "film":
       guard args.count >= 2, let seconds = Double(args[0]), (0.2...30).contains(seconds), let url = fileURL(rest(of: text, after: 2)) else { return nil }
