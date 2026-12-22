@@ -41,7 +41,7 @@ enum YouTubeMusicQueueReader {
             let output = try await runInTabs(for: snapshot.source, javaScript: browserReadScript)
             return YouTubeQueueParsing.items(YouTubeQueueParsing.browserUpcoming(
                 output, title: snapshot.title, artist: snapshot.artist, limit: limit))
-        case .music, .spotify:
+        case .music, .spotify, .youtubeWebApp:
             return []
         }
     }
@@ -55,7 +55,7 @@ enum YouTubeMusicQueueReader {
             let output = try await runInTabs(for: snapshot.source, javaScript: try browserPlayScript(
                 item: item, current: snapshot))
             guard output.split(whereSeparator: \.isNewline).contains("ok") else { throw NowPlayingFailure.unavailable("The queued song is no longer listed.") }
-        case .music, .spotify:
+        case .music, .spotify, .youtubeWebApp:
             throw NowPlayingFailure.unavailable("This player has no YouTube Music queue.")
         }
     }

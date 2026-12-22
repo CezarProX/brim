@@ -39,6 +39,19 @@ static void qs_finish(const char *line) {
   fflush(stdout);
 }
 
+/// The app a client belongs to. A Safari web app plays through com.apple.WebKit.GPU and only names
+/// itself as that client's parent app, so for those the parent is the answer.
+static NSString *qs_client_bundle(id client) {
+  SEL parentSelector = NSSelectorFromString(@"parentApplicationBundleIdentifier");
+  if ([client respondsToSelector:parentSelector]) {
+    id parent = [client performSelector:parentSelector];
+    if ([parent isKindOfClass:[NSString class]] && [parent hasPrefix:@"com.apple.Safari.WebApp."]) return parent;
+  }
+  if (![client respondsToSelector:@selector(bundleIdentifier)]) return @"";
+  id own = [client performSelector:@selector(bundleIdentifier)];
+  return [own isKindOfClass:[NSString class]] ? own : @"";
+}
+
 /// Whether `bundle` is the app macOS treats as now playing. mediaremoted delivers a player path, and
 /// a new elapsed time, only to that app: aimed at any other one (checked live: the YouTube Music web
 /// app while Disney+ in Arc was now playing) the command silently lands on the now-playing app. So
@@ -52,8 +65,7 @@ static BOOL qs_is_now_playing(NSString *bundle, void *mr) {
     nowPlaying = client;
     dispatch_semaphore_signal(asked);
   });
-  return qs_wait(asked) && [nowPlaying respondsToSelector:@selector(bundleIdentifier)] &&
-    [[nowPlaying performSelector:@selector(bundleIdentifier)] isEqual:bundle];
+  return qs_wait(asked) && [qs_client_bundle(nowPlaying) isEqualToString:bundle];
 }
 
 /// Sends `command` to `bundle`'s player and writes the one-line outcome into `out`:
@@ -89,8 +101,7 @@ static void qs_send(NSString *bundle, int command, char *out, size_t outSize) {
 
     id target = nil;
     for (id client in clients) {
-      if ([client respondsToSelector:@selector(bundleIdentifier)] &&
-          [[client performSelector:@selector(bundleIdentifier)] isEqual:bundle]) { target = client; break; }
+      if ([qs_client_bundle(client) isEqualToString:bundle]) { target = client; break; }
     }
     if (!target) { snprintf(out, outSize, "notfound"); return; }
 
@@ -140,7 +151,6 @@ typedef void (*QSRegister)(dispatch_queue_t);
 typedef void (*QSInfo)(dispatch_queue_t, void (^)(CFDictionaryRef));
 typedef void (*QSIsPlaying)(dispatch_queue_t, void (^)(Boolean));
 typedef void (*QSClient)(dispatch_queue_t, void (^)(id));
-typedef CFStringRef (*QSClientBundle)(id);
 typedef void (*QSSetElapsed)(double);
 
 static dispatch_queue_t qs_out_queue(void) {
@@ -196,8 +206,7 @@ static void qs_snapshot(void *mr, NSString **lastLine, NSString **lastArtKey) {
   QSInfo getInfo = (QSInfo)dlsym(mr, "MRMediaRemoteGetNowPlayingInfo");
   QSIsPlaying getPlaying = (QSIsPlaying)dlsym(mr, "MRMediaRemoteGetNowPlayingApplicationIsPlaying");
   QSClient getClient = (QSClient)dlsym(mr, "MRMediaRemoteGetNowPlayingClient");
-  QSClientBundle clientBundle = (QSClientBundle)dlsym(mr, "MRNowPlayingClientGetBundleIdentifier");
-  if (!getInfo || !getPlaying || !getClient || !clientBundle) return;
+  if (!getInfo || !getPlaying || !getClient) return;
   dispatch_queue_t queue = dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0);
   __block NSDictionary *info = nil;
   __block BOOL playing = NO;
@@ -209,7 +218,7 @@ static void qs_snapshot(void *mr, NSString **lastLine, NSString **lastArtKey) {
   getPlaying(queue, ^(Boolean result) { playing = result; dispatch_group_leave(group); });
   dispatch_group_enter(group);
   getClient(queue, ^(id client) {
-    if (client) bundle = qs_string((__bridge id)clientBundle(client));
+    if (client) bundle = qs_client_bundle(client);
     dispatch_group_leave(group);
   });
   if (dispatch_group_wait(group, dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC)) != 0) return;

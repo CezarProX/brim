@@ -307,7 +307,12 @@ struct PlayingNextQueueTests {
 
     @Test func spotifyOffersNoQueue() {
         #expect(QueueCapability.supportsQueue(.music))
-        for source in NowPlayingSource.allCases where source != .spotify { #expect(QueueCapability.supportsQueue(source)) }
+        // Spotify exposes no readable queue; the Safari web app has no page scripting to read one with.
+        let withoutQueue: [NowPlayingSource] = [.spotify, .youtubeWebApp]
+        for source in NowPlayingSource.allCases where !withoutQueue.contains(source) {
+            #expect(QueueCapability.supportsQueue(source))
+        }
+        #expect(!QueueCapability.supportsQueue(.youtubeWebApp))
         #expect(!QueueCapability.supportsQueue(.spotify))
         #expect(!QueueCapability.supportsQueue(nil))
     }

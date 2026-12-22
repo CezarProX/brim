@@ -180,13 +180,14 @@ struct NowPlayingAppleEvents {
 actor NowPlayingProvider: NowPlayingProviding {
 
     func runningSources() async -> [NowPlayingSource] {
-        let priority: [NowPlayingSource] = [.youtubeApp, .music, .spotify, .youtubeChrome, .youtubeSafari]
+        let priority: [NowPlayingSource] = [.youtubeApp, .youtubeWebApp, .music, .spotify, .youtubeChrome, .youtubeSafari]
         return priority.filter { source in
             NSRunningApplication.runningApplications(withBundleIdentifier: source.bundleID).contains { !$0.isTerminated }
         }
     }
 
     func connect(_ source: NowPlayingSource) async throws {
+        if source == .youtubeWebApp { return } // MediaRemote only: nothing to consent to.
         if source == .youtubeApp {
             guard NowPlayingAccessibility.isTrusted else {
                 throw NowPlayingFailure.accessibility
@@ -195,6 +196,7 @@ actor NowPlayingProvider: NowPlayingProviding {
     }
 
     func snapshot(_ source: NowPlayingSource) async throws -> NowPlayingSnapshot? {
+        if source == .youtubeWebApp { return nil } // Only the MediaRemote stream knows its song.
         if source == .youtubeApp {
             guard let snapshot = try NowPlayingAccessibility.snapshot() else { return nil }
             // Off a watch page the app's tree carries no cover; the page's Media Session does.
@@ -211,6 +213,7 @@ actor NowPlayingProvider: NowPlayingProviding {
         guard token.isValid else { throw CancellationError() }
         let source = expected.source
         if source == .youtubeApp { try await performOnYouTubeApp(command, expected: expected, token: token); return }
+        if source == .youtubeWebApp { try await performOnWebApp(command, expected: expected); return }
         let bridge = try NowPlayingAppleEvents(source: source, actionToken: token)
         if source.isBrowser { try NowPlayingBrowser.perform(command, expected: expected, bridge: bridge); return }
         if case .seek(let position) = command {
@@ -238,6 +241,31 @@ actor NowPlayingProvider: NowPlayingProviding {
             break
         }
         try await NowPlayingAccessibility.perform(command, expected: expected, token: token)
+    }
+
+    /// MediaRemote is the web app's only control path; the helper refuses while another app is now playing.
+    private func performOnWebApp(_ command: NowPlayingCommand, expected: NowPlayingSnapshot) async throws {
+        let bundle = expected.source.bundleID
+        switch command {
+        case .playPause, .next, .previous:
+            guard let code = NowPlayingSystemControls.commandCode(command, wasPlaying: expected.isPlaying) else { return }
+            let log = Logger(subsystem: "io.github.cezarprox.brim", category: "controls")
+            log.notice("web app send code=\(code) wasPlaying=\(expected.isPlaying)")
+            let accepted = try await NowPlayingMediaRemote.sendFast(code, to: bundle)
+            log.notice("web app reply accepted=\(accepted)")
+            guard accepted else { throw NowPlayingFailure.unavailable("macOS did not accept the media command.") }
+        case .seek(let position):
+            try NowPlayingSystemControls.validateSeek(position, duration: expected.duration)
+            guard let stream = NowPlayingMediaRemote.stream, stream.isRunning,
+                  let line = await stream.seek(to: position, bundleID: bundle) else {
+                throw NowPlayingFailure.unavailable("Seeking is unavailable right now. Try again in a moment.")
+            }
+            guard try NowPlayingMediaRemote.accepted(line) else {
+                throw NowPlayingFailure.unavailable("macOS did not accept the new position.")
+            }
+        case .setFavorite, .setShuffle, .setRepeat:
+            throw NowPlayingFailure.unavailable("YouTube Music doesn’t expose this control.")
+        }
     }
 
     private func performOnYouTubeApp(_ command: NowPlayingCommand, expected: NowPlayingSnapshot,

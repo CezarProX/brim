@@ -24,7 +24,7 @@ enum QueueCapability {
     static func supportsQueue(_ source: NowPlayingSource?) -> Bool {
         switch source {
         case .music, .youtubeApp, .youtubeChrome, .youtubeSafari: return true
-        case .spotify, nil: return false
+        case .spotify, .youtubeWebApp, nil: return false
         }
     }
 }

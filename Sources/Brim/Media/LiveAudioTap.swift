@@ -147,6 +147,7 @@ enum LiveAudioTargets {
 
   /// `com.google.Chrome.app.<id>` -> `com.google.Chrome`.
   static func webAppHost(_ bundleID: String) -> String? {
+    if bundleID.hasPrefix(SafariWebApp.bundlePrefix) { return "com.apple.Safari" }
     guard let range = bundleID.range(of: ".app."), range.lowerBound > bundleID.startIndex else { return nil }
     return String(bundleID[..<range.lowerBound])
   }

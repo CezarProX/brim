@@ -27,7 +27,7 @@ enum NowPlayingNavigation {
 
     static func safeTrackURL(_ raw: String, source: NowPlayingSource) -> URL? {
         switch source {
-        case .youtubeApp, .youtubeChrome, .youtubeSafari:
+        case .youtubeApp, .youtubeChrome, .youtubeSafari, .youtubeWebApp:
             guard safeHTTPS(raw, host: "music.youtube.com") != nil,
                   let value = NowPlayingResume.sanitizedPage(raw) else { return nil }
             return URL(string: value)
@@ -38,7 +38,7 @@ enum NowPlayingNavigation {
 
     static func safeArtistURL(_ raw: String, source: NowPlayingSource) -> URL? {
         switch source {
-        case .youtubeApp, .youtubeChrome, .youtubeSafari:
+        case .youtubeApp, .youtubeChrome, .youtubeSafari, .youtubeWebApp:
             guard let parts = safeHTTPS(raw, host: "music.youtube.com"),
                   parts.path.range(of: #"^/(channel|browse)/UC[A-Za-z0-9_-]{10,120}$"#, options: .regularExpression) != nil
             else { return nil }

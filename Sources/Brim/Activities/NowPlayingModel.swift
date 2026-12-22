@@ -304,7 +304,9 @@ final class NowPlayingModel: ObservableObject {
     private func shouldKeepStreamTrack(over poll: NowPlayingSnapshot?, running sources: [NowPlayingSource]) -> Bool {
         guard let streamedSource, let observed, observed.source == streamedSource,
               sources.contains(streamedSource) else { return false }
-        return poll == nil || (observed.isPlaying && poll?.source != streamedSource)
+        // The Safari web app can't be polled, so a paused song of its own stays until another player plays.
+        let onlyStreamKnows = streamedSource == .youtubeWebApp && poll?.isPlaying != true
+        return poll == nil || ((observed.isPlaying || onlyStreamKnows) && poll?.source != streamedSource)
     }
 
     /// Keeps the song for Recently Played. Position is tracked privately and published only when the

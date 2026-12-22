@@ -2,7 +2,7 @@ import AppKit
 
 // These are adapters with real metadata sources; unsupported players never show sample data.
 enum NowPlayingSource: String, CaseIterable, Codable, Sendable, Identifiable {
-    case music, spotify, youtubeChrome, youtubeSafari, youtubeApp
+    case music, spotify, youtubeChrome, youtubeSafari, youtubeApp, youtubeWebApp
     /// The installed YouTube Music web app (a Chrome app shim).
     static let youtubeAppID = "cinhimbnkkaeohfgghhklpknlkffjgod"
     var id: String { rawValue }
@@ -13,6 +13,7 @@ enum NowPlayingSource: String, CaseIterable, Codable, Sendable, Identifiable {
         case .youtubeChrome: return "YouTube Music · Chrome"
         case .youtubeSafari: return "YouTube Music · Safari"
         case .youtubeApp: return "YouTube Music app"
+        case .youtubeWebApp: return "YouTube Music · Safari app"
         }
     }
     var bundleID: String {
@@ -22,6 +23,7 @@ enum NowPlayingSource: String, CaseIterable, Codable, Sendable, Identifiable {
         case .youtubeChrome: return "com.google.Chrome"
         case .youtubeSafari: return "com.apple.Safari"
         case .youtubeApp: return "com.google.Chrome.app.cinhimbnkkaeohfgghhklpknlkffjgod"
+        case .youtubeWebApp: return SafariWebApp.youtubeMusicBundleID
         }
     }
     var isBrowser: Bool { self == .youtubeChrome || self == .youtubeSafari }
